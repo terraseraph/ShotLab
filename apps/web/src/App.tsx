@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
-import { Gallery } from './Gallery'
+import { Library } from './Library'
 import { Viewer } from './Viewer'
 import { EditorScreen } from './EditorScreen'
 import { desktop } from './desktop'
@@ -330,23 +330,7 @@ export function App() {
           </span>
           {desktop && <span className="sl-tag">Desktop</span>}
         </div>
-        {/* The home screen has these as its main buttons; the bar only repeats them once something is open. */}
-        {source && <div className="sl-actions">
-          <button className="sl-btn" onClick={() => void pickPhotos()}>
-            Open photos
-          </button>
-          {canOpenFolders() && (
-            <button className="sl-btn sl-ghost" onClick={openFolder}>
-              Open folder
-            </button>
-          )}
-          <button className="sl-btn sl-ghost" onClick={() => void openDrive()} title={googleConfigured() ? 'Browse Google Drive' : 'Google Drive needs setting up (docs/SOURCES.md)'}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-              <path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.78A6 6 0 0 0 4.3 12.5 3.5 3.5 0 0 0 6.5 19z" />
-            </svg>
-            <span className="sl-hide-sm">Drive</span>
-          </button>
-        </div>}
+        {/* Opening things lives on the home screen and in the library's Sources list. */}
         <input
           ref={fileInput}
           type="file"
@@ -371,7 +355,21 @@ export function App() {
 
       <main className="sl-main">
         {source && listing ? (
-          <Gallery source={source} listing={listing} shots={shots} edited={edited} onNavigate={(dir) => show(source, dir)} onOpen={open} />
+          <Library
+            source={source}
+            listing={listing}
+            shots={shots}
+            edited={edited}
+            mobile={mobile}
+            onNavigate={(dir) => void show(source, dir)}
+            onEdit={(id) => open(shots.findIndex((s) => s.id === id))}
+            onView={(id) => setViewing(shots.findIndex((s) => s.id === id))}
+            onPatch={patch}
+            onPick={() => void pickPhotos()}
+            onFolder={canOpenFolders() ? openFolder : undefined}
+            onDrive={() => void openDrive()}
+            onOpenRecent={(r) => void openRecent(r)}
+          />
         ) : (
           <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} />
         )}
@@ -392,7 +390,7 @@ export function App() {
         />
       )}
 
-      {source && viewing !== null && photos[viewing] && <Viewer source={source} photos={photos} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
+      {source && viewing !== null && photos[viewing] && <Viewer source={source} photos={photos} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} onEdit={(i) => (setViewing(null), open(i))} />}
 
       {dragging && (
         <div className="sl-dropzone" aria-hidden="true">

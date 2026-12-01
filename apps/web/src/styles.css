@@ -129,7 +129,11 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 
 .sl-viewer { position: fixed; inset: 0; z-index: 10; background: var(--bg); display: flex; flex-direction: column; }
 .sl-stage { flex: 1; min-height: 0; display: grid; place-items: center; padding: 12px; }
-.sl-stage img, .sl-stage video { max-width: 100%; max-height: 100%; object-fit: contain; }
+.sl-stage img, .sl-stage video { max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; touch-action: pan-y pinch-zoom; }
+.sl-stage video { cursor: default; }
+/* 100%: the photo at its own size, scrolled / dragged around. */
+.sl-stage.zoomed { display: block; overflow: auto; padding: 0; cursor: grab; }
+.sl-stage.zoomed img { cursor: zoom-out; display: block; margin: auto; }
 .sl-stage p { text-align: center; max-width: 40ch; color: var(--text-2); }
 
 /* Editor screen: ShotLab's thin bar, the shared editor, then the filmstrip. */

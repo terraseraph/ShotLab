@@ -70,7 +70,21 @@ const thumbs = new Map<string, Promise<Blob>>()
 export function rawThumb(key: string, file: Blob, edge = 480): Promise<Blob> {
   let p = thumbs.get(key)
   if (!p) {
-    p = Promise.all([rawPreview(key, file), rawInfo(key, file)]).then(async ([jpeg, info]) => {
+    p = orientedPreview(key, file, edge)
+    thumbs.set(key, p)
+    p.catch(() => thumbs.delete(key))
+    while (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value!)
+  }
+  return p
+}
+
+/** ShotLab: the RAW's embedded preview at full size (usually the camera's full-resolution JPEG), upright. Not cached. */
+export function rawFull(key: string, file: Blob): Promise<Blob> {
+  return orientedPreview(key, file, Infinity, 0.92)
+}
+
+function orientedPreview(key: string, file: Blob, edge: number, quality = 0.82): Promise<Blob> {
+    return Promise.all([rawPreview(key, file), rawInfo(key, file)]).then(async ([jpeg, info]) => {
       const bmp = await createImageBitmap(jpeg, { imageOrientation: 'from-image' })
       // Embedded previews often carry no orientation of their own: turn them to match the RAW's when the shapes disagree.
       const turn = (bmp.width > bmp.height) !== (info.width > info.height) && (info.flip === 5 || info.flip === 6) ? info.flip : 0
@@ -85,11 +99,8 @@ export function rawThumb(key: string, file: Blob, edge = 480): Promise<Blob> {
         g.drawImage(bmp, -bw / 2, -bh / 2, bw, bh)
       } else g.drawImage(bmp, 0, 0, bw, bh)
       bmp.close()
-      return c.convertToBlob({ type: 'image/jpeg', quality: 0.82 })
+      // Untouched when no turn or shrink is needed (keeps the camera's JPEG as it is).
+      if (!turn && k === 1) return jpeg
+      return c.convertToBlob({ type: 'image/jpeg', quality })
     })
-    thumbs.set(key, p)
-    p.catch(() => thumbs.delete(key))
-    while (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value!)
-  }
-  return p
 }

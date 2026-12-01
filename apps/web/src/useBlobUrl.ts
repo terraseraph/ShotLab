@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { browserCanShow, type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { fileKey } from './lab/library'
-import { rawThumb } from './lab/raw/raw'
+import { rawFull, rawThumb } from './lab/raw/raw'
 
 /** What to show for a photo: the file itself, or for a RAW a small thumbnail from its embedded JPEG. */
 export async function photoImage(source: PhotoSource, photo: PhotoEntry): Promise<Blob | null> {
@@ -53,4 +53,11 @@ export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = tr
   }, [source, photo, enabled, showable])
 
   return { url, failed }
+}
+
+/** ShotLab: a photo at full size for the viewer: the file itself, or a RAW's embedded full-size preview. */
+export async function fullImage(source: PhotoSource, photo: PhotoEntry): Promise<Blob | null> {
+  if (photo.kind === 'raw') return rawFull(fileKey(source, photo), await source.read(photo))
+  if (!browserCanShow(photo.name)) return null
+  return source.read(photo)
 }

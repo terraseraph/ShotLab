@@ -4,6 +4,7 @@ import { App } from './App'
 import './theme/theme.css'
 import './theme/shell.css'
 import './styles.css'
+import './library.css'
 import './editor-overrides.css'
 
 createRoot(document.getElementById('root')!).render(
