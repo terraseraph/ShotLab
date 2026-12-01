@@ -1,0 +1,52 @@
+import { app, BrowserWindow, shell } from 'electron'
+import { join } from 'node:path'
+
+// The desktop app is the web app plus Node. Today it adds real file paths for dropped files; FTP/SFTP and rclone
+// sources go here next (see docs/ROADMAP.md, phase 3), exposed to the renderer through a narrow preload API.
+
+const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
+
+function createWindow(): void {
+  const win = new BrowserWindow({
+    width: 1400,
+    height: 900,
+    minWidth: 720,
+    minHeight: 480,
+    backgroundColor: '#111214',
+    show: false,
+    title: 'ShotLab',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false
+    }
+  })
+
+  win.once('ready-to-show', () => win.show())
+
+  // Links open in the user's browser; the app window never navigates away from the editor.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (devUrl && url.startsWith(devUrl)) return
+    e.preventDefault()
+  })
+
+  if (devUrl) void win.loadURL(devUrl)
+  else void win.loadFile(join(__dirname, '../renderer/index.html'))
+}
+
+app.whenReady().then(() => {
+  createWindow()
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})

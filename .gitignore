@@ -1,0 +1,11 @@
+node_modules/
+dist/
+out/
+release/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+apps/desktop/renderer/

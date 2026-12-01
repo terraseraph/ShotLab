@@ -1,0 +1,23 @@
+{
+  "name": "shotlab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A standalone photo editor: local, cloud and remote folders, in the browser or as a desktop app.",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @shotlab/web",
+    "dev:desktop": "npm run dev -w @shotlab/desktop",
+    "build": "npm run build -w @shotlab/web",
+    "build:desktop": "npm run build -w @shotlab/desktop",
+    "dist:desktop": "npm run dist -w @shotlab/desktop",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "typescript": "5.9"
+  }
+}

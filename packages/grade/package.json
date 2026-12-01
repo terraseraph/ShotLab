@@ -1,0 +1,17 @@
+{
+  "name": "@shotlab/grade",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Recipe model, looks, CPU maths and the WebGL2 preview pipeline. Pure: no DOM-framework or Node imports.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./looks": "./src/looks.ts",
+    "./gl": "./src/gl.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p ."
+  }
+}

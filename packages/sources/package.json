@@ -1,0 +1,15 @@
+{
+  "name": "@shotlab/sources",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The PhotoSource interface, the sidecar format, and browser sources (picked files, local folders).",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@shotlab/grade": "*"
+  }
+}

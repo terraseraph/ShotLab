@@ -1,0 +1,51 @@
+{
+  "name": "@shotlab/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Electron shell around the web app. Adds what a browser cannot do: full disk paths, FTP/SFTP, rclone.",
+  "main": "./dist/main.js",
+  "scripts": {
+    "compile": "tsc -p .",
+    "dev": "npm run compile && concurrently -k -n web,app \"npm run dev -w @shotlab/web\" \"wait-on tcp:127.0.0.1:5180 && cross-env ELECTRON_RENDERER_URL=http://localhost:5180 electron .\"",
+    "build": "npm run compile && node ../../scripts/build-desktop-renderer.mjs",
+    "start": "electron .",
+    "dist": "npm run build && electron-builder --publish never",
+    "typecheck": "tsc -p . --noEmit"
+  },
+  "build": {
+    "appId": "au.com.oztechinnovations.shotlab",
+    "productName": "ShotLab",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "renderer/**/*"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.photography"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Graphics"
+    }
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7",
+    "cross-env": "^10.1.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "wait-on": "^9.5.1"
+  }
+}
