@@ -7,11 +7,18 @@ import { idb } from './idb'
  * Google Drive entries keep the folder's path and Drive ids instead, so they work in every browser.
  */
 
-/** A Drive folder: its name path from My Drive and the Drive id of each folder along it. */
+/**
+ * A Drive folder: its name path from the root it was opened at and the Drive id of each folder along it (the root
+ * itself as ''). The root is My Drive in full-Drive mode, or the folder picked in the Google Picker (`label`).
+ * A photo picked on its own in the Picker keeps its Drive file (`file`) instead.
+ */
 export interface DriveRef {
   path: string
   ids: [string, string][]
+  label?: string
+  file?: { id: string; name: string; mimeType: string; size?: number; modified?: number }
 }
+const driveKey = (d: DriveRef): string => (d.file ? 'file:' + d.file.id : (d.ids.find(([p]) => p === '')?.[1] ?? 'root') + '/' + d.path)
 export interface RecentFolder {
   kind: 'folder'
   id: string
@@ -81,15 +88,15 @@ export async function addFolder(handle: FileSystemDirectoryHandle): Promise<void
 
 export async function addDriveFolder(drive: DriveRef): Promise<void> {
   const s = await read()
-  const name = drive.path.split('/').pop() || 'My Drive'
-  s.folders = [{ kind: 'folder' as const, id: uid(), name, drive, at: Date.now() }, ...s.folders.filter((f) => f.drive?.path !== drive.path)].slice(0, MAX_FOLDERS)
+  const name = drive.path.split('/').pop() || drive.label || 'My Drive'
+  s.folders = [{ kind: 'folder' as const, id: uid(), name, drive, at: Date.now() }, ...s.folders.filter((f) => !f.drive || driveKey(f.drive) !== driveKey(drive))].slice(0, MAX_FOLDERS)
   await idb.set(KEY, s)
 }
 
 export async function addPhoto(p: Omit<RecentPhoto, 'kind' | 'id' | 'at'>): Promise<void> {
   if (p.drive) {
     const s = await read()
-    s.photos = [{ ...p, kind: 'photo' as const, id: uid(), at: Date.now() }, ...s.photos.filter((x) => !(x.drive && x.name === p.name && x.dir === p.dir))].slice(0, MAX_PHOTOS)
+    s.photos = [{ ...p, kind: 'photo' as const, id: uid(), at: Date.now() }, ...s.photos.filter((x) => !(x.drive && x.name === p.name && driveKey(x.drive) === driveKey(p.drive!)))].slice(0, MAX_PHOTOS)
     return idb.set(KEY, s)
   }
   if (!canRemember() || (!p.folder && !p.file)) return

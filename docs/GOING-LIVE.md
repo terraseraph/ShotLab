@@ -9,10 +9,10 @@ https home on a domain we own, and Google has to verify the app.
 
 ## Two decisions first (Terra)
 
-1. **Where the site lives.** Recommended: a subdomain we own, e.g. `shotlab.oztechinnovations.com.au`, served by
+1. **Where the site lives.** Decided: **`terraseraph.net`**, as the subdomain `shotlab.terraseraph.net`, served by
    GitHub Pages (free, https). Google verification needs a domain whose ownership we can prove; a custom domain is
    the cleanest. (`terraseraph.github.io` also works but ties the brand to a GitHub username.)
-2. **How much of Drive the public app may touch.** Recommended: **`drive.file` + Google Picker.**
+2. **How much of Drive the public app may touch.** Decided: **`drive.file` + Google Picker.**
 
    | | `drive.file` + Picker (recommended) | full `drive` (today) |
    |---|---|---|
@@ -22,13 +22,13 @@ https home on a domain we own, and Google has to verify the app.
 
    Full Drive can stay available to test users. Going public with full Drive is possible but slow and costly.
 
-Below assumes the recommendations. If either changes, the steps change accordingly.
+Both are decided; the steps below follow from them.
 
 ## Grok: accounts and consoles
 
 ### A. GitHub Pages (with Claude's workflow in place)
 1. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-2. **Custom domain:** `shotlab.oztechinnovations.com.au` (or the chosen one); turn on **Enforce HTTPS** once the
+2. **Custom domain:** `shotlab.terraseraph.net` (or the chosen one); turn on **Enforce HTTPS** once the
    certificate is issued.
 3. **DNS** at the registrar for the domain: `CNAME  shotlab  →  terraseraph.github.io`.
 4. **Settings → Secrets and variables → Actions → Variables** (variables, not secrets: these values are public by
@@ -39,7 +39,7 @@ Below assumes the recommendations. If either changes, the steps change according
    Never add the client secret anywhere; the site doesn't use it.
 
 ### B. Prove domain ownership
-1. In **Google Search Console**, add the domain property `oztechinnovations.com.au` and verify it with the DNS TXT
+1. In **Google Search Console**, add the domain property `terraseraph.net` and verify it with the DNS TXT
    record it gives. Use the same Google account that owns the Cloud project.
 2. This is what lets the domain be an **Authorised domain** on the consent screen.
 
@@ -47,16 +47,16 @@ Below assumes the recommendations. If either changes, the steps change according
 1. **APIs & Services → Library:** enable **Google Drive API** (if not already) and **Google Picker API**. Nothing
    billable.
 2. **Credentials → the "ShotLab Web" OAuth client → Authorised JavaScript origins:** add
-   `https://shotlab.oztechinnovations.com.au` and keep `http://localhost:5180` and `5181` for development. Redirect URIs
+   `https://shotlab.terraseraph.net` and keep `http://localhost:5180` and `5181` for development. Redirect URIs
    aren't used (popup sign-in).
 3. **Credentials → Create API key** for the Picker. Restrict it to the **Google Picker API**, and to **HTTP referrers**
-   `https://shotlab.oztechinnovations.com.au/*` and `http://localhost:5180/*`.
+   `https://shotlab.terraseraph.net/*` and `http://localhost:5180/*`.
 4. **Google Auth Platform → Branding:**
    - App name **ShotLab**, a 120×120 logo, a support email (a shared/support address rather than a personal one)
-   - **App home page:** `https://shotlab.oztechinnovations.com.au/`
-   - **Privacy policy:** `https://shotlab.oztechinnovations.com.au/privacy.html`
-   - **Terms of service:** `https://shotlab.oztechinnovations.com.au/terms.html`
-   - **Authorised domains:** `oztechinnovations.com.au`
+   - **App home page:** `https://shotlab.terraseraph.net/`
+   - **Privacy policy:** `https://shotlab.terraseraph.net/privacy.html`
+   - **Terms of service:** `https://shotlab.terraseraph.net/terms.html`
+   - **Authorised domains:** `terraseraph.net`
    - Developer contact email
 5. **Google Auth Platform → Data access:** scopes `https://www.googleapis.com/auth/drive.file` (non-sensitive). Remove
    the full `.../auth/drive` scope from the published configuration once the Picker build is live (test users can
@@ -71,7 +71,10 @@ Below assumes the recommendations. If either changes, the steps change according
 - Don't commit or paste the client secret (`.env.google-oauth.web.json` stays local and ignored).
 - Don't publish the app or submit verification before the home page, privacy policy and terms are live.
 
-## Claude: the repo
+## Claude: the repo (done, 2 December 2026)
+
+Everything below is in the repo. Terra still to check: the wording of the privacy policy and terms; a support email to
+add as their contact (they point to GitHub issues for now); and whether to add a licence file (the repo has none yet).
 
 1. **Deploy workflow** `.github/workflows/pages.yml`: typecheck, build `apps/web` with the repo variables above, deploy
    to Pages; `CNAME` for the custom domain.
@@ -90,8 +93,8 @@ Below assumes the recommendations. If either changes, the steps change according
 5. Update `docs/SOURCES.md` and the roadmap.
 
 ## Order
-1. Terra: confirm the domain and the `drive.file` route.
-2. Claude: workflow, pages, Picker build.
+1. ~~Terra: confirm the domain and the `drive.file` route.~~ Done.
+2. ~~Claude: workflow, pages, Picker build.~~ Done.
 3. Grok: A (Pages, DNS, variables) → site live at the domain.
 4. Grok: B and C (domain proof, origins, API key, branding, scopes).
 5. Test sign-in on the live site with a test user.

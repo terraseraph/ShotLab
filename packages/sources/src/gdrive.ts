@@ -1,4 +1,5 @@
 import { byName, joinPath, kindOf } from './files'
+import { download } from './picked'
 import { EDITED_DIR, SIDECAR_DIR, parseSidecar, sidecarName, type Sidecar } from './sidecar'
 import type { FolderEntry, Listing, PhotoEntry, PhotoSource } from './types'
 
@@ -23,9 +24,37 @@ interface DriveFile {
   thumbnailLink?: string
 }
 
+/** A file chosen in the Google Picker (drive.file mode). */
+export interface PickedDriveFile {
+  id: string
+  name: string
+  mimeType: string
+  size?: number
+  modified?: number
+}
+
 export class GoogleDriveSource implements PhotoSource {
   readonly kind = 'gdrive' as const
-  readonly capabilities = { browse: true, write: true }
+  get capabilities(): { browse: boolean; write: boolean } {
+    return this.picked ? { browse: false, write: false } : { browse: true, write: true }
+  }
+  /**
+   * Photos picked one by one in the Google Picker. Under the drive.file scope ShotLab can read those files but not
+   * their folder, so it can't write `_edits/` beside them: edits stay in this browser and copies download.
+   */
+  private picked: PickedDriveFile[] | null = null
+  private pickedSidecars = new Map<string, Sidecar>()
+
+  static fromPicked(id: string, token: (interactive?: boolean) => Promise<string>, files: PickedDriveFile[]): GoogleDriveSource {
+    const src = new GoogleDriveSource(id, token, 'root', files.length === 1 ? files[0].name : `${files.length} photos from Google Drive`)
+    src.picked = files
+    return src
+  }
+
+  /** Photos picked in the Picker (null when browsing folders). */
+  get pickedFiles(): PickedDriveFile[] | null {
+    return this.picked
+  }
   /** name path -> folder id ('' = the root this source was opened at) */
   private folders = new Map<string, string>()
   /** photo id -> its Drive record (thumbnail link, parent) */
@@ -47,9 +76,9 @@ export class GoogleDriveSource implements PhotoSource {
     for (const [path, fid] of known) this.folders.set(path, fid)
   }
 
-  /** The folder ids along `dir` (each ancestor's path and id), to reopen it later. */
+  /** The folder ids along `dir` (each ancestor's path and id, starting with the root as ''), to reopen it later. */
   chain(dir: string): [string, string][] {
-    const out: [string, string][] = []
+    const out: [string, string][] = [['', this.folders.get('')!]]
     const parts = dir.split('/').filter(Boolean)
     for (let i = 1; i <= parts.length; i++) {
       const p = parts.slice(0, i).join('/')
@@ -96,6 +125,22 @@ export class GoogleDriveSource implements PhotoSource {
   }
 
   async list(dir = ''): Promise<Listing> {
+    if (this.picked) {
+      const photos: PhotoEntry[] = []
+      for (const f of this.picked) {
+        const kind = kindOf(f.name, f.mimeType)
+        if (kind) photos.push({ id: f.id, name: f.name, kind, size: f.size, modified: f.modified, dir: '' })
+      }
+      // thumbnail links come from Drive, not the Picker
+      await Promise.all(
+        this.picked.map(async (f) => {
+          if (this.files.has(f.id)) return
+          const meta = (await (await this.api(`${API}/files/${f.id}?supportsAllDrives=true&fields=${encodeURIComponent('id, name, mimeType, size, modifiedTime, thumbnailLink')}`)).json()) as DriveFile
+          this.files.set(f.id, { ...meta, parent: '' })
+        })
+      ).catch(() => undefined)
+      return { dir: '', folders: [], photos: photos.sort(byName) }
+    }
     const parent = this.folderId(dir)
     const folders: FolderEntry[] = []
     const photos: PhotoEntry[] = []
@@ -208,6 +253,7 @@ export class GoogleDriveSource implements PhotoSource {
   }
 
   async readSidecar(photo: PhotoEntry): Promise<Sidecar | null> {
+    if (this.picked) return this.pickedSidecars.get(photo.id) ?? null
     const index = await this.sidecars(this.parentOf(photo))
     const fid = index?.get(sidecarName(photo.name))
     if (!fid) return null
@@ -215,6 +261,10 @@ export class GoogleDriveSource implements PhotoSource {
   }
 
   async writeSidecar(photo: PhotoEntry, sidecar: Sidecar): Promise<void> {
+    if (this.picked) {
+      this.pickedSidecars.set(photo.id, sidecar)
+      return
+    }
     const parent = this.parentOf(photo)
     const edits = (await this.subfolder(parent, SIDECAR_DIR, true))!
     await this.put(edits, sidecarName(photo.name), new Blob([JSON.stringify(sidecar, null, 2)], { type: 'application/json' }))
@@ -222,6 +272,7 @@ export class GoogleDriveSource implements PhotoSource {
   }
 
   async saveCopy(photo: PhotoEntry, fileName: string, data: Blob): Promise<void> {
+    if (this.picked) return download(data, fileName)
     const out = (await this.subfolder(this.parentOf(photo), EDITED_DIR, true))!
     await this.put(out, fileName, data)
   }

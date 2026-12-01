@@ -34,7 +34,7 @@ export function Home({ onPick, onFolder, onDrive, onOpen }: Props) {
             Google Drive
           </button>
         </div>
-        <p className="muted">Decoding, editing and export all run on this device. Photos from Google Drive are read straight from Drive, and edits and copies are saved back there. Dropbox, FTP and a live ShotDrop are on the way.</p>
+        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive are read straight from Drive, and edits and copies are saved back there. Dropbox, FTP and a live ShotDrop are on the way.</p>
       </div>
 
       {any && (
@@ -58,7 +58,7 @@ export function Home({ onPick, onFolder, onDrive, onOpen }: Props) {
                         </svg>
                       )}
                       <span className="sl-rec-name">{f.name}</span>
-                      <span className="sl-rec-when">{f.drive ? `Google Drive${f.drive.path ? ' · ' + f.drive.path : ''} · ` : ''}{recents.ago(f.at)}</span>
+                      <span className="sl-rec-when">{f.drive ? `Google Drive${driveWhere(f.drive) ? ' · ' + driveWhere(f.drive) : ''} · ` : ''}{recents.ago(f.at)}</span>
                     </button>
                     <button className="sl-rec-x" onClick={() => void recents.remove(f.id).then(reload)} aria-label={`Remove ${f.name} from recents`} title="Remove from recents">
                       ×
@@ -85,9 +85,19 @@ export function Home({ onPick, onFolder, onDrive, onOpen }: Props) {
           </button>
         </section>
       )}
+
+      <footer className="sl-foot">
+        <span>ShotLab · a photo editor that runs in your browser</span>
+        <a href="privacy.html">Privacy</a>
+        <a href="terms.html">Terms</a>
+        <a href="https://github.com/terraseraph/ShotLab" target="_blank" rel="noreferrer">Source</a>
+      </footer>
     </div>
   )
 }
+
+/** A Drive recent's place: the Picker-chosen folder (if any) and the path inside it. */
+const driveWhere = (d: recents.DriveRef): string => (d.file ? '' : [d.label, d.path].filter(Boolean).join('/'))
 
 function RecentTile({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: () => void; onRemove: () => void }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -104,7 +114,7 @@ function RecentTile({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: (
         <span className="sl-name">
           {photo.name}
           <br />
-          <span className="sl-rec-sub">{(photo.drive ? `Google Drive${photo.dir ? '/' + photo.dir : ''} · ` : photo.folder ? `${photo.folder.name}${photo.dir ? '/' + photo.dir : ''} · ` : '') + recents.ago(photo.at)}</span>
+          <span className="sl-rec-sub">{(photo.drive ? `Google Drive${driveWhere(photo.drive) ? '/' + driveWhere(photo.drive) : ''} · ` : photo.folder ? `${photo.folder.name}${photo.dir ? '/' + photo.dir : ''} · ` : '') + recents.ago(photo.at)}</span>
         </span>
       </button>
       <button className="sl-rec-x" onClick={onRemove} aria-label={`Remove ${photo.name} from recents`} title="Remove from recents">

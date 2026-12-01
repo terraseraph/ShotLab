@@ -118,7 +118,9 @@ Still open:
 
 Browser (website and desktop):
 - [x] **Google Drive** (first cut): Google sign-in (token client, no server), browse My Drive, Drive thumbnails, originals downloaded once, `_edits/` and `Edited/` written back (created or updated in place). Tested against a simulated Drive API; real Google needs your Web client ID (docs/SOURCES.md)
-- [ ] Drive next: test with the real client; Shared drives and "Shared with me"; Picker + `drive.file` for a public launch; Drive folders in recents; silent token refresh
+- [x] Drive tested with the real client; Drive folders and photos in recents; sign-in survives reloads
+- [x] Picker + `drive.file` mode for the public site (pick a folder to browse and save into, or photos read-only); full Drive kept for testers (`?drive=full`). Needs the Picker API key to test
+- [ ] Drive next: confirm folder access under `drive.file` on the live site; Shared drives and "Shared with me"; silent token refresh
 - [ ] **Dropbox:** same, using the existing Dropbox app key (PKCE, no secret)
 - [ ] **ShotDrop live:** connect to a running ShotDrop (pairing code, its HTTP API), see new frames arrive, edits sync both ways
 - [x] Recent folders and photos on the home screen (handles + small thumbnails in IndexedDB; one click to reopen, a photo opens in the editor; Chrome, Edge and the desktop app. Safari, Firefox and phones give no handles, so no recents there yet). The logo goes home
@@ -165,7 +167,8 @@ Optional, website:
 
 ## Phase 8: ship
 
-- [ ] GitHub Actions: typecheck + build on every push; deploy `apps/web` to GitHub Pages
+- [x] GitHub Actions: typecheck + build on every push to main; deploy `apps/web` to GitHub Pages at `shotlab.terraseraph.net` (`.github/workflows/pages.yml`)
+- [x] Privacy policy and terms (`apps/web/public/privacy.html`, `terms.html`), linked from the home page
 - [ ] nxs deployment (static files, plus proper COOP/COEP headers once threads are in)
 - [ ] Installable PWA, so the site works offline once loaded
 - [ ] Electron releases: signed Windows installer + portable, macOS dmg (notarised), Linux AppImage; auto-update

@@ -8,7 +8,7 @@ import { maybeEntry, register, setFlag, shotOf } from './lab/library'
 import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 import { Home } from './Home'
-import { googleConfigured, googleToken } from './lab/cloud/google'
+import { driveMode, googleConfigured, googleToken, pickFromDrive } from './lab/cloud/google'
 import { photoImage } from './useBlobUrl'
 import * as edits from './lab/edits'
 import * as labDecode from './lab/decode'
@@ -36,6 +36,11 @@ interface Toast {
   id: number
   text: string
   tone: 'error' | 'info'
+}
+
+/** Where a Drive folder is, to reopen it from recents (a Picker-chosen root keeps its name). */
+function driveRef(src: GoogleDriveSource, dir: string): recents.DriveRef {
+  return { path: dir, ids: src.chain(dir), label: src.label === 'Google Drive' ? undefined : src.label }
 }
 
 export function App() {
@@ -75,7 +80,7 @@ export function App() {
       void edits.edited(s.map((x) => x.id)).then((ids) => setEdited(new Set(ids)))
       if (src instanceof FolderSource && !dir) void recents.addFolder(src.handle)
       // Drive: remember folders that hold photos (not every folder passed through on the way).
-      if (src instanceof GoogleDriveSource && l.photos.length) void recents.addDriveFolder({ path: dir, ids: src.chain(dir) })
+      if (src instanceof GoogleDriveSource && !src.pickedFiles && l.photos.length) void recents.addDriveFolder(driveRef(src, dir))
       return s
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -94,11 +99,25 @@ export function App() {
     [source, show]
   )
 
-  /** Google Drive: sign in (a Google popup, so this must run from a click), then browse My Drive like a folder. */
+  /**
+   * Google Drive: sign in (a Google popup, so this must run from a click). Full-Drive mode then browses My Drive like a
+   * folder; Picker mode (drive.file, the public one) opens Google's Picker: a picked folder is browsed and edits save
+   * into it, picked photos open read-only.
+   */
   const openDrive = useCallback(async () => {
     try {
-      await googleToken(true)
-      await show(new GoogleDriveSource(newId('gdrive'), googleToken))
+      if (driveMode() === 'full') {
+        await googleToken(true)
+        await show(new GoogleDriveSource(newId('gdrive'), googleToken))
+        return
+      }
+      const pick = await pickFromDrive()
+      if (!pick) return
+      if ('folder' in pick) await show(new GoogleDriveSource(newId('gdrive'), googleToken, pick.folder.id, pick.folder.name))
+      else {
+        const list = await show(GoogleDriveSource.fromPicked(newId('gdrive'), googleToken, pick.files))
+        if (list.length === 1) setEditing(list[0].id)
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -145,12 +164,15 @@ export function App() {
       if (r.drive) {
         try {
           await googleToken(true)
-          const src = new GoogleDriveSource(newId('gdrive'), googleToken, 'root', 'Google Drive', r.drive.ids)
-          const list = await show(src, r.drive.path)
+          const d = r.drive
+          const src = d.file
+            ? GoogleDriveSource.fromPicked(newId('gdrive'), googleToken, [d.file])
+            : new GoogleDriveSource(newId('gdrive'), googleToken, d.ids.find(([p]) => p === '')?.[1] ?? 'root', d.label ?? 'Google Drive', d.ids)
+          const list = await show(src, d.file ? '' : d.path)
           if (r.kind === 'photo') {
             const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
             if (hit) setEditing(hit.id)
-            else setError(`${r.name} is no longer in Google Drive/${r.drive.path}.`)
+            else setError(`${r.name} is no longer in ${d.label ?? 'Google Drive'}${d.path ? '/' + d.path : ''}.`)
           }
         } catch (e) {
           setError(e instanceof Error ? e.message : String(e))
@@ -190,7 +212,10 @@ export function App() {
     if (!e) return
     let where: { folder: FileSystemDirectoryHandle; dir: string } | { file: FileSystemFileHandle } | { drive: recents.DriveRef; dir: string } | null = null
     if (source instanceof FolderSource) where = { folder: source.handle, dir: e.photo.dir }
-    else if (source instanceof GoogleDriveSource) where = { drive: { path: e.photo.dir, ids: source.chain(e.photo.dir) }, dir: e.photo.dir }
+    else if (source instanceof GoogleDriveSource) {
+      const file = source.pickedFiles?.find((f) => f.id === e.photo.id)
+      where = { drive: file ? { path: '', ids: [], file } : driveRef(source, e.photo.dir), dir: e.photo.dir }
+    }
     else if (source instanceof PickedFilesSource) {
       const file = source.handleOf(e.photo)
       if (file) where = { file }

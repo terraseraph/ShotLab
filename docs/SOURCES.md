@@ -31,15 +31,24 @@ client in the same Google Cloud project:
   100 named test users, consent renews weekly). A public launch needs Google verification **and a yearly third-party security
   assessment**, which is slow and costs money.
 
-Plan: launch with `drive.file` + Picker (the user picks a folder or photos), and use full browsing for yourself and testers.
-Check during phase 3 how much access picking a folder grants under `drive.file`.
+Decided: the public site uses `drive.file` + Picker; full browsing stays for yourself and testers.
 
-### What's built (phase 3, first cut)
+### What's built
 
 - **Google Drive** button (header and home). Signs in with Google Identity Services' token client (a popup; no server,
-  no secret; the token lives in memory for about an hour), then browses **My Drive** like a local folder.
-- Scope today: `https://www.googleapis.com/auth/drive` (full Drive: browse anywhere, save `_edits/` and `Edited/` beside
-  the originals). Restricted scope, so keep the Google app in **Testing** with yourself as a test user for now.
+  no secret). The token is kept in the browser's storage until it expires (about an hour), with the scope it was
+  granted for.
+- **Two modes** (`apps/web/src/lab/cloud/google.ts`):
+  - **Picker** (`drive.file`, the public one): on when the build has `VITE_GOOGLE_API_KEY`. "Google Drive" opens
+    Google's Picker. Pick a **folder** and ShotLab browses inside it and saves `_edits/` and `Edited/` there; pick
+    **photos** and they open read-only (edits stay in this browser, copies download), since `drive.file` doesn't give
+    access to their folder. Recents remember picked folders and photos (access to picked items persists).
+  - **Full Drive** (`drive`, restricted): browse all of My Drive. On when the build has no API key, or with
+    `?drive=full` in the address (`?drive=picker` switches back; the choice is remembered). Only works for test users
+    of the Google app.
+- **To confirm on the live site:** whether picking a folder under `drive.file` lets ShotLab list the files already in it
+  and its subfolders. Google's docs suggest it does for files inside a picked folder; if a picked folder lists empty,
+  pick the photos themselves, or we change the Picker to multi-select files within a folder.
 - Gallery thumbnails use Drive's own `thumbnailLink` (no full downloads); an original is downloaded once when opened and
   the last three are kept for the editor and export. Sidecars and copies are created, or updated in place if present.
 - Code: `packages/sources/src/gdrive.ts` (source), `apps/web/src/lab/cloud/google.ts` (sign-in). Tested against a
@@ -63,6 +72,9 @@ Check during phase 3 how much access picking a folder grants under `drive.file`.
    VITE_GOOGLE_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
    ```
    and restart `npm run dev`. The client ID is public by design; there is no secret to keep.
+6. For Picker mode: enable the **Google Picker API**, create an **API key** restricted to it and to your site's
+   referrers, and add `VITE_GOOGLE_API_KEY=...` (and optionally `VITE_GOOGLE_APP_ID`, the project number; it defaults
+   to the first part of the client ID). Add the scope `https://www.googleapis.com/auth/drive.file`.
 
 While the app is in Testing, Google asks test users to approve access again about once a week, and shows an
 "unverified app" notice; both go away only with verification (needed anyway for a public launch).
