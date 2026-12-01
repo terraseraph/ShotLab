@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
+import { RecentView } from './Recent'
 import { Viewer } from './Viewer'
 import { EditorScreen } from './EditorScreen'
 import { desktop } from './desktop'
@@ -383,16 +384,24 @@ export function App() {
             onFolder={canOpenFolders() ? openFolder : undefined}
             onDrive={() => void openDrive()}
             onOpenRecent={(r) => void openRecent(r)}
+            onHome={goHome}
           />
         ) : (
           // Nothing open yet: the library with its sidebar (sources, recents) and the start screen in the middle.
           // On phones the sidebar is a drawer, from the ☰ in the top bar.
           <div className={`sl-lib sl-lib-home ${homeDrawer ? 'drawer' : ''}`}>
-            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpenRecent={(r) => void openRecent(r)} close={() => setHomeDrawer(false)} />
+            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
             {homeDrawer && <div className="sl-lib-scrim" onClick={() => setHomeDrawer(false)} />}
-            <section className="sl-lib-main sl-lib-start">
-              <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
-            </section>
+            {/* Once anything has been opened: the Recent view. Before that: the start screen. */}
+            <RecentView
+              mobile={mobile}
+              onOpen={(r) => void openRecent(r)}
+              fallback={
+                <section className="sl-lib-main sl-lib-start">
+                  <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+                </section>
+              }
+            />
           </div>
         )}
       </main>

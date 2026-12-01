@@ -24,6 +24,8 @@ interface Props {
   onFolder?: () => void
   onDrive: () => void
   onOpenRecent: (r: RecentFolder | RecentPhoto) => void
+  /** Back to the Recent view (nothing open). */
+  onHome?: () => void
 }
 
 type Filter = 'all' | 'raw' | 'jpeg' | 'video' | 'edited' | 'picks' | 'rejects'
@@ -225,7 +227,7 @@ export function Library(p: Props) {
 
   return (
     <div className={`sl-lib ${showInfo ? 'with-info' : ''} ${drawer ? 'drawer' : ''} ${sheet ? 'sheet' : ''}`}>
-      <Sidebar {...p} close={() => setDrawer(false)} />
+      <Sidebar {...p} onRecent={p.onHome} close={() => setDrawer(false)} />
       {(drawer || sheet) && <div className="sl-lib-scrim" onClick={() => (setDrawer(false), setSheet(false))} />}
 
       <section className="sl-lib-main">
@@ -349,6 +351,9 @@ interface SidebarProps {
   onFolder?: () => void
   onDrive: () => void
   onOpenRecent: (r: RecentFolder | RecentPhoto) => void
+  /** The Recent view: shown, and how to get to it. */
+  recentActive?: boolean
+  onRecent?: () => void
   close: () => void
 }
 
@@ -426,6 +431,14 @@ export function Sidebar(p: SidebarProps) {
 
   return (
     <aside className="sl-side" aria-label="Sources and folders">
+      {p.onRecent && (
+        <>
+          <div className="sl-side-h">Library</div>
+          <button className={`sl-src ${p.recentActive ? 'on' : ''}`} onClick={() => (p.onRecent!(), p.close())}>
+            <Svg d="M12 7v5l3 2M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9z" /> Recently edited
+          </button>
+        </>
+      )}
       <div className="sl-side-h">Sources</div>
       <button className={`sl-src ${kind === 'picked' ? 'on' : ''}`} onClick={() => (p.onPick(), p.close())}>
         <Svg d="M4 5h16v12H4zM8 21h8M12 17v4" /> Photos on this device
