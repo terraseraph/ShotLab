@@ -153,7 +153,17 @@ export function Library(p: Props) {
     setSel(new Set([id]))
     setFocus(id)
   }
-  const openItem = useCallback((it: Item): void => (it.photo.kind === 'video' ? p.onView(it.shot.id) : p.onEdit(it.shot.id)), [p])
+  // Opening a photo (editor or viewer) closes the phone's sheet and drawer, so they aren't left over it.
+  const openItem = useCallback((it: Item): void => {
+    setSheet(false)
+    setDrawer(false)
+    if (it.photo.kind === 'video') p.onView(it.shot.id)
+    else p.onEdit(it.shot.id)
+  }, [p])
+  const viewItem = (id: number): void => {
+    setSheet(false)
+    p.onView(id)
+  }
   const flag = (ids: number[], f: Shot['flag']): void => p.onPatch(ids, { flag: f })
 
   // Keyboard (desktop): arrows move, Enter edits, Space views full size, P / X / U flag, Ctrl+A, Esc, I inspector.
@@ -186,7 +196,7 @@ export function Library(p: Props) {
       else if (e.key === 'ArrowDown') move(cols())
       else if (e.key === 'ArrowUp') move(-cols())
       else if (e.key === 'Enter' && cur) k.openItem(cur)
-      else if (e.key === ' ' && cur) p.onView(cur.shot.id)
+      else if (e.key === ' ' && cur) viewItem(cur.shot.id)
       else if ((e.key === 'p' || e.key === 'P') && picked.length) k.flag(picked, 1)
       else if ((e.key === 'x' || e.key === 'X') && picked.length) k.flag(picked, -1)
       else if ((e.key === 'u' || e.key === 'U') && picked.length) k.flag(picked, 0)
@@ -322,7 +332,7 @@ export function Library(p: Props) {
       </section>
 
       {(showInfo || p.mobile) && (
-        <Inspector source={p.source} item={focused} count={sel.size} mobile={p.mobile} onEdit={() => focused && openItem(focused)} onView={() => focused && p.onView(focused.shot.id)} onFlag={(f) => focused && flag([focused.shot.id], f)} onClose={() => setSheet(false)} />
+        <Inspector source={p.source} item={focused} count={sel.size} mobile={p.mobile} onEdit={() => focused && openItem(focused)} onView={() => focused && viewItem(focused.shot.id)} onFlag={(f) => focused && flag([focused.shot.id], f)} onClose={() => setSheet(false)} />
       )}
     </div>
   )
