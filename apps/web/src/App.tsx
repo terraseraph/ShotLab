@@ -53,6 +53,8 @@ export function App() {
   const [viewing, setViewing] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  /** Phones: the sidebar drawer on the start screen (in a folder, the library has its own). */
+  const [homeDrawer, setHomeDrawer] = useState(false)
   const [toasts, setToasts] = useState<Toast[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
   const mobile = useMobile()
@@ -327,6 +329,11 @@ export function App() {
   return (
     <div className="sl-app">
       <header className="sl-bar">
+        {mobile && !source && (
+          <button className="sl-ib" onClick={() => setHomeDrawer(true)} aria-label="Sources and recents" title="Sources and recents">
+            <svg className="sl-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+          </button>
+        )}
         <div className="sl-brand" role="button" tabIndex={0} title="Home" onClick={goHome} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && goHome()}>
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" strokeWidth="2.5" />
@@ -379,9 +386,10 @@ export function App() {
           />
         ) : (
           // Nothing open yet: the library with its sidebar (sources, recents) and the start screen in the middle.
-          // Phones get the start screen alone (it has the same buttons and recents).
-          <div className="sl-lib sl-lib-home">
-            {!mobile && <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpenRecent={(r) => void openRecent(r)} close={() => undefined} />}
+          // On phones the sidebar is a drawer, from the ☰ in the top bar.
+          <div className={`sl-lib sl-lib-home ${homeDrawer ? 'drawer' : ''}`}>
+            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpenRecent={(r) => void openRecent(r)} close={() => setHomeDrawer(false)} />
+            {homeDrawer && <div className="sl-lib-scrim" onClick={() => setHomeDrawer(false)} />}
             <section className="sl-lib-main sl-lib-start">
               <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
             </section>
