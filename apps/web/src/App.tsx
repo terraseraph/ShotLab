@@ -16,6 +16,7 @@ import * as labTiles from './lab/tiles'
 import * as labRender from './lab/render'
 import * as labLibrary from './lab/library'
 import * as labAi from './lab/ai/ai'
+import * as labAssist from './lab/assist/assist'
 import type { Shot, ShotPatch } from './shot'
 
 let nextId = 1
@@ -236,7 +237,7 @@ export function App() {
       openSource: (src: PhotoSource) => show(src),
       sources: { GoogleDriveSource },
       // the app's own module instances (a dynamic import from the console can get a separate copy after hot reloads)
-      lab: { decode: labDecode, tiles: labTiles, render: labRender, library: labLibrary, ai: labAi }
+      lab: { decode: labDecode, tiles: labTiles, render: labRender, library: labLibrary, ai: labAi, assist: labAssist }
     }
   }, [show])
 

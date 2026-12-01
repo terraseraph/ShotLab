@@ -13,6 +13,17 @@ interface Props {
   update: (fn: (r: Recipe) => Recipe) => void
 }
 
+/** AI Denoise on (as Camera Raw does, it sets manual noise reduction to 0). */
+export const withAiDenoise = (r: Recipe): Recipe => ({ ...r, denoise: { ...r.denoise, ai: 50, luma: 0, color: 0 } })
+/** AI Denoise off: back to the photo's default noise reduction (RAW: colour 25). */
+export function withoutAiDenoise(r: Recipe): Recipe {
+  const { ai: _a, luma: _l, color: _c, ...rest } = r.denoise ?? {}
+  const n = { ...r }
+  if (Object.keys(rest).length) n.denoise = rest
+  else delete n.denoise
+  return n
+}
+
 const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s` : `${(ms / 1000).toFixed(1)} s`)
 
 export function AiDenoise({ shotId, recipe, update }: Props) {
@@ -42,18 +53,8 @@ export function AiDenoise({ shotId, recipe, update }: Props) {
   const tooBig = !!fit && !fit.fits && !(supported && ai.isAllowed(aiKey(shotId)))
   const mb = (b: number): string => `${Math.round(b / 1e6).toLocaleString()} MB`
 
-  const enable = (): void =>
-    // As Camera Raw does: AI Denoise sets manual noise reduction to 0.
-    update((r) => ({ ...r, denoise: { ...r.denoise, ai: 50, luma: 0, color: 0 } }))
-  const disable = (): void =>
-    update((r) => {
-      const { ai: _a, luma: _l, color: _c, ...rest } = r.denoise ?? {}
-      const n = { ...r }
-      // back to the photo's default noise reduction (RAW: colour 25)
-      if (Object.keys(rest).length) n.denoise = rest
-      else delete n.denoise
-      return n
-    })
+  const enable = (): void => update(withAiDenoise)
+  const disable = (): void => update(withoutAiDenoise)
   const toggle = (): void => {
     if (on) return disable()
     if (model.cached) return enable()

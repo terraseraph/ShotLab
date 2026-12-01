@@ -30,6 +30,8 @@ interface Props {
   onPoint?: () => void
   onPinEdit?: (i: number) => void
   onPinRemove?: (i: number) => void
+  /** ShotLab: the AI Denoise switch, beside the other AI tools (absent when the photo can't use it). */
+  denoise?: { on: boolean; disabled?: boolean; title: string; onToggle: () => void }
   mobile: boolean
   toast: (t: string, tone?: 'error' | 'info') => void
 }
@@ -347,7 +349,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
                   none && <p className="ab-hint">Add an AI key on the ShotDrop computer to use AI here.</p>
                 ) : (
                   <div className="ab-keys">
-                    <span>{none ? 'Add an Anthropic or Nous key to use AI. It stays on this computer.' : 'API keys'}</span>
+                    <span>{none ? 'Add your Anthropic or Nous API key to use the AI tools. It stays in this browser and is sent only to that provider, with a small preview of the photo when you ask.' : 'API keys'}</span>
                     <div className="ab-keys-row">
                       <select value={provider} onChange={(e) => setProvider(e.target.value as 'anthropic' | 'nous')} aria-label="Provider">
                         <option value="anthropic">Anthropic{p.ai?.providers.anthropic.configured ? ' ✓' : ''}</option>
@@ -424,6 +426,11 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
         {p.onPoint && (
           <button type="button" className={`ab-btn ab-point ${p.pointing ? 'on' : ''}`} disabled={!p.ready || p.busy || none} onClick={p.onPoint} title={p.pointing ? 'Click the photo to drop a pin (Esc when done)' : 'Point at places on the photo and say what to change there'} aria-pressed={!!p.pointing}>
             📍{!p.mobile && <span>{p.pointing ? 'Pointing…' : 'Point'}</span>}
+          </button>
+        )}
+        {p.denoise && (
+          <button type="button" className={`ab-btn ab-denoise ${p.denoise.on ? 'on' : ''}`} disabled={p.denoise.disabled} onClick={p.denoise.onToggle} title={p.denoise.title} aria-pressed={p.denoise.on}>
+            <Sparkle />{!p.mobile && <span>Denoise</span>}
           </button>
         )}
         {!p.mobile && (

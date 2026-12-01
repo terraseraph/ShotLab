@@ -11,6 +11,8 @@ import { renderPhoto, type ExportFormat } from './lab/render'
 import { allIds, entry, maybeEntry, source } from './lab/library'
 import { idb } from './lab/idb'
 import { photoImage } from './useBlobUrl'
+import * as assist from './lab/assist/assist'
+import { aiState, setKey } from './lab/assist/llm'
 
 export type { GradeState, Version } from './lab/edits'
 export interface VideoState { duration: number; width: number; height: number; fps: number; t: number; keys: number[] }
@@ -23,8 +25,8 @@ export interface AiState { providers: Record<'anthropic' | 'nous', { configured:
 export const desktop: { saveAs?: (name: string) => Promise<string | null>; reveal: (path: string) => Promise<void> } | null = null
 /** ShotDrop: "this UI is a remote browser of a ShotDrop on another PC". Not a thing in ShotLab. */
 export const isRemote = false
-/** ShotLab: AI (assistant, AI looks, pins) is hidden until phase 4. */
-export const aiEnabled = false
+/** ShotLab: the AI tools (assistant, AI looks, suggestions, pins) run in the browser with the user's own API key. */
+export const aiEnabled = true
 
 const later = (what: string): Promise<never> => Promise.reject(new Error(`${what} isn't in ShotLab yet (see the roadmap).`))
 const base = (id: number) => (entry(id).photo.kind === 'raw' ? BASE_RAW : BASE_JPEG)
@@ -68,6 +70,7 @@ function startJob(kind: GradeJob['kind'], items: number[], work: (id: number, jo
 
 // ---- presets (this browser)
 const PRESETS = 'presets'
+const CHIPS = 'ai-chips'
 async function readPresets(): Promise<Preset[]> {
   return ((await idb.get<Preset[]>(PRESETS)) ?? []).map((p) => ({ ...p, recipe: sanitize(p.recipe) }))
 }
@@ -85,7 +88,7 @@ export const api = {
     const rc = autoRecipe(await statsOf(id), base(id))
     return edits.set(id, { ...rc, local: cur.local, spots: cur.spots, strokes: cur.strokes, geometry: cur.geometry, denoise: cur.denoise }, { by: 'auto' })
   },
-  aiGrade: (_id: number, _b: { model?: string; look?: string }) => later('AI'),
+  aiGrade: (id: number, b: { model?: string; look?: string }) => assist.aiGrade(id, b),
   exportGrade: async (id: number, b: { format: ExportFormat; quality?: number }) => ({ path: await exportOne(id, b.format, b.quality) }),
   saveGradeAs: (_id: number, _b: { format: ExportFormat; quality?: number; file: string }): Promise<{ path: string }> => later('Save as'),
   /** ShotLab: the full-size edit as a file to download or share (ShotDrop returns a URL to its server instead). */
@@ -93,11 +96,11 @@ export const api = {
     return renderPhoto(id, (await edits.get(id)).recipe, format)
   },
   edited: () => edits.edited(allIds()),
-  aiSuggest: (_id: number, _b: { model?: string }): Promise<{ chips: { label: string; ask: string }[]; model: string }> => later('AI'),
-  aiLooks: (_id: number, _b: { model?: string; theme?: string }): Promise<{ looks: { name: string; description: string; recipe: Recipe }[]; model: string }> => later('AI'),
-  aiRefine: (_id: number, _b: { model?: string; note: string; look?: string; history?: string[]; pins?: { x: number; y: number; note: string }[] }): Promise<edits.GradeState> => later('AI'),
-  aiEdit: (_id: number, _b: { model?: string; note?: string; look?: string; passes?: number; pins?: { x: number; y: number; note: string }[] }): Promise<edits.GradeState & { passes: number }> => later('AI'),
-  aiRetouch: (_id: number, _b: { model?: string; note?: string; look?: string; passes?: number }): Promise<edits.GradeState & { passes: number }> => later('AI'),
+  aiSuggest: (id: number, b: { model?: string }): Promise<{ chips: { label: string; ask: string }[]; model: string }> => assist.aiSuggest(id, b),
+  aiLooks: (id: number, b: { model?: string; theme?: string }): Promise<{ looks: { name: string; description: string; recipe: Recipe }[]; model: string }> => assist.aiLooks(id, b),
+  aiRefine: (id: number, b: { model?: string; note: string; look?: string; history?: string[]; pins?: { x: number; y: number; note: string }[] }): Promise<edits.GradeState> => assist.aiRefine(id, b),
+  aiEdit: (id: number, b: { model?: string; note?: string; look?: string; passes?: number; pins?: { x: number; y: number; note: string }[] }): Promise<edits.GradeState & { passes: number }> => assist.aiEdit(id, b),
+  aiRetouch: (id: number, b: { model?: string; note?: string; look?: string; passes?: number }): Promise<edits.GradeState & { passes: number }> => assist.aiRetouch(id, b),
 
   /** Applies one photo's edit to others: 'match' solves exposure and white balance per photo; 'look' only the look. */
   applyGrade(from: number, ids: number[], mode: 'match' | 'look') {
@@ -157,7 +160,8 @@ export const api = {
   async addPreset(name: string, recipe: Recipe, full = false, local = false): Promise<Preset> {
     // Local edits (radials, spot fixes, dodge & burn) sit on one photo's places: only kept when asked for.
     // Crop and rotation belong to one photo too: never in a preset.
-    const { reason: _r, geometry: _g, ...all } = sanitize(recipe)
+    // ShotLab: AI Denoise is per photo (heavy, made from that photo's RAW): never part of a preset.
+    const { reason: _r, geometry: _g, ...all } = sanitize({ ...recipe, denoise: recipe.denoise?.ai ? undefined : recipe.denoise })
     const { local: _l, spots: _s, strokes: _k, ...global } = all
     const rc = !full ? lookOf(all) : local ? all : global
     const list = await readPresets()
@@ -170,12 +174,26 @@ export const api = {
     return { ok: true }
   },
 
-  // AI (phase 4): no models, so the UI keeps the assistant closed.
-  chips: async (): Promise<{ id: number; label: string; ask: string }[]> => [],
-  addChip: (_label: string, _ask: string): Promise<{ id: number; label: string; ask: string }> => later('AI'),
-  deleteChip: (_cid: number): Promise<{ ok: boolean }> => later('AI'),
-  aiState: async (): Promise<AiState> => ({ providers: { anthropic: { configured: false, fromEnv: false }, nous: { configured: false, fromEnv: false } }, models: [] }),
-  setAiKey: (_provider: 'anthropic' | 'nous', _key: string): Promise<AiState> => later('AI'),
+  // AI: the user's own suggestion chips (kept in this browser), and their provider keys.
+  chips: async (): Promise<{ id: number; label: string; ask: string }[]> => (await idb.get<{ id: number; label: string; ask: string }[]>(CHIPS)) ?? [],
+  async addChip(label: string, ask: string): Promise<{ id: number; label: string; ask: string }> {
+    const l = label.trim().slice(0, 28) || ask.trim().slice(0, 28)
+    const a = ask.trim().slice(0, 300) || l
+    if (!l) throw new Error('Give the suggestion a name')
+    const list = (await idb.get<{ id: number; label: string; ask: string }[]>(CHIPS)) ?? []
+    const chip = { id: Math.max(0, ...list.map((c) => c.id)) + 1, label: l, ask: a }
+    await idb.set(CHIPS, [...list, chip])
+    return chip
+  },
+  async deleteChip(cid: number): Promise<{ ok: boolean }> {
+    await idb.set(CHIPS, ((await idb.get<{ id: number; label: string; ask: string }[]>(CHIPS)) ?? []).filter((c) => c.id !== cid))
+    return { ok: true }
+  },
+  aiState: async (): Promise<AiState> => aiState(),
+  async setAiKey(provider: 'anthropic' | 'nous', key: string): Promise<AiState> {
+    setKey(provider, key)
+    return aiState()
+  },
 
   async working(id: number, signal?: AbortSignal): Promise<ArrayBuffer> {
     // ShotLab: with AI Denoise on and its result ready, the working image is the blend (else plain; it's started).

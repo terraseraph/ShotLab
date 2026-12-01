@@ -9,7 +9,7 @@ import { Slider } from './edit/Slider'
 import { Eye, type EyeState } from './edit/Eye'
 import { ChipDial, type DialParam } from './edit/Dial'
 import { Assistant, type AssistantHandle, type Chip, type Turn } from './edit/Assistant'
-import { LooksPanel, type AiLook, type WB } from './edit/LooksPanel'
+import { LooksPanel, withVignette, type AiLook, type WB } from './edit/LooksPanel'
 import { LOOKS, TONES, type Tone } from '@shared/looks'
 import { DEFAULT_KIND, EditsPanel, SaveKind, type PresetKind } from './edit/EditsPanel'
 import { RetouchOverlay, RetouchPanel, type Adding, type Brush, type Sel } from './edit/Retouch'
@@ -20,8 +20,9 @@ import { Versions } from './edit/Versions'
 import { PinOverlay, type Pin } from './edit/PinOverlay'
 import { CropOverlay, CropPanel } from './edit/Crop'
 import { RenderTiles } from './edit/Tiles'
-import { AiDenoise } from './edit/AiDenoise'
-import { subscribe as aiSubscribe } from '../lab/ai/ai'
+import { AiDenoise, withAiDenoise, withoutAiDenoise } from './edit/AiDenoise'
+import { modelState as aiModelState, subscribe as aiSubscribe } from '../lab/ai/ai'
+import { aiSupported } from '../lab/decode'
 import { geoView, vignetteMap } from '@shotlab/grade/geometry'
 import './Edit.css'
 import './edit/Editor.css'
@@ -135,6 +136,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [applied, setApplied] = useState<string | null>(null)
   const [lookRec, setLookRec] = useState<Recipe>({})
   const [strength, setStrength] = useState(100)
+  // ShotLab: how much of a look's own vignette to keep (remembered, like Colour pop).
+  const [lookVig, setLookVig] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem('shotlab.edit.lookVignette') ?? 100)
+      return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) : 100
+    } catch {
+      return 100
+    }
+  })
   // White balance bookkeeping for looks: the photo's corrected WB, the applied look's shift, and the colour (tone) shift.
   const [wb, setWb] = useState<WB>({ temp: 0, tint: 0 })
   const [lookShift, setLookShift] = useState<WB>({ temp: 0, tint: 0 })
@@ -319,6 +329,23 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   useEffect(() => aiSubscribe(() => setAiTick((n) => n + 1)), [])
   /** Amount the uploaded working image was made with (0 = plain). */
   const aiShown = useRef(0)
+  /** Whether this photo can use AI Denoise (a Bayer RAW), for the AI bar's switch. */
+  const [denoiseOk, setDenoiseOk] = useState(false)
+  useEffect(() => {
+    setDenoiseOk(false)
+    if (shotId === null) return
+    let live = true
+    void aiSupported(shotId).then((s) => live && setDenoiseOk(s), () => undefined)
+    return () => {
+      live = false
+    }
+  }, [shotId])
+  /** The AI bar's Denoise switch: straight on/off once the model is here; the first time, Detail asks to download it. */
+  const toggleAiDenoise = (): void => {
+    if (aiAmount > 0) return update(withoutAiDenoise)
+    if (aiModelState().cached) return update(withAiDenoise)
+    setTool('detail')
+  }
   useEffect(() => {
     aiShown.current = 0
   }, [shotId])
@@ -618,8 +645,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   }
 
   // ---- looks
-  const lookWith = (l: Recipe, k: number, t: Tone): Recipe => {
-    const s = scaleLook(l, k)
+  /** ShotLab: AI Denoise belongs to the photo, not to a look or preset: with it on, a preset's noise settings don't replace it. */
+  const keepAi = (d: Recipe['denoise'], cur: Recipe): Recipe['denoise'] => (cur.denoise?.ai ? cur.denoise : d)
+  const lookWith = (l: Recipe, k: number, t: Tone, vig = lookVig): Recipe => {
+    const s = withVignette(scaleLook(l, k), vig)
     return { ...s, temp: (s.temp ?? 0) + t.temp, tint: (s.tint ?? 0) + t.tint }
   }
   /** Clicking a look applies it; clicking the applied look again takes it off (back to Natural, keeping the colour). */
@@ -636,7 +665,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       setLookShift({ temp: 0, tint: 0 })
       setTone(TONES[0])
       setWb({ temp: l.temp ?? 0, tint: l.tint ?? 0 })
-      update((r) => sanitize({ ...l, local: l.local ?? r.local, spots: l.spots ?? r.spots, strokes: l.strokes ?? r.strokes, geometry: r.geometry, denoise: l.denoise ?? r.denoise }))
+      update((r) => sanitize({ ...l, local: l.local ?? r.local, spots: l.spots ?? r.spots, strokes: l.strokes ?? r.strokes, geometry: r.geometry, denoise: keepAi(l.denoise ?? r.denoise, r) }))
       return
     }
     if (off && appliedFull) {
@@ -646,7 +675,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       setAppliedFull(false)
       if (b) {
         setWb({ temp: b.temp ?? 0, tint: b.tint ?? 0 })
-        update((r) => sanitize(presetLocal.current ? { ...b, geometry: r.geometry } : { ...b, local: r.local, spots: r.spots, strokes: r.strokes, geometry: r.geometry }))
+        update((r) => sanitize(presetLocal.current ? { ...b, geometry: r.geometry, denoise: keepAi(b.denoise, r) } : { ...b, local: r.local, spots: r.spots, strokes: r.strokes, geometry: r.geometry, denoise: keepAi(b.denoise, r) }))
       }
       return
     }
@@ -664,6 +693,16 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     const s = scaleLook(lookRec, v / 100)
     setLookShift({ temp: s.temp ?? 0, tint: s.tint ?? 0 })
     update((r) => withLook(r, lookWith(lookRec, v / 100, tone), wb))
+  }
+  /** ShotLab: the applied look's vignette, 0..100% of the look's own. */
+  const applyLookVig = (v: number): void => {
+    setLookVig(v)
+    try {
+      localStorage.setItem('shotlab.edit.lookVignette', String(v))
+    } catch {
+      /* not remembered */
+    }
+    update((r) => withLook(r, lookWith(lookRec, strength / 100, tone, v), wb))
   }
   /** The applied look, changed (Colour pop): same strength and colour shift. */
   const relook = (l: Recipe): void => {
@@ -1243,6 +1282,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           strength={strength}
           onStrength={appliedFull ? undefined : applyStrength}
           onRelook={appliedFull ? undefined : relook}
+          vignette={lookVig}
+          onVignette={appliedFull || !lookRec.vignette ? undefined : applyLookVig}
           onSuggest={(t) => void runLooks(t)}
           onSave={savePreset}
           onDelete={(pid) => void api.deletePreset(pid).then(() => setPresets((l) => l.filter((x) => x.id !== pid)))}
@@ -1679,6 +1720,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             setPins((l) => l.filter((_, j) => j !== i))
             setPinEdit(null)
           }}
+          denoise={denoiseOk ? { on: aiAmount > 0, title: aiAmount > 0 ? `AI Denoise is on (${aiAmount}). Click to turn it off; Amount is in Detail` : 'AI Denoise: removes noise with an AI model on this device (RAW photos)', onToggle: toggleAiDenoise } : undefined}
           suggested={aiChips}
           suggesting={busy === 'suggest'}
           onSuggest={() => void runSuggest()}

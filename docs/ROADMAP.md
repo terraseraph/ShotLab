@@ -140,7 +140,8 @@ Optional, website:
 ## Phase 4: AI
 
 - [ ] Bring-your-own key (Anthropic, Nous), stored in IndexedDB, calls made straight from the browser
-- [ ] Assistant chat: edit / refine / suggest / retouch, AI looks, quick-prompt chips, model picker
+- [x] AI tools back from ShotDrop, running in the browser: the AI bar (ask, Auto edit, Point with pins, suggestions, review passes), AI looks, with the user's own Anthropic or Nous API key kept in the browser (`apps/web/src/lab/assist/`, prompts identical to ShotDrop's). AI Denoise has a switch in the AI bar too
+- [ ] Sign in with a ChatGPT or Claude account so AI runs on the user's own subscription instead of an API key
 - [ ] Pins: point at places on the photo and comment
 - [ ] Optional proxy on nxs for users without a key (rate limits, your key server-side)
 

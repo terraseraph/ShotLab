@@ -135,7 +135,7 @@
 
 /* ---- AI command bar: one line under the photo; suggestions / conversation / settings pop up above it on demand ---- */
 .ab { position: relative; flex: 0 0 auto; display: grid; gap: 4px; }
-.ab-row { display: grid; grid-template-columns: auto 1fr auto auto auto auto auto; align-items: center; gap: 4px; height: 40px; padding: 0 4px 0 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); transition: border-color 0.15s; }
+.ab-row { display: grid; grid-template-columns: auto 1fr; grid-auto-flow: column; grid-auto-columns: auto; align-items: center; gap: 4px; height: 40px; padding: 0 4px 0 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); transition: border-color 0.15s; }
 .ab-row:focus-within { border-color: var(--accent-line); }
 .ab-spark { color: var(--accent); display: inline-grid; }
 .ab-row input { height: 100%; min-width: 0; background: transparent; border: 0; outline: none; color: var(--text); font: inherit; font-size: 13px; padding: 0 6px; }
@@ -195,7 +195,7 @@
 .ab-keys { display: grid; gap: 4px; }
 .ab-keys-row { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; }
 .ed.mobile .ab { padding: 6px 0 4px; }
-.ed.mobile .ab-row { height: 42px; grid-template-columns: auto 1fr auto auto auto; }
+.ed.mobile .ab-row { height: 42px; }
 .ed.mobile .ab-pop { max-height: 40dvh; }
 .ab-undone { font-style: normal; color: var(--faint); margin-right: 2px; }
 .ab-last-t:has(.ab-undone) { color: var(--faint); }

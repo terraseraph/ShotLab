@@ -39,6 +39,14 @@ interface Props {
   onStrength?: (v: number) => void
   /** The applied built-in look again, with a new Colour pop (keeps strength and colour shift). */
   onRelook?: (look: Recipe) => void
+  /** ShotLab: how much of the looks' own vignette to keep, 0..100 (100 = as designed). */
+  vignette?: number
+  onVignette?: (v: number) => void
+}
+
+/** ShotLab: a look with its vignette at `pct`% (some built-in looks vignette hard). */
+export function withVignette(r: Recipe, pct: number): Recipe {
+  return r.vignette && pct < 100 ? { ...r, vignette: pct > 0 ? { ...r.vignette, amount: r.vignette.amount * (pct / 100) } : undefined } : r
 }
 
 interface Card { id: string; name: string; sub?: string; recipe: Recipe; presetId?: number; swatch?: string; full?: boolean }
@@ -81,7 +89,7 @@ export function LooksPanel(p: Props) {
   const lookRecipe = (look: Recipe): Recipe => withLook(p.recipe, { ...look, temp: (look.temp ?? 0) + tone.temp, tint: (look.tint ?? 0) + tone.tint }, p.wb)
   const toneRecipe = (t: Tone): Recipe => sanitize({ ...p.recipe, temp: p.wb.temp + p.lookShift.temp + t.temp, tint: p.wb.tint + p.lookShift.tint + t.tint })
 
-  const byGroup = (g: Look['group']): Card[] => LOOKS.filter((l) => l.group === g).map((l) => ({ id: l.id, name: l.name, sub: l.description, recipe: withPop(l.recipe, l.group, popK) }))
+  const byGroup = (g: Look['group']): Card[] => LOOKS.filter((l) => l.group === g).map((l) => ({ id: l.id, name: l.name, sub: l.description, recipe: withVignette(withPop(l.recipe, l.group, popK), p.vignette ?? 100) }))
   const ai: Card[] = p.aiLooks.map((l, i) => ({ id: `ai-${i}`, name: l.name, sub: l.description, recipe: l.recipe }))
   const sections = LOOK_GROUPS.map((g) => ({ ...g, cards: byGroup(g.id) }))
   const mine: Card[] = p.presets.map((x) => ({ id: `preset-${x.id}`, name: x.name, recipe: x.recipe, presetId: x.id, full: x.full, sub: x.full ? (x.recipe.local || x.recipe.spots || x.recipe.strokes ? 'The whole edit, with local edits' : 'The whole edit') : undefined }))
@@ -180,12 +188,13 @@ export function LooksPanel(p: Props) {
         {p.applied && p.applied !== 'natural' && p.onStrength && (
           <motion.section className="lk-sec lk-strength" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
             <Slider label={`Strength · ${looks.find((c) => c.id === p.applied)?.name ?? 'Look'}`} value={p.strength ?? 100} min={0} max={100} reset={100} fmt={(v) => `${Math.round(v)}%`} onChange={p.onStrength} />
+            {p.onVignette && <Slider label="Look vignette" value={p.vignette ?? 100} min={0} max={100} reset={100} fmt={(v) => (v === 0 ? 'Off' : `${Math.round(v)}%`)} onChange={p.onVignette} />}
           </motion.section>
         )}
       </AnimatePresence>
       <section className="lk-sec lk-pop">
         <Slider label="Colour pop" value={pop} min={0} max={100} reset={50} fmt={(v) => (v === 0 ? 'Off' : v === 50 ? 'Normal' : `${Math.round(v)}`)} onChange={setPop} />
-        <p className="lk-pop-note">Richer reds, blues, greens and magentas in the built-in looks (tattoos, hair, red heels). Skin stays natural. 0 shows each look as designed.</p>
+        <p className="lk-pop-note">Boosts the accent colours in the built-in looks: reds, magentas, blues and greens (tattoos, hair, red heels), with orange eased back so skin stays natural. It works on those colour bands, not overall Saturation, so muted or neutral photos barely change and the Saturation slider doesn't move. Not used on black &amp; white looks or looks that are already very vivid or faded. 0 shows each look as designed.</p>
       </section>
       <nav className="lk-jump" aria-label="Look groups">
         {sections.map((g) => (
