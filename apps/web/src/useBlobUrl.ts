@@ -1,14 +1,23 @@
 import { useEffect, useState } from 'react'
 import { browserCanShow, type PhotoEntry, type PhotoSource } from '@shotlab/sources'
+import { fileKey } from './lab/library'
+import { rawThumb } from './lab/raw/raw'
+
+/** What to show for a photo: the file itself, or for a RAW a small thumbnail from its embedded JPEG. */
+export async function photoImage(source: PhotoSource, photo: PhotoEntry): Promise<Blob | null> {
+  if (photo.kind === 'raw') return rawThumb(fileKey(source, photo), await source.read(photo))
+  if (!browserCanShow(photo.name)) return null
+  return (await source.thumbnail?.(photo)) ?? (await source.read(photo))
+}
 
 /**
- * An object URL for a photo the browser can draw, loaded only once `enabled` (e.g. scrolled into view) and revoked on
- * unmount. Returns null while loading or for formats that need a decoder (RAW, HEIC): those arrive with the WASM decoder.
+ * An object URL for a photo, loaded only once `enabled` (e.g. scrolled into view) and revoked on unmount.
+ * Null while loading, and for formats there's nothing to show for yet (HEIC outside Safari, video).
  */
 export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = true): { url: string | null; failed: boolean } {
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
-  const showable = browserCanShow(photo.name)
+  const showable = photo.kind === 'raw' || browserCanShow(photo.name)
 
   useEffect(() => {
     if (!enabled || !showable) return
@@ -17,8 +26,8 @@ export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = tr
     setFailed(false)
     const load = async () => {
       try {
-        const blob = (await source.thumbnail?.(photo)) ?? (await source.read(photo))
-        if (!live) return
+        const blob = await photoImage(source, photo)
+        if (!live || !blob) return
         made = URL.createObjectURL(blob)
         setUrl(made)
       } catch {

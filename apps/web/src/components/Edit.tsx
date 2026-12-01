@@ -19,6 +19,7 @@ import { VideoBar } from './edit/VideoBar'
 import { Versions } from './edit/Versions'
 import { PinOverlay, type Pin } from './edit/PinOverlay'
 import { CropOverlay, CropPanel } from './edit/Crop'
+import { RenderTiles } from './edit/Tiles'
 import { geoView } from '@shotlab/grade/geometry'
 import './Edit.css'
 import './edit/Editor.css'
@@ -1266,6 +1267,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           {/* ShotLab copy: export renders here and saves through the open source. */}
           Export develops the full-size photo on this device into an <b>Edited</b> folder beside the original, or downloads it when the photos were opened as files.{savedEdit ? ' A copy is already there; exporting replaces it.' : ''}
         </p>
+        {/* ShotLab */}
+        <RenderTiles />
         <div className="ed-export-row two">
           <button className="tb" onClick={copySettings} title="Ctrl+Shift+C">Copy settings</button>
           <button className="tb" onClick={pasteSettings} title="Ctrl+Shift+V">Paste settings</button>

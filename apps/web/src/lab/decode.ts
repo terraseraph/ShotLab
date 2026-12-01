@@ -1,6 +1,7 @@
 import { analyse, srgbToLinear, type GradeStats } from '@shotlab/grade'
 import { browserCanShow } from '@shotlab/sources'
-import { entry, source } from './library'
+import { entry, fileKey, source } from './library'
+import { rawDevelop, rawInfo } from './raw/raw'
 
 /** Long edge of the working image graded live (matches ShotDrop's WORK_EDGE). */
 export const WORK_EDGE = 2048
@@ -18,15 +19,56 @@ export interface Linear16 {
 
 async function bitmap(id: number): Promise<ImageBitmap> {
   const { photo } = entry(id)
-  if (photo.kind === 'raw') throw new Error('RAW files open once the in-browser RAW decoder lands (ShotLab phase 2). JPEG, PNG and WebP work now.')
   if (photo.kind === 'video') throw new Error('Video editing comes in a later phase.')
   if (!browserCanShow(photo.name)) throw new Error(`This browser can't decode ${photo.name.split('.').pop()?.toUpperCase()} yet.`)
   const blob = await source().read(photo)
   return createImageBitmap(blob, { imageOrientation: 'from-image' })
 }
 
+/** A RAW, developed in the worker: half size (binned) when that reaches `edge`, else full size (demosaiced). */
+async function decodeRaw(id: number, edge: number): Promise<Linear16> {
+  const src = source()
+  const { photo } = entry(id)
+  const blob = await src.read(photo)
+  const key = fileKey(src, photo)
+  const info = await rawInfo(key, blob)
+  const halfLong = Math.max(info.width, info.height) / (info.cfa === 'xtrans' ? 3 : 2)
+  const img = await rawDevelop(key, blob, edge <= halfLong)
+  return shrinkLinear({ ...img, raw: true }, edge)
+}
+
+/** Box-filter downscale of linear 16-bit RGB so the long edge is at most `edge` (averaging in linear light). */
+export function shrinkLinear(img: Linear16, edge: number): Linear16 {
+  const k = Math.max(img.width, img.height) / edge
+  if (!(k > 1)) return img
+  const width = Math.max(1, Math.round(img.width / k)), height = Math.max(1, Math.round(img.height / k))
+  const sx = img.width / width, sy = img.height / height
+  const data = new Uint16Array(width * height * 3)
+  for (let y = 0; y < height; y++) {
+    const y0 = Math.floor(y * sy), y1 = Math.max(y0 + 1, Math.floor((y + 1) * sy))
+    for (let x = 0; x < width; x++) {
+      const x0 = Math.floor(x * sx), x1 = Math.max(x0 + 1, Math.floor((x + 1) * sx))
+      let r = 0, g = 0, b = 0
+      for (let yy = y0; yy < y1; yy++) {
+        let i = (yy * img.width + x0) * 3
+        for (let xx = x0; xx < x1; xx++, i += 3) {
+          r += img.data[i]!
+          g += img.data[i + 1]!
+          b += img.data[i + 2]!
+        }
+      }
+      const n = (y1 - y0) * (x1 - x0), o = (y * width + x) * 3
+      data[o] = r / n
+      data[o + 1] = g / n
+      data[o + 2] = b / n
+    }
+  }
+  return { width, height, raw: img.raw, data }
+}
+
 /** Decode a photo to linear 16-bit RGB, scaled so its long edge is at most `edge` (Infinity = full size). */
 export async function decodeLinear(id: number, edge = Infinity, signal?: AbortSignal): Promise<Linear16> {
+  if (entry(id).photo.kind === 'raw') return decodeRaw(id, edge)
   const bmp = await bitmap(id)
   try {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')

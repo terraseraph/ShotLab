@@ -50,20 +50,41 @@ files are marked `ShotLab`.
 
 Still open from phase 1:
 - [ ] "Changed elsewhere": re-read a sidecar when the window regains focus; if its `updatedAt` is newer, offer reload or keep
-- [ ] Tiled export above the GPU's max texture size (today the export is scaled to fit it: 16384px on most desktops, 8192px on some)
+- [x] Tiled export above the GPU's limits (done in phase 2)
 - [ ] Encode in a worker (export runs on the main thread: about 0.1–1.5 s for 2–12 MP)
 - [ ] The Local tool shows the uncropped photo (its overlays work in the photo's own coordinates); split compare ignores the crop
 - [ ] Pick / reject flags are kept for the session only (XMP in phase 5)
 
-## Phase 2: RAW in the browser
+## Phase 2: RAW in the browser, and tiled export
 
-- [ ] Compile `native/shotdrop-raw` (Rust) to WASM with `wasm-pack`, decoding in a Web Worker
-- [ ] Show the embedded JPEG preview straight away, then swap in the decoded image
-- [ ] Half-size working image for editing; full decode only for export
-- [ ] Half-float buffers (a 45MP image is about 360MB, against about 720MB at full float)
-- [ ] EXIF (camera, lens, exposure, orientation, as-shot white balance) in a worker
+`native/shotlab-raw`: RAWmakase's pure-Rust decoders (the same pinned revision as ShotDrop's `shotdrop-raw`) plus a linear
+develop that matches ShotDrop's LibRaw call (`dcraw_emu -4 -o 1 -w [-h]`), compiled to plain WebAssembly (no wasm-bindgen)
+and run in a Web Worker (`apps/web/src/lab/raw/`). `npm run build:raw` rebuilds it; the `.wasm` is committed so the web
+build needs no Rust. `npm run raw:check -- <file> --ref <dcraw_emu>` compares a develop against LibRaw.
+
+- [x] RAW decode in the browser, off the main thread: open + facts in ~70 ms, half-size develop ~1.3–2 s, full ~1 s more
+      for a 21 MP Nikon Z50II NEF
+- [x] Matches ShotDrop: half-size develop is **94 dB PSNR** against ShotDrop's LibRaw path on the same NEF
+- [x] Nikon High Efficiency NEFs (Z 8, Z 9, Z f, Z50II…) decode directly; plain LibRaw can't read them at all
+- [x] Half-size working image (2×2 binning, 3×3 for X-Trans); full size demosaiced (Malvar–He–Cutler for Bayer,
+      neighbourhood average for other CFAs) for export
+- [x] Embedded JPEG previews for gallery and filmstrip thumbnails (turned to the RAW's orientation when they aren't)
+- [x] Fresh worker after a full-size develop (WebAssembly memory only grows)
+- [x] **Tiled export:** automatic when a photo is over this GPU's size limit or memory budget; "Render in tiles" in
+      Export forces it (with a tile size) for testing; `?tiles=on` or `?tiles=512` in the address does too.
+      Seamless: sharpen apron per tile, clarity/glow from one whole-photo blur, radials/spots/dodge & burn/crop in
+      whole-photo coordinates, heal sources pulled into each tile. Tested on a straightened, cropped NEF with every
+      neighbourhood effect: tiled vs one pass **57 dB**, max difference 2/255, seams no different from the rest.
+- [x] Strip JPEG encoder for stitched images bigger than the browser will make a canvas for (phones); TIFF from any size
+
+Still open:
+- [ ] Only Nikon Z50II NEFs tested here. Canon, Sony, Fujifilm (X-Trans develop), Olympus, Panasonic and DNG need checking
+      with sample files (RAWmakase decodes them; the develop path is untested)
+- [ ] Highlight recovery (blown channels clip to white, like LibRaw's default) and a better X-Trans demosaic
+- [ ] 16-bit TIFF export (today 8-bit)
+- [ ] Camera/lens/exposure shown in the editor (the decoder reads them; not wired to the UI yet)
 - [ ] HEIC/HEIF decode (iPhone photos) outside Safari
-- [ ] Threads: decide how to get cross-origin isolation without breaking sign-in (see ARCHITECTURE.md). Single-threaded works, only slower.
+- [ ] Threads: needs cross-origin isolation, which conflicts with sign-in popups (see ARCHITECTURE.md). Single-threaded works.
 
 ## Phase 3: sources
 

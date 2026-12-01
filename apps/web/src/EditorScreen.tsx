@@ -4,7 +4,7 @@ import { Edit } from './components/Edit'
 import { StripBar, type StripFilter } from './components/edit/StripBar'
 import type { Shot, ShotPatch } from './shot'
 import { usePhotoUrl } from './useBlobUrl'
-import { entry } from './lab/library'
+import { maybeEntry } from './lab/library'
 
 interface Props {
   source: PhotoSource
@@ -72,9 +72,9 @@ export function EditorScreen(p: Props) {
             ‹ Gallery
           </button>
           <div className="sl-title">
-            <strong>{shot ? entry(shot.id).photo.name : ''}</strong>
+            <strong>{(shot && maybeEntry(shot.id)?.photo.name) ?? ''}</strong>
             <span className="muted">
-              {index + 1} of {visible.length} · {p.source.capabilities.write ? `edits save to ${[p.source.label, shot ? entry(shot.id).photo.dir : ''].filter(Boolean).join('/')}/_edits` : 'edits are kept in this browser; exports download'}
+              {index + 1} of {visible.length} · {p.source.capabilities.write ? `edits save to ${[p.source.label, shot ? maybeEntry(shot.id)?.photo.dir : ''].filter(Boolean).join('/')}/_edits` : 'edits are kept in this browser; exports download'}
             </span>
           </div>
         </header>
@@ -118,10 +118,10 @@ function Filmstrip(p: { source: PhotoSource; shots: Shot[]; selected: number; ch
     <div className="filmstrip sl-strip">
       <div className="film-scroll">
         {p.shots.map((s) => {
-          const ph = entry(s.id).photo
-          return (
+          const ph = maybeEntry(s.id)?.photo
+          return ph ? (
             <StripThumb key={s.id} source={p.source} photo={ph} shot={s} selected={s.id === p.selected} chosen={p.chosen.includes(s.id)} edited={p.edited.has(s.id)} onClick={(e) => click(e, s.id)} />
-          )
+          ) : null
         })}
       </div>
       <div className="film-read">

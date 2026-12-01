@@ -10,8 +10,9 @@ this device, a local folder, Google Drive, Dropbox, FTP or a live ShotDrop, edit
 Originals are never modified. Edits are saved as `_edits/<photo>.json` beside them and copies go to `Edited/`, a format
 ShotDrop will share.
 
-Status: **phase 1 done.** The full editor works on JPEG/PNG/WebP in the browser: develop, colour, detail, looks, presets,
-versions, local tools, crop/straighten/rotate/flip, batch apply, and full-size GPU export into `Edited/`. RAW is phase 2.
+Status: **phase 2.** The full editor works in the browser on JPEG/PNG/WebP and RAW (decoded in WebAssembly, including
+Nikon High Efficiency NEFs): develop, colour, detail, looks, presets, versions, local tools, crop/straighten/rotate/flip,
+batch apply, and full-size GPU export into `Edited/`, tiled automatically when a photo is too big for the GPU.
 See [docs/ROADMAP.md](docs/ROADMAP.md).
 
 The editor UI in `apps/web/src/components/` is shared with ShotDrop (same files, same import paths); ShotLab-only changes
@@ -28,6 +29,7 @@ npm run dev:desktop    # the same app in Electron
 npm run typecheck
 npm run build          # static site in apps/web/dist
 npm run dist:desktop   # installers in apps/desktop/release
+npm run build:raw      # rebuild the RAW decoder (Rust → WebAssembly; needs `rustup target add wasm32-unknown-unknown`)
 ```
 
 For a GitHub Pages project site build with `BASE_PATH=/<repo>/`.

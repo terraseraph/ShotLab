@@ -10,6 +10,7 @@ import { statsOf, toSdw1, workingImage } from './lab/decode'
 import { renderPhoto, type ExportFormat } from './lab/render'
 import { allIds, entry, source } from './lab/library'
 import { idb } from './lab/idb'
+import { photoImage } from './useBlobUrl'
 
 export type { GradeState, Version } from './lab/edits'
 export interface VideoState { duration: number; width: number; height: number; fps: number; t: number; keys: number[] }
@@ -180,10 +181,8 @@ export const api = {
     const img = await workingImage(id)
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     if (!thumbs.has(id)) {
-      const { photo } = entry(id)
-      void source()
-        .read(photo)
-        .then((b) => thumbs.set(id, URL.createObjectURL(b)))
+      void photoImage(source(), entry(id).photo)
+        .then((b) => b && thumbs.set(id, URL.createObjectURL(b)))
         .catch(() => undefined)
     }
     return toSdw1(img)

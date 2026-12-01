@@ -1,0 +1,22 @@
+[package]
+name = "shotlab-raw"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "ShotLab's in-browser RAW developer: RAWmakase's pure-Rust decoders plus a linear develop, compiled to WebAssembly"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Same pinned revision as ShotDrop's native/shotdrop-raw (its Nikon HE/HE* codec is validated at this rev).
+rawmakase-raw = { git = "https://github.com/pch/rawmakase", rev = "6fe5edc95e5e57f0846f3a321b6d77ae0cae316f" }
+rawmakase-cancel = { git = "https://github.com/pch/rawmakase", rev = "6fe5edc95e5e57f0846f3a321b6d77ae0cae316f" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+panic = "abort"

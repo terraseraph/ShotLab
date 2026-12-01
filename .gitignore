@@ -9,3 +9,5 @@ release/
 .DS_Store
 Thumbs.db
 apps/desktop/renderer/
+.test-data/
+target/

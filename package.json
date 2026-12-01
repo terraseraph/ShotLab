@@ -14,7 +14,9 @@
     "build": "npm run build -w @shotlab/web",
     "build:desktop": "npm run build -w @shotlab/desktop",
     "dist:desktop": "npm run dist -w @shotlab/desktop",
-    "typecheck": "npm run typecheck --workspaces --if-present"
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "build:raw": "node scripts/build-raw.mjs",
+    "raw:check": "node scripts/raw-check.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",

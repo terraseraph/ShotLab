@@ -1,0 +1,95 @@
+import type { RawInfo, RawJob, RawRequest, RawResponse } from './raw-worker'
+
+export type { RawInfo } from './raw-worker'
+
+/**
+ * The RAW decoder worker, one request at a time (it keeps one file open, so a half-size develop then a full-size one
+ * decode the sensor data once). WebAssembly memory only grows, so after a full-size develop the worker is replaced:
+ * a 45MP photo leaves about a gigabyte behind otherwise.
+ */
+let worker: Worker | null = null
+let nextId = 1
+const pending = new Map<number, { resolve: (r: RawResponse & { ok: true }) => void; reject: (e: Error) => void }>()
+let queue: Promise<unknown> = Promise.resolve()
+
+function spawn(): Worker {
+  const w = new Worker(new URL('./raw-worker.ts', import.meta.url), { type: 'module', name: 'shotlab-raw' })
+  w.onmessage = (e: MessageEvent<RawResponse>) => {
+    const p = pending.get(e.data.id)
+    if (!p) return
+    pending.delete(e.data.id)
+    if (e.data.ok) p.resolve(e.data)
+    else p.reject(new Error(e.data.error))
+  }
+  w.onerror = (e) => {
+    for (const p of pending.values()) p.reject(new Error(e.message || 'The RAW decoder stopped'))
+    pending.clear()
+    worker = null
+  }
+  return w
+}
+
+function call(req: RawJob): Promise<RawResponse & { ok: true }> {
+  const run = () =>
+    new Promise<RawResponse & { ok: true }>((resolve, reject) => {
+      worker ??= spawn()
+      const id = nextId++
+      pending.set(id, { resolve, reject })
+      worker.postMessage({ ...req, id } as RawRequest)
+    })
+  const p = queue.then(run, run)
+  queue = p.catch(() => undefined)
+  return p
+}
+
+function recycle(): void {
+  queue = queue.then(() => {
+    worker?.terminate()
+    worker = null
+  })
+}
+
+export async function rawInfo(key: string, file: Blob): Promise<RawInfo> {
+  return (await call({ op: 'info', key, file })).info!
+}
+
+/** The camera's embedded JPEG (usually full size). */
+export async function rawPreview(key: string, file: Blob): Promise<Blob> {
+  return new Blob([(await call({ op: 'preview', key, file })).jpeg!], { type: 'image/jpeg' })
+}
+
+/** Linear sRGB, 16-bit RGB: half size (binned, fast) or full size (demosaiced). */
+export async function rawDevelop(key: string, file: Blob, half: boolean): Promise<{ width: number; height: number; data: Uint16Array }> {
+  const r = await call({ op: 'develop', key, file, half })
+  if (!half) recycle()
+  return { width: r.width!, height: r.height!, data: new Uint16Array(r.data!) }
+}
+
+// Small thumbnails from the embedded previews, for the gallery and filmstrip (a few hundred KB each would add up).
+const thumbs = new Map<string, Promise<Blob>>()
+export function rawThumb(key: string, file: Blob, edge = 480): Promise<Blob> {
+  let p = thumbs.get(key)
+  if (!p) {
+    p = Promise.all([rawPreview(key, file), rawInfo(key, file)]).then(async ([jpeg, info]) => {
+      const bmp = await createImageBitmap(jpeg, { imageOrientation: 'from-image' })
+      // Embedded previews often carry no orientation of their own: turn them to match the RAW's when the shapes disagree.
+      const turn = (bmp.width > bmp.height) !== (info.width > info.height) && (info.flip === 5 || info.flip === 6) ? info.flip : 0
+      const k = Math.min(1, edge / Math.max(bmp.width, bmp.height))
+      const bw = Math.max(1, Math.round(bmp.width * k)), bh = Math.max(1, Math.round(bmp.height * k))
+      const c = turn ? new OffscreenCanvas(bh, bw) : new OffscreenCanvas(bw, bh)
+      const g = c.getContext('2d')!
+      g.imageSmoothingQuality = 'high'
+      if (turn) {
+        g.translate(c.width / 2, c.height / 2)
+        g.rotate(turn === 6 ? Math.PI / 2 : -Math.PI / 2)
+        g.drawImage(bmp, -bw / 2, -bh / 2, bw, bh)
+      } else g.drawImage(bmp, 0, 0, bw, bh)
+      bmp.close()
+      return c.convertToBlob({ type: 'image/jpeg', quality: 0.82 })
+    })
+    thumbs.set(key, p)
+    p.catch(() => thumbs.delete(key))
+    while (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value!)
+  }
+  return p
+}

@@ -1,5 +1,12 @@
 /* ShotLab adjustments to the shared editor's styles (kept out of the ShotDrop files so those stay diffable). */
 
+/* Export > Render in tiles (components/edit/Tiles.tsx). */
+.tl-box { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--line-2); border-radius: 8px; }
+.tl-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.tl-row input { accent-color: var(--accent); }
+.tl-size { margin-left: auto; height: 26px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 0 6px; }
+.tl-note { margin: 0; font-size: 12px; color: var(--faint); line-height: 1.45; }
+
 /* Phones: the editor's top bar wraps instead of pushing Reset all / Done off screen. */
 .ed.mobile .ed-top { flex-wrap: wrap; row-gap: 6px; }
 .ed.mobile .ed-top-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; margin-left: auto; }

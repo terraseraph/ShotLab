@@ -25,6 +25,34 @@ The server only hands out static files. Nothing is uploaded and no image work ru
 | AI | Provider API, called from the browser with the user's key | Optional proxy later |
 | FTP / SFTP | Desktop app (Node), or an optional byte relay | Browsers can't open raw TCP sockets |
 
+## RAW pipeline
+
+```
+file bytes ──► raw-worker (WebAssembly: native/shotlab-raw)
+                 open      RAWmakase reads make/model, WB, colour matrix, CFA, orientation
+                 preview   the embedded JPEG (thumbnails)
+                 develop   levels → as-shot WB (min-normalised, clipped) → demosaic → rgb_cam → linear sRGB u16 → orient
+                           half: bin each CFA cell (working image)   full: Malvar–He–Cutler / neighbour average (export)
+           ──► decode.ts   shrink to the working size (box filter, linear light) → SDW1 → GPU
+```
+
+The develop deliberately reproduces ShotDrop's `dcraw_emu -4 -o 1 -w [-h]` output so recipes look the same in both apps
+(`BASE_RAW` in `packages/grade` assumes that scale). `scripts/raw-check.mjs` measures the match.
+
+## Tiled export
+
+`apps/web/src/lab/tiles.ts` with `GradeGL.setTile` / `captureWholeBlur`. Used automatically when the source or output is
+bigger than `MAX_TEXTURE_SIZE` / render limits, or a single pass would need more GPU memory than the budget (a quarter of
+`navigator.deviceMemory`, at most 1.5 GB; 512 MB when unknown); or always when forced (Export > Render in tiles).
+
+- Output is cut into tiles (default 2048 px; smaller when forced, to test). Each tile reads the source area its corners
+  map to through the geometry, plus an 18 px apron for the sharpen blur, plus the source of any heal spot that reaches it.
+- `uTile` (source tile in the whole photo) and `uOutTile` (canvas in the whole output) keep radials, spots, the dodge &
+  burn mask, crop and vignette in whole-photo coordinates.
+- Clarity and glow use one large blur of the whole photo at preview size, shared by all tiles.
+- Stitched into one RGBA buffer, then encoded: canvas JPEG when the browser allows a canvas that big, else the strip
+  encoder (`lab/jpeg.ts`, baseline 4:4:4); TIFF at any size.
+
 ## Why FTP and SFTP need the desktop app or a relay
 
 Pages can only use HTTP(S), WebSocket, WebRTC and WebTransport. FTP and SFTP need a raw TCP connection (SFTP runs over SSH),

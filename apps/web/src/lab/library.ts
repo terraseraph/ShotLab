@@ -77,10 +77,20 @@ export function source(): PhotoSource {
   return current
 }
 
+/** Like `entry`, but undefined instead of throwing (for rendering). */
+export function maybeEntry(id: number): Entry | undefined {
+  return byId.get(id)
+}
+
 export function entry(id: number): Entry {
   const e = byId.get(id)
   if (!e) throw new Error('That photo is no longer open')
   return e
+}
+
+/** A photo's identity for caches: its source, place, size and time (an edited-in-place file gets a new key). */
+export function fileKey(src: PhotoSource, p: PhotoEntry): string {
+  return `${src.id}:${p.dir}/${p.name}:${p.size ?? ''}:${p.modified ?? ''}`
 }
 
 export function allIds(): number[] {

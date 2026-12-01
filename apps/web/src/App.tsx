@@ -6,6 +6,10 @@ import { EditorScreen } from './EditorScreen'
 import { desktop } from './desktop'
 import { register, setFlag, shotOf } from './lab/library'
 import * as edits from './lab/edits'
+import * as labDecode from './lab/decode'
+import * as labTiles from './lab/tiles'
+import * as labRender from './lab/render'
+import * as labLibrary from './lab/library'
 import type { Shot, ShotPatch } from './shot'
 
 let nextId = 1
@@ -91,7 +95,11 @@ export function App() {
   // Dev only: lets automated checks open a folder handle (e.g. the origin-private file system) without a picker.
   useEffect(() => {
     if (!import.meta.env.DEV) return
-    ;(window as unknown as { __shotlab?: unknown }).__shotlab = { openHandle: (h: FileSystemDirectoryHandle) => show(FolderSource.fromHandle(newId('folder'), h)) }
+    ;(window as unknown as { __shotlab?: unknown }).__shotlab = {
+      openHandle: (h: FileSystemDirectoryHandle) => show(FolderSource.fromHandle(newId('folder'), h)),
+      // the app's own module instances (a dynamic import from the console can get a separate copy after hot reloads)
+      lab: { decode: labDecode, tiles: labTiles, render: labRender, library: labLibrary }
+    }
   }, [show])
 
   const patch = useCallback((ids: number[], p: ShotPatch) => {

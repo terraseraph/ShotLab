@@ -61,6 +61,8 @@ uniform vec4 uSpots[${(MAX_SPOTS * SPOT_STRIDE) / 4}];
 uniform int uSpotCount;
 uniform sampler2D uDB; // dodge (r) and burn (g) masks
 uniform int uDBOn;
+// ShotLab tiles: this texture's place in the whole photo (x, y, w, h, normalised, y down). 0, 0, 1, 1 = the whole photo.
+uniform vec4 uTile;
 ${COMMON}
 
 float toSrgb(float v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
@@ -129,7 +131,8 @@ vec3 grade(vec3 c, vec3 gm, float satMul) {
 }
 
 void main() {
-  vec2 p = vUv * uSize; // image pixels, y down
+  vec2 n = uTile.xy + vUv * uTile.zw; // whole-photo position (ShotLab tiles; = vUv otherwise)
+  vec2 p = n * uSize; // image pixels, y down
   vec3 c = texture(uImg, vUv).rgb;
   // spot fixes (spotPixel in grade.ts): first spot that covers this pixel
   float longE = max(uSize.x, uSize.y);
@@ -154,12 +157,12 @@ void main() {
         vec2 rp = cen + vec2(lu.x * ca - lu.y * sa, lu.x * sa + lu.y * ca);
         vec2 dv = p - rp;
         float wt = 1.0 / (dot(dv, dv) + 1e-3 * R * R);
-        acc += texture(uImg, rp / uSize).rgb * wt;
+        acc += texture(uImg, (rp / uSize - uTile.xy) / uTile.zw).rgb * wt;
         ws += wt;
       }
       src = acc / ws;
     } else {
-      src = texture(uImg, vUv + (b.xy - a.xy)).rgb * g.rgb;
+      src = texture(uImg, vUv + (b.xy - a.xy) / uTile.zw).rgb * g.rgb;
     }
     c = mix(c, src, 1.0 - smoothstep(a.w > 0.5 ? 0.75 : 0.6, 1.0, d));
     break;
@@ -181,7 +184,7 @@ void main() {
   }
   // dodge & burn
   if (uDBOn == 1) {
-    vec2 db = texture(uDB, vUv).rg;
+    vec2 db = texture(uDB, n).rg;
     gm *= exp2(${DB_EV.toFixed(2)} * (db.r - db.g));
   }
   vec3 o = clamp(grade(c, gm, satMul) + wash, 0.0, 1.0);
@@ -234,16 +237,22 @@ uniform vec4 uShow; // 7 vignette, 8 sharpen, 9 clarity, 10 glow (see FRAG_GRADE
 // ShotLab geometry: output position (0..1, y down) -> source position. Off = the photo as it is.
 uniform int uGeoOn;
 uniform mat3 uGeo;
+// ShotLab tiles: the grade pass's tile in the whole photo (as in FRAG_GRADE), this canvas's place in the whole output,
+// and whether uBl is the whole photo's large blur (shared by every tile) rather than this tile's.
+uniform vec4 uTile;
+uniform vec4 uOutTile;
+uniform int uBlWhole;
 ${COMMON}
 void main() {
-  vec2 o = vec2(vUv.x, 1.0 - vUv.y); // output coordinates, y down
+  vec2 o = uOutTile.xy + vec2(vUv.x, 1.0 - vUv.y) * uOutTile.zw; // output coordinates, y down
   vec2 img = uGeoOn == 1 ? (uGeo * vec3(o, 1.0)).xy : o; // source image coordinates, y down
   if (img.x < 0.0 || img.y < 0.0 || img.x > 1.0 || img.y > 1.0) { outColor = vec4(0.05, 0.05, 0.05, 1.0); return; }
-  vec2 uv = vec2(img.x, 1.0 - img.y);
+  vec2 tl = (img - uTile.xy) / uTile.zw;
+  vec2 uv = vec2(tl.x, 1.0 - tl.y);
   vec3 c = texture(uD, uv).rgb;
   float showW = 0.0;
   if (uDetail == 1) {
-    vec3 bs = texture(uBs, uv).rgb, bl = texture(uBl, uv).rgb;
+    vec3 bs = texture(uBs, uv).rgb, bl = texture(uBl, uBlWhole == 1 ? vec2(img.x, 1.0 - img.y) : uv).rgb;
     float y0 = lum(c), mid0 = 1.0 - (2.0 * y0 - 1.0) * (2.0 * y0 - 1.0);
     if (uShow.x == 8.0) showW = clamp(length(c - bs) * 14.0, 0.0, 1.0);
     else if (uShow.x == 9.0) showW = clamp(length(c - bl) * 5.0 * mid0, 0.0, 1.0);
@@ -334,6 +343,11 @@ export class GradeGL {
   private targets: Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl', Target> | null = null
   private size = { w: 0, h: 0 }
   private qDiv = 4
+  // ShotLab tiles (see setTile / captureWholeBlur): null / whole-photo defaults draw exactly as before.
+  private whole: { w: number; h: number } | null = null
+  private tileSrc: [number, number, number, number] = [0, 0, 1, 1]
+  private tileOut: [number, number, number, number] = [0, 0, 1, 1]
+  private blWhole: Target | null = null
   /** "Show what this affects" mode for the preview (see uShow): [mode, hue]. */
   show: [number, number] = [0, 0]
 
@@ -414,6 +428,7 @@ export class GradeGL {
   private freeTargets(): void {
     if (!this.targets) return
     for (const t of Object.values(this.targets)) {
+      if (t === this.blWhole) continue // kept for the tiles (captureWholeBlur)
       this.gl.deleteTexture(t.tex)
       this.gl.deleteFramebuffer(t.fb)
     }
@@ -473,22 +488,98 @@ export class GradeGL {
 
   private shared(prog: WebGLProgram, p: Prepared): void {
     const gl = this.gl
-    gl.uniform2f(this.loc(prog, 'uSize'), this.size.w, this.size.h)
+    const s = this.whole ?? this.size // radials and spots live in whole-photo pixels
+    gl.uniform2f(this.loc(prog, 'uSize'), s.w, s.h)
     gl.uniform4fv(this.loc(prog, 'uLocals'), p.locals)
     gl.uniform1i(this.loc(prog, 'uLocalCount'), p.localCount)
   }
 
+  /**
+   * ShotLab tiles: the image set next (setImage) is the `src` part of a `whole` photo, and the canvas is the `out` part
+   * of the whole output (both x, y, w, h normalised, y down). null goes back to drawing the whole photo.
+   */
+  setTile(t: { whole: { w: number; h: number }; src: [number, number, number, number]; out: [number, number, number, number] } | null): void {
+    this.whole = t ? t.whole : null
+    this.tileSrc = t ? t.src : [0, 0, 1, 1]
+    this.tileOut = t ? t.out : [0, 0, 1, 1]
+  }
+
+  /**
+   * ShotLab tiles: grade `small` (the whole photo, reduced to preview size) and keep its large blur, which every tile's
+   * clarity and glow then sample, so they match across tiles (a per-tile blur would show seams).
+   */
+  captureWholeBlur(small: Working, p: Prepared): void {
+    this.releaseWholeBlur()
+    this.setTile(null)
+    this.setImage(small)
+    const t = this.targets!
+    this.gradePass(p, t.d)
+    this.pass(this.progs.copy, t.q, [t.d.tex], ['uSrc'])
+    this.blur(t.q, t.blTmp, t.bl, (SIGMA_LARGE * Math.max(small.width, small.height)) / this.qDiv)
+    this.blWhole = t.bl
+  }
+
+  releaseWholeBlur(): void {
+    const b = this.blWhole
+    this.blWhole = null
+    if (b && !Object.values(this.targets ?? {}).includes(b)) {
+      this.gl.deleteTexture(b.tex)
+      this.gl.deleteFramebuffer(b.fb)
+    }
+  }
+
+  /** The canvas as RGBA, top row first (for stitching tiles). */
+  readPixels(): Uint8Array {
+    const gl = this.gl, w = this.canvas.width, h = this.canvas.height
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+    const px = new Uint8Array(w * h * 4)
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px)
+    const row = w * 4, out = new Uint8Array(px.length)
+    for (let y = 0; y < h; y++) out.set(px.subarray((h - 1 - y) * row, (h - y) * row), y * row)
+    return out
+  }
+
   /** Draws the graded photo. ShotLab: `view` (geometry.ts) turns, mirrors, straightens and crops it at output;
-   *  the canvas takes the output's size. */
-  draw(p: Prepared, view: GeoView | null = null): void {
+   *  the canvas takes the output's size, or `out` when drawing one tile of it. */
+  draw(p: Prepared, view: GeoView | null = null, out?: { w: number; h: number }): void {
     if (!this.size.w || !this.targets) return
-    const ow = view ? view.w : this.size.w, oh = view ? view.h : this.size.h
+    const ow = out ? out.w : view ? view.w : this.size.w, oh = out ? out.h : view ? view.h : this.size.h
     if (this.canvas.width !== ow || this.canvas.height !== oh) {
       this.canvas.width = ow
       this.canvas.height = oh
     }
-    const gl = this.gl, t = this.targets, long = Math.max(this.size.w, this.size.h)
+    const gl = this.gl, t = this.targets, ws = this.whole ?? this.size, long = Math.max(ws.w, ws.h)
     // 1. grade
+    this.gradePass(p, t.d)
+    // 2. blurred copies for detail (tiles share the whole photo's large blur)
+    const bl = this.blWhole ?? t.bl
+    if (p.detail) {
+      this.blur(t.d, t.bsTmp, t.bs, Math.max(0.8, SIGMA_SMALL * long))
+      if (!this.blWhole) {
+        this.pass(this.progs.copy, t.q, [t.d.tex], ['uSrc'])
+        this.blur(t.q, t.blTmp, t.bl, (SIGMA_LARGE * long) / this.qDiv)
+      }
+    }
+    // 3. final
+    const f = this.progs.final
+    gl.useProgram(f)
+    gl.uniform1i(this.loc(f, 'uDetail'), p.detail ? 1 : 0)
+    gl.uniform1f(this.loc(f, 'uSharpen'), p.sharpen)
+    gl.uniform1f(this.loc(f, 'uClarity'), p.clarity)
+    gl.uniform1f(this.loc(f, 'uGlow'), p.glow)
+    gl.uniform4f(this.loc(f, 'uShow'), this.show[0], this.show[1], 0, 0)
+    gl.uniform3f(this.loc(f, 'uVig'), p.vignette[0], p.vignette[1], p.vignette[2])
+    gl.uniform1i(this.loc(f, 'uGeoOn'), view ? 1 : 0)
+    if (view) gl.uniformMatrix3fv(this.loc(f, 'uGeo'), false, view.m)
+    gl.uniform4fv(this.loc(f, 'uTile'), this.tileSrc)
+    gl.uniform4fv(this.loc(f, 'uOutTile'), this.tileOut)
+    gl.uniform1i(this.loc(f, 'uBlWhole'), this.blWhole ? 1 : 0)
+    this.shared(f, p)
+    this.pass(f, null, [t.d.tex, t.bs.tex, bl.tex], ['uD', 'uBs', 'uBl'])
+  }
+
+  private gradePass(p: Prepared, to: Target): void {
+    const gl = this.gl
     const g = this.progs.grade
     gl.useProgram(g)
     gl.activeTexture(gl.TEXTURE1)
@@ -514,26 +605,8 @@ export class GradeGL {
     gl.activeTexture(gl.TEXTURE2)
     gl.bindTexture(gl.TEXTURE_2D, this.db)
     gl.uniform1i(this.loc(g, 'uDB'), 2)
-    this.pass(g, t.d, [this.img], ['uImg'])
-    // 2. blurred copies for detail
-    if (p.detail) {
-      this.blur(t.d, t.bsTmp, t.bs, Math.max(0.8, SIGMA_SMALL * long))
-      this.pass(this.progs.copy, t.q, [t.d.tex], ['uSrc'])
-      this.blur(t.q, t.blTmp, t.bl, (SIGMA_LARGE * long) / this.qDiv)
-    }
-    // 3. final
-    const f = this.progs.final
-    gl.useProgram(f)
-    gl.uniform1i(this.loc(f, 'uDetail'), p.detail ? 1 : 0)
-    gl.uniform1f(this.loc(f, 'uSharpen'), p.sharpen)
-    gl.uniform1f(this.loc(f, 'uClarity'), p.clarity)
-    gl.uniform1f(this.loc(f, 'uGlow'), p.glow)
-    gl.uniform4f(this.loc(f, 'uShow'), this.show[0], this.show[1], 0, 0)
-    gl.uniform3f(this.loc(f, 'uVig'), p.vignette[0], p.vignette[1], p.vignette[2])
-    gl.uniform1i(this.loc(f, 'uGeoOn'), view ? 1 : 0)
-    if (view) gl.uniformMatrix3fv(this.loc(f, 'uGeo'), false, view.m)
-    this.shared(f, p)
-    this.pass(f, null, [t.d.tex, t.bs.tex, t.bl.tex], ['uD', 'uBs', 'uBl'])
+    gl.uniform4fv(this.loc(g, 'uTile'), this.tileSrc)
+    this.pass(g, to, [this.img], ['uImg'])
   }
 
   /** Display-space luminance histogram of what's on screen (64 bins, 0-100 like Shot.histogram) + % clipped. */
@@ -560,6 +633,7 @@ export class GradeGL {
    *  that's gone (unmounted, or an offscreen one) gives its context back: browsers only allow ~16 live contexts and
    *  drop the oldest past that, which blanks the preview. */
   dispose(): void {
+    this.releaseWholeBlur()
     this.freeTargets()
     this.gl.deleteTexture(this.img)
     this.gl.deleteTexture(this.tone)
