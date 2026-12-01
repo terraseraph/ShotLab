@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ACCEPT, FolderSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
+import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Gallery } from './Gallery'
 import { Viewer } from './Viewer'
 import { EditorScreen } from './EditorScreen'
@@ -8,6 +8,7 @@ import { maybeEntry, register, setFlag, shotOf } from './lab/library'
 import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 import { Home } from './Home'
+import { googleConfigured, googleToken } from './lab/cloud/google'
 import { photoImage } from './useBlobUrl'
 import * as edits from './lab/edits'
 import * as labDecode from './lab/decode'
@@ -90,6 +91,16 @@ export function App() {
     },
     [source, show]
   )
+
+  /** Google Drive: sign in (a Google popup, so this must run from a click), then browse My Drive like a folder. */
+  const openDrive = useCallback(async () => {
+    try {
+      await googleToken(true)
+      await show(new GoogleDriveSource(newId('gdrive'), googleToken))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [show])
 
   const openFolder = useCallback(async () => {
     try {
@@ -178,6 +189,8 @@ export function App() {
     if (!import.meta.env.DEV) return
     ;(window as unknown as { __shotlab?: unknown }).__shotlab = {
       openHandle: (h: FileSystemDirectoryHandle) => show(FolderSource.fromHandle(newId('folder'), h)),
+      openSource: (src: PhotoSource) => show(src),
+      sources: { GoogleDriveSource },
       // the app's own module instances (a dynamic import from the console can get a separate copy after hot reloads)
       lab: { decode: labDecode, tiles: labTiles, render: labRender, library: labLibrary, ai: labAi }
     }
@@ -281,6 +294,12 @@ export function App() {
               Open folder
             </button>
           )}
+          <button className="sl-btn sl-ghost" onClick={() => void openDrive()} title={googleConfigured() ? 'Browse Google Drive' : 'Google Drive needs setting up (docs/SOURCES.md)'}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.78A6 6 0 0 0 4.3 12.5 3.5 3.5 0 0 0 6.5 19z" />
+            </svg>
+            <span className="sl-hide-sm">Drive</span>
+          </button>
         </div>
         <input
           ref={fileInput}
@@ -308,7 +327,7 @@ export function App() {
         {source && listing ? (
           <Gallery source={source} listing={listing} shots={shots} edited={edited} onNavigate={(dir) => show(source, dir)} onOpen={open} />
         ) : (
-          <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onOpen={(r) => void openRecent(r)} />
+          <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} />
         )}
       </main>
 

@@ -5,9 +5,12 @@ import { rawThumb } from './lab/raw/raw'
 
 /** What to show for a photo: the file itself, or for a RAW a small thumbnail from its embedded JPEG. */
 export async function photoImage(source: PhotoSource, photo: PhotoEntry): Promise<Blob | null> {
+  // A thumbnail the source makes cheaply (Google Drive's) beats downloading a whole RAW for its preview.
+  const quick = await source.thumbnail?.(photo).catch(() => null)
+  if (quick) return quick
   if (photo.kind === 'raw') return rawThumb(fileKey(source, photo), await source.read(photo))
   if (!browserCanShow(photo.name)) return null
-  return (await source.thumbnail?.(photo)) ?? (await source.read(photo))
+  return source.read(photo)
 }
 
 /**

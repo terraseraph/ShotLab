@@ -34,6 +34,39 @@ client in the same Google Cloud project:
 Plan: launch with `drive.file` + Picker (the user picks a folder or photos), and use full browsing for yourself and testers.
 Check during phase 3 how much access picking a folder grants under `drive.file`.
 
+### What's built (phase 3, first cut)
+
+- **Google Drive** button (header and home). Signs in with Google Identity Services' token client (a popup; no server,
+  no secret; the token lives in memory for about an hour), then browses **My Drive** like a local folder.
+- Scope today: `https://www.googleapis.com/auth/drive` (full Drive: browse anywhere, save `_edits/` and `Edited/` beside
+  the originals). Restricted scope, so keep the Google app in **Testing** with yourself as a test user for now.
+- Gallery thumbnails use Drive's own `thumbnailLink` (no full downloads); an original is downloaded once when opened and
+  the last three are kept for the editor and export. Sidecars and copies are created, or updated in place if present.
+- Code: `packages/sources/src/gdrive.ts` (source), `apps/web/src/lab/cloud/google.ts` (sign-in). Tested against a
+  simulated Drive API (listing, thumbnails, downloads, folder creation, multipart and in-place uploads, read-back);
+  **not yet against real Google**, which needs the client ID below.
+- Desktop app: Google's sign-in popup is allowed to open inside the app (`apps/desktop/src/main.ts`).
+
+### Set up your Google client (one-off, about 10 minutes)
+
+1. Open <https://console.cloud.google.com> and pick a project (ShotDrop's is fine) or create one.
+2. **APIs & Services → Library**: enable **Google Drive API**.
+3. **Google Auth Platform** (the OAuth consent screen):
+   - Branding: app name "ShotLab", your support email.
+   - Audience: **External**, publishing status **Testing**; under **Test users** add the Google account(s) you'll use.
+   - Data access: add the scope `https://www.googleapis.com/auth/drive`.
+4. **Clients → Create client → Web application**, name "ShotLab web":
+   - Authorised JavaScript origins: `http://localhost:5180` and `http://localhost:5181` (dev and preview); add your
+     GitHub Pages / nxs origin when the site is hosted. No redirect URIs are needed (popup flow).
+5. Copy the **Client ID** (ends in `.apps.googleusercontent.com`) into `apps/web/.env.local`:
+   ```
+   VITE_GOOGLE_CLIENT_ID=1234567890-abc.apps.googleusercontent.com
+   ```
+   and restart `npm run dev`. The client ID is public by design; there is no secret to keep.
+
+While the app is in Testing, Google asks test users to approve access again about once a week, and shows an
+"unverified app" notice; both go away only with verification (needed anyway for a public launch).
+
 ## Dropbox
 
 Yes, the existing Dropbox app can be reused. Use its **app key** only:

@@ -117,7 +117,8 @@ Still open:
 ## Phase 3: sources
 
 Browser (website and desktop):
-- [ ] **Google Drive:** sign in with Google, browse folders, thumbnails from Drive, read originals, write `_edits/` and `Edited/`
+- [x] **Google Drive** (first cut): Google sign-in (token client, no server), browse My Drive, Drive thumbnails, originals downloaded once, `_edits/` and `Edited/` written back (created or updated in place). Tested against a simulated Drive API; real Google needs your Web client ID (docs/SOURCES.md)
+- [ ] Drive next: test with the real client; Shared drives and "Shared with me"; Picker + `drive.file` for a public launch; Drive folders in recents; silent token refresh
 - [ ] **Dropbox:** same, using the existing Dropbox app key (PKCE, no secret)
 - [ ] **ShotDrop live:** connect to a running ShotDrop (pairing code, its HTTP API), see new frames arrive, edits sync both ways
 - [x] Recent folders and photos on the home screen (handles + small thumbnails in IndexedDB; one click to reopen, a photo opens in the editor; Chrome, Edge and the desktop app. Safari, Firefox and phones give no handles, so no recents there yet). The logo goes home

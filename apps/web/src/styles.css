@@ -46,6 +46,7 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .sl-link { color: var(--accent); }
 .sl-link:disabled { color: var(--text); opacity: 1; }
 @media (max-width: 480px) {
+  .sl-hide-sm { display: none; }
   .sl-bar { gap: 8px; }
   .sl-btn { padding: 0 10px; font-size: 12px; height: 32px; }
 }

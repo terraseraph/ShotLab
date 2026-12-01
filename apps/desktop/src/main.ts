@@ -28,6 +28,8 @@ function createWindow(): void {
 
   // Links open in the user's browser; the app window never navigates away from the editor.
   win.webContents.setWindowOpenHandler(({ url }) => {
+    // Google's sign-in (Drive) is a popup that reports back to the page: let only that open inside the app.
+    if (url.startsWith('https://accounts.google.com/')) return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 680, autoHideMenuBar: true } }
     if (url.startsWith('https://')) void shell.openExternal(url)
     return { action: 'deny' }
   })
