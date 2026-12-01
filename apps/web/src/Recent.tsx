@@ -64,13 +64,6 @@ export function RecentView({ mobile, onOpen, onMenu, fallback }: Props) {
           <b>Recently edited</b>
         </nav>
         <span className="sl-lib-meta">{list.photos.length} {list.photos.length === 1 ? 'photo' : 'photos'}</span>
-      </div>
-      <div className="sl-lib-tools">
-        <label className="sl-search">
-          <svg className="sl-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-4-4" /></svg>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search names and places" aria-label="Search recent photos" />
-        </label>
-        <div className="sl-chips" />
         <div className="sl-lib-right">
           {list.photos.length > 0 && (
             <button className="sl-link sl-rec-clear-top" onClick={() => void recents.clear().then(reload)} title="Forget recent photos and folders (nothing is deleted)">
@@ -89,6 +82,12 @@ export function RecentView({ mobile, onOpen, onMenu, fallback }: Props) {
             </button>
           </div>
         </div>
+      </div>
+      <div className="sl-lib-tools">
+        <label className="sl-search">
+          <svg className="sl-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18a7 7 0 1 1 0-14 7 7 0 0 1 0 14zM20 20l-4-4" /></svg>
+          <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search names and places" aria-label="Search recent photos" />
+        </label>
       </div>
       <div className="sl-lib-body">
         {photos.length === 0 ? (

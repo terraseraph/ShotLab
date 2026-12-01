@@ -1322,6 +1322,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     if (t === 'looks')
       return (
         <LooksPanel
+          compact={mobile}
           work={work}
           base={base}
           recipe={recipe}

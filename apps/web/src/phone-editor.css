@@ -70,3 +70,20 @@
 .ed.mobile .ed-top { position: relative; }
 .ed.mobile .ed-export-wrap, .ed.mobile .ed-save-wrap { position: static; }
 .ed.mobile .ed-export-menu, .ed.mobile .ed-save-pop { left: 6px; right: 6px; width: auto; top: calc(100% + 4px); }
+
+/* Local on touch: the whole inside of a radial selects / drags it, not just a thin band on its outline,
+   so it can be tapped again after tapping away. (Placing a new tool still goes through: the overlay is in "adding".) */
+@media (pointer: coarse) {
+  .rt-overlay:not(.adding):not(.brushing) .rt-radial .hit { pointer-events: all; }
+}
+
+/* Looks on phones: Strength / Vignette / Colour pop as chips over one slider. */
+.lk-pinned.compact { gap: 2px; }
+.lk-knobs { display: grid; gap: 2px; }
+.lk-knob-row { display: flex; gap: 6px; align-items: center; }
+.lk-knob { flex: 1 1 0; min-width: 0; height: 40px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--panel-2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; color: var(--muted); }
+.lk-knob span { font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.lk-knob b { font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.lk-knob.on { border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent); }
+.lk-knob.on b { color: var(--accent); }
+.lk-knobs .ep-slider .ep-sl-label, .lk-knobs .ep-slider .ep-sl-val { display: none; }

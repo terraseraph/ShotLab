@@ -224,6 +224,31 @@ export function Library(p: Props) {
     ['rejects', 'Rejects', counts.rejects]
   ]
   const showInfo = !p.mobile && prefs.info
+  // Sort and view: in the toolbar on desktop; on phones up in the title row, so they don't take a row of their own.
+  const right = (
+            <div className="sl-lib-right">
+              <select className="sl-select" value={prefs.sort} onChange={(e) => setPrefs({ sort: e.target.value as SortKey })} aria-label="Sort by">
+                <option value="name">Name</option>
+                <option value="modified">Date</option>
+                <option value="size">Size</option>
+                <option value="kind">Type</option>
+              </select>
+              <button className="sl-ib" onClick={() => setPrefs({ desc: !prefs.desc })} title={prefs.desc ? 'Descending' : 'Ascending'} aria-label={prefs.desc ? 'Sort descending' : 'Sort ascending'}>
+                <Svg d={prefs.desc ? 'M12 5v14M6 13l6 6 6-6' : 'M12 19V5M6 11l6-6 6 6'} />
+              </button>
+              {prefs.view === 'icons' && !p.mobile && (
+                <input className="sl-size" type="range" min={96} max={320} step={8} value={prefs.size} onChange={(e) => setPrefs({ size: Number(e.target.value) })} aria-label="Thumbnail size" title="Thumbnail size" />
+              )}
+              <div className="sl-seg" role="radiogroup" aria-label="View">
+                <button role="radio" aria-checked={prefs.view === 'icons'} className={prefs.view === 'icons' ? 'on' : ''} onClick={() => setPrefs({ view: 'icons' })} title="Large icons" aria-label="Large icons">
+                  <Svg d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
+                </button>
+                <button role="radio" aria-checked={prefs.view === 'details'} className={prefs.view === 'details' ? 'on' : ''} onClick={() => setPrefs({ view: 'details' })} title="Details" aria-label="Details">
+                  <Svg d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+                </button>
+              </div>
+            </div>
+  )
 
   return (
     <div className={`sl-lib ${showInfo ? 'with-info' : ''} ${drawer ? 'drawer' : ''} ${sheet ? 'sheet' : ''}`}>
@@ -255,6 +280,7 @@ export function Library(p: Props) {
             {counts.edited > 0 && ` · ${counts.edited} edited`}
           </span>
           {!p.source.capabilities.write && <span className="sl-pill" title="Edits are kept in this browser; exports download">read-only</span>}
+          {p.mobile && right}
           {!p.mobile && (
             <button className={`sl-ib ${prefs.info ? 'on' : ''}`} onClick={() => setPrefs({ info: !prefs.info })} aria-pressed={prefs.info} title="Inspector (I)" aria-label="Inspector">
               <Svg d="M4 5h16v14H4zM15 5v14" />
@@ -276,28 +302,7 @@ export function Library(p: Props) {
                 </button>
               ))}
           </div>
-          <div className="sl-lib-right">
-            <select className="sl-select" value={prefs.sort} onChange={(e) => setPrefs({ sort: e.target.value as SortKey })} aria-label="Sort by">
-              <option value="name">Name</option>
-              <option value="modified">Date</option>
-              <option value="size">Size</option>
-              <option value="kind">Type</option>
-            </select>
-            <button className="sl-ib" onClick={() => setPrefs({ desc: !prefs.desc })} title={prefs.desc ? 'Descending' : 'Ascending'} aria-label={prefs.desc ? 'Sort descending' : 'Sort ascending'}>
-              <Svg d={prefs.desc ? 'M12 5v14M6 13l6 6 6-6' : 'M12 19V5M6 11l6-6 6 6'} />
-            </button>
-            {prefs.view === 'icons' && !p.mobile && (
-              <input className="sl-size" type="range" min={96} max={320} step={8} value={prefs.size} onChange={(e) => setPrefs({ size: Number(e.target.value) })} aria-label="Thumbnail size" title="Thumbnail size" />
-            )}
-            <div className="sl-seg" role="radiogroup" aria-label="View">
-              <button role="radio" aria-checked={prefs.view === 'icons'} className={prefs.view === 'icons' ? 'on' : ''} onClick={() => setPrefs({ view: 'icons' })} title="Large icons" aria-label="Large icons">
-                <Svg d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" />
-              </button>
-              <button role="radio" aria-checked={prefs.view === 'details'} className={prefs.view === 'details' ? 'on' : ''} onClick={() => setPrefs({ view: 'details' })} title="Details" aria-label="Details">
-                <Svg d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
-              </button>
-            </div>
-          </div>
+          {!p.mobile && right}
         </div>
 
         <div className="sl-lib-body" onClick={(e) => e.target === e.currentTarget && setSel(new Set())}>

@@ -42,6 +42,8 @@ interface Props {
   /** ShotLab: how much of the looks' own vignette to keep, 0..100 (100 = as designed). */
   vignette?: number
   onVignette?: (v: number) => void
+  /** ShotLab (phones): Strength / Vignette / Colour pop as three chips over one slider instead of three sliders. */
+  compact?: boolean
 }
 
 /** ShotLab: a look with its vignette at `pct`% (some built-in looks vignette hard). */
@@ -82,6 +84,7 @@ export function LooksPanel(p: Props) {
     if (l && p.onRelook) p.onRelook(withPop(l.recipe, l.group, v / 50))
   }
   const [popInfo, setPopInfo] = useState(false)
+  const [knob, setKnob] = useState<'strength' | 'vignette' | 'pop'>('strength')
   // The pinned sliders' height, so jumping to a section doesn't land it under them.
   const rootRef = useRef<HTMLDivElement>(null)
   const pinRef = useRef<HTMLDivElement>(null)
@@ -196,7 +199,32 @@ export function LooksPanel(p: Props) {
   return (
     <div className="lk rows" ref={rootRef}>
       {/* ShotLab: the sliders stay pinned at the top while the looks scroll under them. */}
-      <div className="lk-pinned" ref={pinRef}>
+      <div className={`lk-pinned ${p.compact ? 'compact' : ''}`} ref={pinRef}>
+      {p.compact ? (() => {
+        // Phones: one chip per control, one slider for the chosen one (like the Light / Colour tools).
+        const hasLook = !!(p.applied && p.applied !== 'natural' && p.onStrength)
+        const knobs = [
+          ...(hasLook ? [{ id: 'strength' as const, label: 'Strength', value: p.strength ?? 100, reset: 100, fmt: (v: number) => `${Math.round(v)}%`, on: p.onStrength! }] : []),
+          ...(hasLook && p.onVignette ? [{ id: 'vignette' as const, label: 'Vignette', value: p.vignette ?? 100, reset: 100, fmt: (v: number) => (v === 0 ? 'Off' : `${Math.round(v)}%`), on: p.onVignette }] : []),
+          { id: 'pop' as const, label: 'Colour pop', value: pop, reset: 50, fmt: (v: number) => (v === 0 ? 'Off' : v === 50 ? 'Normal' : `${Math.round(v)}`), on: setPop }
+        ]
+        const k = knobs.find((x) => x.id === knob) ?? knobs[0]!
+        return (
+          <section className="lk-sec lk-knobs">
+            <div className="lk-knob-row">
+              {knobs.map((x) => (
+                <button key={x.id} className={`lk-knob ${x.id === k.id ? 'on' : ''}`} onClick={() => setKnob(x.id)} aria-pressed={x.id === k.id}>
+                  <span>{x.label}</span>
+                  <b>{x.fmt(x.value)}</b>
+                </button>
+              ))}
+              <button type="button" className={`lk-info ${popInfo ? 'on' : ''}`} onClick={() => setPopInfo((v) => !v)} aria-expanded={popInfo} aria-label="What these do" title="What these do">?</button>
+            </div>
+            <Slider label="" value={k.value} min={0} max={100} reset={k.reset} fmt={k.fmt} onChange={k.on} />
+            {popInfo && <p className="lk-pop-note">Strength: how much of the look. Vignette: how much of the look's own edge darkening. Colour pop: richer reds, magentas, blues and greens in the built-in looks, with skin kept natural (it works on those colour bands, not overall Saturation).</p>}
+          </section>
+        )
+      })() : (<>
       <AnimatePresence initial={false}>
         {p.applied && p.applied !== 'natural' && p.onStrength && (
           <motion.section className="lk-sec lk-strength" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
@@ -212,6 +240,7 @@ export function LooksPanel(p: Props) {
         </div>
         {popInfo && <p className="lk-pop-note">Boosts the accent colours in the built-in looks: reds, magentas, blues and greens (tattoos, hair, red heels), with orange eased back so skin stays natural. It works on those colour bands, not overall Saturation, so muted or neutral photos barely change and the Saturation slider doesn't move. Not used on black &amp; white looks or looks that are already very vivid or faded. 0 shows each look as designed.</p>}
       </section>
+      </>)}
       </div>
       <nav className="lk-jump" aria-label="Look groups">
         {sections.map((g) => (

@@ -233,3 +233,14 @@
   .sl-dt-recent.sl-dt-head { display: none; }
 }
 .sl-side-row.on { background: var(--accent-dim); color: var(--accent); }
+
+/* Sort / view controls in the title row (Recent always; folders on phones). */
+.sl-lib-crumbs .sl-lib-right { margin-left: auto; width: auto; order: 0; flex: none; }
+.sl-lib-crumbs .sl-select { margin-right: 0; height: 30px; width: auto; }
+.sl-lib-crumbs .sl-seg button { width: 34px; height: 28px; }
+@media (max-width: 640px) {
+  .sl-lib-crumbs { padding-bottom: 2px; }
+  .sl-lib-crumbs .sl-pill { display: none; }
+  .sl-lib-crumbs .sl-lib-right { gap: 4px; }
+  .sl-lib-crumbs .sl-select { height: 32px; padding: 0 4px; font-size: 12px; }
+}
