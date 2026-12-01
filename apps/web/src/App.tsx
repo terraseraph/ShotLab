@@ -126,8 +126,12 @@ export function App() {
 
   const openFolder = useCallback(async () => {
     try {
+      const t0 = performance.now()
       const src = await FolderSource.pick(newId('folder'))
       if (src) await show(src)
+      // A "cancel" this fast means no picker was shown at all: some embedded browsers (like an app's built-in
+      // browser pane) don't support it. Say so rather than doing nothing.
+      else if (performance.now() - t0 < 400) setError("This browser didn't open a folder picker. Open ShotLab in Chrome or Edge to open folders, or drag a folder onto the page.")
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -136,6 +140,7 @@ export function App() {
   /** Open photos: the system file picker where it gives handles (so they can be reopened from recents), else the input. */
   const pickPhotos = useCallback(async () => {
     if (!window.showOpenFilePicker) return fileInput.current?.click()
+    const t0 = performance.now()
     try {
       const exts = ACCEPT.split(',').filter((a) => a.startsWith('.'))
       const hs = await window.showOpenFilePicker({ id: 'shotlab-photos', multiple: true, types: [{ description: 'Photos and RAW files', accept: { 'image/*': exts, 'video/*': [] } }] })
@@ -143,7 +148,9 @@ export function App() {
       for (const h of hs) map.set(await h.getFile(), h)
       addFiles([...map.keys()], map)
     } catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) fileInput.current?.click()
+      // Not an AbortError, or "cancelled" before a picker could have been seen (an embedded browser without it):
+      // fall back to the plain file input.
+      if (!(e instanceof DOMException && e.name === 'AbortError') || performance.now() - t0 < 400) fileInput.current?.click()
     }
   }, [addFiles])
 

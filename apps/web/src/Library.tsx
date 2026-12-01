@@ -348,14 +348,18 @@ export function Sidebar(p: SidebarProps) {
   useEffect(() => void recents.list().then(setList), [p.listing, p.source])
   // Folder tree: every listing seen in this source, so the path stays expandable as you move around.
   const tree = useRef(new Map<string, FolderEntry[]>())
-  const [, bump] = useState(0)
   const seenSource = useRef(p.source)
   if (seenSource.current !== p.source) {
     seenSource.current = p.source
     tree.current = new Map()
   }
   if (p.listing && tree.current.get(p.listing.dir) !== p.listing.folders) tree.current.set(p.listing.dir, p.listing.folders)
+  // Folders opened by hand, and ones collapsed by hand (which wins, even over the path to the open folder).
   const [open, setOpen] = useState<Set<string>>(new Set())
+  const [closed, setClosed] = useState<Set<string>>(new Set())
+  // Going to a folder shows the way to it again.
+  const here = p.listing?.dir ?? ''
+  useEffect(() => setClosed((c) => (c.size ? new Set([...c].filter((d) => !(here === d || here.startsWith(d ? d + '/' : '')))) : c)), [here])
   const go = (dir: string): void => {
     p.onNavigate?.(dir)
     p.close()
@@ -376,7 +380,7 @@ export function Sidebar(p: SidebarProps) {
   const node = (dir: string, name: string, depth: number): React.ReactNode => {
     const kids = tree.current.get(dir)
     const onPath = current === dir || current.startsWith(dir ? dir + '/' : '')
-    const expanded = !!kids && (open.has(dir) || onPath)
+    const expanded = !!kids && !closed.has(dir) && (open.has(dir) || onPath)
     return (
       <li key={dir || '/'}>
         <button className={`sl-tree-row ${current === dir ? 'on' : ''}`} style={{ paddingLeft: 10 + depth * 14 }} onClick={() => go(dir)} title={dir || name}>
@@ -387,13 +391,14 @@ export function Sidebar(p: SidebarProps) {
               aria-label={expanded ? 'Collapse' : 'Expand'}
               onClick={(e) => {
                 e.stopPropagation()
-                setOpen((s) => {
+                const toggle = (s: Set<string>, on: boolean): Set<string> => {
                   const n = new Set(s)
-                  if (expanded) n.delete(dir)
-                  else n.add(dir)
+                  if (on) n.add(dir)
+                  else n.delete(dir)
                   return n
-                })
-                bump((x) => x + 1)
+                }
+                setOpen((s) => toggle(s, !expanded))
+                setClosed((s) => toggle(s, expanded))
               }}
             >
               <Svg d="M9 6l6 6-6 6" />
