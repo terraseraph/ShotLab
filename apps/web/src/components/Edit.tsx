@@ -21,6 +21,9 @@ import { PinOverlay, type Pin } from './edit/PinOverlay'
 import { CropOverlay, CropPanel } from './edit/Crop'
 import { RenderTiles } from './edit/Tiles'
 import { AiDenoise } from './edit/AiDenoise'
+// ShotLab: phone adjustment area and touch gestures
+import { MobileAdjust, MobileLocal } from './edit/MobileTools'
+import { useTouchGestures } from './edit/Touch'
 import { modelState as aiModelState, stateOf as aiStateOf, subscribe as aiSubscribe } from '../lab/ai/ai'
 import { aiKey, aiSupported } from '../lab/decode'
 import { geoView, vignetteMap } from '@shotlab/grade/geometry'
@@ -162,6 +165,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [sel, setSel] = useState<Sel>(null)
   const [adding, setAdding] = useState<Adding>(null)
   const [brush, setBrush] = useState<Brush>({ size: 3, strength: 30, soft: 60 })
+  // ShotLab: phones: "More" opens a tool's full panel instead of the quick chips + ruler; the Local tool's selected parameter.
+  const [more, setMore] = useState(false)
+  const [localParam, setLocalParam] = useState('exposure')
   const [maskVer, setMaskVer] = useState(0)
   const [ai, setAi] = useState<AiState | null>(null)
   const [model, setModel] = useState(() => store.get(MODEL_KEY, ''))
@@ -209,6 +215,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const setTool = (t: Tool | null): void => {
     setToolState(t)
     setShow(null)
+    setMore(false) // ShotLab
     store.set(TOOL_KEY, t ?? '')
     if (t !== 'local') setAdding(null)
   }
@@ -1157,6 +1164,25 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     e.currentTarget.setPointerCapture(e.pointerId)
     pan.current = { x: e.clientX, y: e.clientY, zx: zoom.x, zy: zoom.y }
   }
+  // ShotLab: touch: pinch / two-finger pan, double-tap Fit <-> 100%, and with an adjustment open swipe left / right for the
+  // value and up / down for the parameter (Snapseed style).
+  const swipeTool = tool === 'light' || tool === 'colour' || tool === 'detail' ? tool : null
+  const touch = useTouchGestures({
+    enabled: mobile && !!work && !splitOn,
+    zoom,
+    setZoom,
+    clampZoom,
+    stage: () => stage.current,
+    canDoubleTap: () => !picking && !pointing && tool !== 'crop' && !(tool === 'local' && adding),
+    onDoubleTap: (cx, cy) => {
+      if (zoom.s > 1.001) return setZoom({ s: 1, x: 0, y: 0 })
+      const r = stage.current?.getBoundingClientRect()
+      if (!r || !work) return
+      const a = work.width / work.height, dw = r.width / r.height > a ? r.height * a : r.width
+      zoomTo(Math.max(2, work.width / dw), cx, cy)
+    },
+    swipe: () => (swipeTool && !more && !picking && !pointing ? { params: params[swipeTool], sel: dialSel[swipeTool], setSel: (k) => (setShow(null), setDialSel((s) => ({ ...s, [swipeTool]: k }))) } : null)
+  })
 
   // ---- compare split
   const splitAt = (e: React.PointerEvent): number => {
@@ -1189,7 +1215,42 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     </nav>
   )
 
+  const moreBtn = (
+    <button key="more" className="mt-act more" onClick={() => setMore(true)}>
+      More
+    </button>
+  )
+  /** ShotLab: phones: the quick adjustment area (chips + ruler) for Light, Colour, Detail and Local; "More" opens the full panel. */
+  const quick = mobile && !more && (tool === 'light' || tool === 'colour' || tool === 'detail' || tool === 'local')
   const sheetBody = (t: Tool): React.ReactNode => {
+    if (quick && (t === 'light' || t === 'colour' || t === 'detail'))
+      return (
+        <MobileAdjust
+          params={params[t]}
+          sel={dialSel[t]}
+          onSel={(k) => (setShow(null), setDialSel((s) => ({ ...s, [t]: k })))}
+          hint={t === 'colour' && picking ? 'Tap something white or grey on the photo.' : undefined}
+          lead={
+            t === 'colour' ? (
+              <button className={`mt-act ${picking ? 'on' : ''}`} disabled={!work} onClick={() => setPicking((v) => !v)} aria-pressed={picking}>
+                Pick WB
+              </button>
+            ) : undefined
+          }
+          actions={
+            <>
+              {changed[t] > 0 && (
+                <button className="mt-act" onClick={() => resetTool(t)}>
+                  Reset all
+                </button>
+              )}
+              {moreBtn}
+            </>
+          }
+        />
+      )
+    if (quick && t === 'local')
+      return <MobileLocal brush={brush} setBrush={setBrush} sampler={sampler} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} param={localParam} setParam={setLocalParam} more={moreBtn} />
     if (t === 'crop') return work ? <CropPanel w={work.width} h={work.height} recipe={recipe} update={update} /> : null
     if (t === 'light' || t === 'colour' || t === 'detail') {
       const list = params[t]
@@ -1378,13 +1439,18 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       {tool && (
         <motion.aside
           key={tool}
-          className={`ed-sheet t-${tool}`}
+          className={`ed-sheet t-${tool} ${quick ? 'quick' : ''}`}
           initial={mobile ? { y: 24, opacity: 0 } : { x: 16, opacity: 0 }}
           animate={mobile ? { y: 0, opacity: 1 } : { x: 0, opacity: 1 }}
           exit={mobile ? { y: 24, opacity: 0 } : { x: 16, opacity: 0 }}
           transition={{ duration: 0.14, ease: [0.2, 0.8, 0.2, 1] }}
         >
           <header className="ed-sheet-h">
+            {mobile && more && (
+              <button className="ed-mini" onClick={() => setMore(false)} aria-label="Back to the quick controls" title="Back to the quick controls">
+                ‹ Quick
+              </button>
+            )}
             <span className="ed-sheet-t">{TITLES[tool]}</span>
             {changed[tool] > 0 && <span className="ed-count">{changed[tool]} changed</span>}
             <span className="ed-sheet-sp" />
@@ -1531,6 +1597,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           className={`edit-canvas ${work ? 'ready' : ''} ${pointing ? 'pointing' : ''} ${splitOn ? 'split' : ''} ${dragging ? 'drag' : ''} ${picking ? 'picking' : ''} ${zoom.s > 1 ? 'zoomed' : ''} ${spaceDown ? 'can-pan' : ''} ${pan.current ? 'panning' : ''}`}
           style={{ ['--p' as string]: `${split}%` }}
           onPointerDown={(e) => {
+            // ShotLab: touch gestures first (a second finger starts a pinch and cancels any single-finger action).
+            if (touch.down(e)) {
+              pan.current = null
+              setDragging(false)
+              setBefore(false)
+              return
+            }
             if (pointing && e.button === 0 && !spaceDown) {
               dropPin(e)
               return
@@ -1549,14 +1622,17 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               e.currentTarget.setPointerCapture(e.pointerId)
               setDragging(true)
               setSplit(splitAt(e))
-            } else if (tool !== 'local') setBefore(true)
+            } else if (tool !== 'local' && !mobile) setBefore(true) // ShotLab: on a phone a tap never compares (the Compare button does)
           }}
           onPointerMove={(e) => {
+            if (touch.move(e)) return
             const p = pan.current
             if (p) return setZoom((z) => clampZoom({ ...z, x: p.zx + e.clientX - p.x, y: p.zy + e.clientY - p.y }))
             if (splitOn && dragging) setSplit(splitAt(e))
           }}
+          onPointerCancel={(e) => touch.cancel(e)}
           onPointerUp={(e) => {
+            if (touch.up(e)) return
             if (pan.current) {
               pan.current = null
               e.currentTarget.releasePointerCapture?.(e.pointerId)
@@ -1591,7 +1667,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             )}
             {tool === 'crop' && work && !before && !splitOn && <CropOverlay w={work.width} h={work.height} recipe={recipe} update={update} zoom={zoom.s} />}
             {tool === 'local' && work && !before && !splitOn && (
-              <RetouchOverlay w={work.width} h={work.height} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} brush={brush} sampler={sampler} auto={!pinOutlines} zoom={zoom.s} />
+              <RetouchOverlay w={work.width} h={work.height} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} brush={brush} sampler={sampler} auto={!pinOutlines && !mobile} zoom={zoom.s} />
             )}
           </div>
           {splitOn && beforeUrl && (
@@ -1609,6 +1685,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               </motion.div>
             )}
           </AnimatePresence>
+          {touch.hud && (
+            <div className="ed-hud" aria-live="polite">
+              <b>{touch.hud.label}</b>
+              <span>{touch.hud.value}</span>
+            </div>
+          )}
           {before && work && <span className="badge chipx edit-before">Before</span>}
           {hoverLook && !before && <span className="badge chipx lit edit-previewing">Previewing: {hoverLook.name}</span>}
           {picking && (

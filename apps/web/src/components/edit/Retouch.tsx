@@ -9,6 +9,9 @@ export type Adding = 'radial' | 'spot' | 'dodge' | 'burn' | null
 /** size % of long edge, strength 0..100, soft 0..100; marks: draw the dodge & burn strokes over the photo. */
 export interface Brush { size: number; strength: number; soft: number; marks?: boolean }
 
+// ShotLab: a touch screen (handles get bigger)
+const COARSE = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
+
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v))
 
 // ---------------------------------------------------------------- panel
@@ -308,7 +311,8 @@ export function RetouchOverlay(o: OverlayProps) {
     const p = local(e)
     return { x: (p.x - ox) / dw, y: (p.y - oy) / dh }
   }
-  const hs = 1 / Math.max(1, o.zoom ?? 1)
+  // ShotLab: finger-sized handles on touch screens
+  const hs = (COARSE ? 1.9 : 1) / Math.max(1, o.zoom ?? 1)
   const brushing = o.adding === 'dodge' || o.adding === 'burn'
   const plan = (s: Spot, keepSource = false): Spot => (o.sampler && s.mode !== 'fill' ? { ...s, ...planSpot(s, o.sampler.w, o.sampler.h, o.sampler.sample, keepSource) } : s)
 

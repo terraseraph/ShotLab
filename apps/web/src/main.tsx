@@ -6,6 +6,7 @@ import './theme/shell.css'
 import './styles.css'
 import './library.css'
 import './editor-overrides.css'
+import './phone-editor.css'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
