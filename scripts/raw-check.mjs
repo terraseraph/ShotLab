@@ -67,6 +67,28 @@ for (const half of args.includes('--full') ? [1, 0] : [1]) {
       }
       console.log('PSNR vs LibRaw', (10 * Math.log10(1 / (se / r16.length))).toFixed(1), 'dB')
     }
+    // Scale-free check: both shrunk to 400 px wide (copes with a few pixels' crop difference and X-Trans' 1/3 size).
+    const thumb = (src, sw, sh, tw) => {
+      const th = Math.round((sh / sw) * tw), o = new Float64Array(tw * th * 3)
+      for (let y = 0; y < th; y++)
+        for (let x = 0; x < tw; x++) {
+          const x0 = Math.floor((x * sw) / tw), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * sw) / tw))
+          const y0 = Math.floor((y * sh) / th), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * sh) / th))
+          for (let c = 0; c < 3; c++) {
+            let s = 0
+            for (let yy = y0; yy < y1; yy++) for (let xx = x0; xx < x1; xx++) s += src[(yy * sw + xx) * 3 + c]
+            o[(y * tw + x) * 3 + c] = s / ((y1 - y0) * (x1 - x0)) / 65535
+          }
+        }
+      return { o, th }
+    }
+    if (Math.abs(w / h - rw / rh) < 0.02) {
+      const a = thumb(u16, w, h, 400), b = thumb(r16, rw, rh, 400)
+      const n = Math.min(a.o.length, b.o.length)
+      let se = 0
+      for (let i = 0; i < n; i++) se += (a.o[i] - b.o[i]) ** 2
+      console.log('PSNR vs LibRaw @400px', (10 * Math.log10(1 / (se / n))).toFixed(1), 'dB')
+    } else console.log('shape differs from LibRaw', `${(w / h).toFixed(3)} vs ${(rw / rh).toFixed(3)}`)
   }
 }
 x.close()

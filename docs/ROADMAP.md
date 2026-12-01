@@ -78,8 +78,11 @@ build needs no Rust. `npm run raw:check -- <file> --ref <dcraw_emu>` compares a 
 - [x] Strip JPEG encoder for stitched images bigger than the browser will make a canvas for (phones); TIFF from any size
 
 Still open:
-- [ ] Only Nikon Z50II NEFs tested here. Canon, Sony, Fujifilm (X-Trans develop), Olympus, Panasonic and DNG need checking
-      with sample files (RAWmakase decodes them; the develop path is untested)
+- [x] Tested on 15 cameras across every major format (Canon CR2/CR3, Sony ARW, Fujifilm X-Trans and Bayer RAF, Nikon NEF,
+      Olympus ORF, Panasonic RW2, Pentax PEF, DNG incl. iPhone ProRAW): all within ~0.1 EV of LibRaw, most visually
+      identical. Results and method in [RAW-TESTS.md](RAW-TESTS.md)
+- [ ] Canon 6D CR2 sample (Monochrome picture style) comes out magenta at its recorded as-shot white balance; needs a
+      colour 6D file to settle (see RAW-TESTS.md)
 - [ ] Highlight recovery (blown channels clip to white, like LibRaw's default) and a better X-Trans demosaic
 - [ ] 16-bit TIFF export (today 8-bit)
 - [ ] Camera/lens/exposure shown in the editor (the decoder reads them; not wired to the UI yet)

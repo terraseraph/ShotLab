@@ -20,6 +20,34 @@ struct Plane<'a> {
     t: usize,
     w: usize,
     h: usize,
+    /// The level samples clip at, as LibRaw settles it (see `white_level`).
+    white: f32,
+}
+
+/// The white point: RAWmakase's declared level (Adobe's, mostly), adjusted as LibRaw's `adjust_maximum_thr` = 0.75
+/// does so ShotLab develops like ShotDrop: when the brightest sample actually present is above 75% of the declared
+/// range but below it, it becomes the white point (Fujifilm X-Trans, Canon R10, Canon sRAW). That also keeps clipped
+/// highlights neutral instead of pink. (LibRaw's own per-camera tables differ from Adobe's by up to ~0.09 EV on some
+/// cameras, e.g. Nikon 15520 vs 16383; those are not copied.)
+fn white_level(s: &Sensor, l: usize, t: usize, w: usize, h: usize) -> f32 {
+    let SensorData::U16(d) = &s.data else { return 1. };
+    let declared = s.white as f32;
+    let (sw, ch) = (s.width as usize, s.channels as usize);
+    let mut max = 0u16;
+    for y in t..t + h {
+        let row = &d[(y * sw + l) * ch..(y * sw + l + w) * ch];
+        for (i, &v) in row.iter().enumerate() {
+            // small RAWs carry an empty fourth channel
+            if ch == 4 && i % 4 == 3 {
+                continue;
+            }
+            max = max.max(v);
+        }
+    }
+    let pattern_min = s.black_pattern.2.iter().copied().min().unwrap_or(0);
+    let black = (s.black[..3].iter().copied().min().unwrap_or(0) + pattern_min) as f32;
+    let m = max as f32;
+    if m < declared && m - black > 0.75 * (declared - black) { m } else { declared }
 }
 
 impl Plane<'_> {
@@ -33,7 +61,8 @@ impl Plane<'_> {
         if w == 0 || h == 0 || l + w > sw || t + h > sh || len < sw * sh * ch {
             return Err("sensor area out of bounds".into());
         }
-        Ok(Plane { s, l, t, w, h })
+        let white = white_level(s, l, t, w, h);
+        Ok(Plane { s, l, t, w, h, white })
     }
 
     /// Sample `c` (channel) of visible pixel (x, y), levels applied.
@@ -49,7 +78,7 @@ impl Plane<'_> {
                 let (pr, pc, pv) = &s.black_pattern;
                 let extra = if *pr > 0 && *pc > 0 && pv.len() == (*pr * *pc) as usize { pv[(sy % *pr as usize) * *pc as usize + sx % *pc as usize] } else { 0 };
                 let black = (s.black[cfa_ch.min(3)] + extra) as f32;
-                let range = (s.white as f32 - black).max(1.);
+                let range = (self.white - black).max(1.);
                 ((d[i] as f32 - black) / range).clamp(0., 1.)
             }
         }
