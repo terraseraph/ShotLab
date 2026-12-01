@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react'
+import * as recents from './lab/recents'
+import type { RecentFolder, RecentPhoto } from './lab/recents'
+
+interface Props {
+  onPick: () => void
+  onFolder?: () => void
+  onOpen: (r: RecentFolder | RecentPhoto) => void
+}
+
+/** The start screen: open something, or pick up where you left off. */
+export function Home({ onPick, onFolder, onOpen }: Props) {
+  const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
+  const reload = (): void => void recents.list().then(setList)
+  useEffect(reload, [])
+  const any = !!list && (list.folders.length > 0 || list.photos.length > 0)
+
+  return (
+    <div className={`sl-home ${any ? 'has-recents' : ''}`}>
+      <div className="sl-empty">
+        <h1>Open something to develop</h1>
+        <p>Pick photos from this device (on a phone that includes your photo library and camera), drag them in, or open a whole folder.</p>
+        <div className="sl-actions">
+          <button className="sl-btn" onClick={onPick}>
+            Open photos
+          </button>
+          {onFolder && (
+            <button className="sl-btn sl-ghost" onClick={onFolder}>
+              Open folder
+            </button>
+          )}
+        </div>
+        <p className="muted">Your photos stay on your device: decoding, editing and export all run here. Google Drive, Dropbox, FTP and a live ShotDrop are on the way.</p>
+      </div>
+
+      {any && (
+        <section className="sl-recents" aria-label="Recent">
+          {list!.folders.length > 0 && (
+            <>
+              <div className="sl-rec-head">
+                <h3>Recent folders</h3>
+              </div>
+              <div className="sl-rec-folders">
+                {list!.folders.map((f) => (
+                  <div key={f.id} className="sl-rec-folder">
+                    <button onClick={() => onOpen(f)} title={`Open ${f.name}`}>
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" />
+                      </svg>
+                      <span className="sl-rec-name">{f.name}</span>
+                      <span className="sl-rec-when">{recents.ago(f.at)}</span>
+                    </button>
+                    <button className="sl-rec-x" onClick={() => void recents.remove(f.id).then(reload)} aria-label={`Remove ${f.name} from recents`} title="Remove from recents">
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          {list!.photos.length > 0 && (
+            <>
+              <div className="sl-rec-head">
+                <h3>Recent photos</h3>
+              </div>
+              <div className="sl-rec-photos">
+                {list!.photos.map((p) => (
+                  <RecentTile key={p.id} photo={p} onOpen={() => onOpen(p)} onRemove={() => void recents.remove(p.id).then(reload)} />
+                ))}
+              </div>
+            </>
+          )}
+          <button className="sl-link sl-rec-clear" onClick={() => void recents.clear().then(reload)}>
+            Clear recents
+          </button>
+        </section>
+      )}
+    </div>
+  )
+}
+
+function RecentTile({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: () => void; onRemove: () => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!photo.thumb) return
+    const u = URL.createObjectURL(photo.thumb)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [photo.thumb])
+  return (
+    <div className="sl-rec-photo">
+      <button className="sl-tile" onClick={onOpen} title={photo.dir ? `${photo.dir}/${photo.name}` : photo.name}>
+        {url ? <img src={url} alt="" /> : <span className="sl-kind">{photo.name.split('.').pop()?.toUpperCase()}</span>}
+        <span className="sl-name">
+          {photo.name}
+          <br />
+          <span className="sl-rec-sub">{(photo.folder ? `${photo.folder.name}${photo.dir ? '/' + photo.dir : ''} · ` : '') + recents.ago(photo.at)}</span>
+        </span>
+      </button>
+      <button className="sl-rec-x" onClick={onRemove} aria-label={`Remove ${photo.name} from recents`} title="Remove from recents">
+        ×
+      </button>
+    </div>
+  )
+}

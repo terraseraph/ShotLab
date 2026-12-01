@@ -127,7 +127,12 @@ pub fn develop(info: &RawInfo, s: &Sensor, half: bool) -> Result<Image, String> 
                 let b = if cfa.is_xtrans() { 3 } else { 2 };
                 bin(&m, p.w, p.h, b, &color)
             } else if cfa.rows == 2 && cfa.cols == 2 {
-                (p.w, p.h, mhc(&m, p.w, p.h, &color))
+                // Full-size Bayer: demosaic each pixel straight into the output (no full-size float image).
+                let (w, h) = (p.w, p.h);
+                return Ok(to_image_with(info, w, h, |x, y| {
+                    let v = |dx: isize, dy: isize| m[refl(y as isize + dy, h) * w + refl(x as isize + dx, w)];
+                    mhc_px(&v, color(x, y), color(refl(x as isize + 1, w), y))
+                }));
             } else {
                 (p.w, p.h, neighbours(&m, p.w, p.h, &color))
             }
@@ -166,16 +171,38 @@ pub fn develop(info: &RawInfo, s: &Sensor, half: bool) -> Result<Image, String> 
 /// White-balanced camera RGB (w x h, 3 per pixel) -> linear sRGB, clipped, 16-bit, oriented. Shared by the plain
 /// develop and AI Denoise, so both land on the same scale and size.
 pub(crate) fn to_image(info: &RawInfo, w: usize, h: usize, rgb: &[f32]) -> Image {
+    to_image_with(info, w, h, |x, y| {
+        let i = (y * w + x) * 3;
+        [rgb[i], rgb[i + 1], rgb[i + 2]]
+    })
+}
+
+/// As `to_image`, streaming: `px(x, y)` gives each pixel's white-balanced camera RGB, which goes straight through the
+/// matrix into its oriented place in the 16-bit output. No full-size float copy and no second buffer for the
+/// orientation, so a full-size develop needs ~6 bytes a pixel instead of ~20 (what keeps phones from running out).
+pub(crate) fn to_image_with(info: &RawInfo, w: usize, h: usize, px: impl Fn(usize, usize) -> [f32; 3]) -> Image {
     let mx = matrix(info);
-    let mut px = vec![0u16; w * h * 3];
-    for i in 0..w * h {
-        let (r, g, b) = (rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2]);
-        for c in 0..3 {
-            let v = mx[c][0] * r + mx[c][1] * g + mx[c][2] * b;
-            px[i * 3 + c] = (v.clamp(0., 1.) * 65535. + 0.5) as u16;
+    let flip = info.flip;
+    let (ow, oh) = if matches!(flip, 5 | 6) { (h, w) } else { (w, h) };
+    let mut out = vec![0u16; w * h * 3];
+    for y in 0..h {
+        for x in 0..w {
+            let [r, g, b] = px(x, y);
+            // where (x, y) lands after the orientation (inverse of `orient`)
+            let (dx, dy) = match flip {
+                3 => (w - 1 - x, h - 1 - y),
+                6 => (h - 1 - y, x),
+                5 => (y, w - 1 - x),
+                _ => (x, y),
+            };
+            let o = (dy * ow + dx) * 3;
+            for c in 0..3 {
+                let v = mx[c][0] * r + mx[c][1] * g + mx[c][2] * b;
+                out[o + c] = (v.clamp(0., 1.) * 65535. + 0.5) as u16;
+            }
         }
     }
-    orient(px, w, h, info.flip)
+    Image { width: ow as u32, height: oh as u32, data: out }
 }
 
 /// The RGGB grid's origin in the visible mosaic (other Bayer phases start a row or column in).
@@ -260,20 +287,6 @@ pub(crate) fn refl(i: isize, n: usize) -> usize {
     i.clamp(0, n - 1) as usize
 }
 
-/// Malvar-He-Cutler demosaic ("High-quality linear interpolation for demosaicing of Bayer-patterned colour
-/// images", 2004): bilinear corrected by the centre sample's Laplacian.
-pub(crate) fn mhc(m: &[f32], w: usize, h: usize, color: &dyn Fn(usize, usize) -> usize) -> Vec<f32> {
-    let mut out = vec![0f32; w * h * 3];
-    for y in 0..h {
-        for x in 0..w {
-            let v = |dx: isize, dy: isize| m[refl(y as isize + dy, h) * w + refl(x as isize + dx, w)];
-            let px = mhc_px(&v, color(x, y), color(refl(x as isize + 1, w), y));
-            out[(y * w + x) * 3..(y * w + x) * 3 + 3].copy_from_slice(&px);
-        }
-    }
-    out
-}
-
 /// One pixel of Malvar-He-Cutler: `v(dx, dy)` reads the white-balanced mosaic around it, `c0` is its colour and
 /// `row_c` the colour to its right (which colour runs along a green site's row).
 pub(crate) fn mhc_px(v: &dyn Fn(isize, isize) -> f32, c0: usize, row_c: usize) -> [f32; 3] {
@@ -331,23 +344,3 @@ fn neighbours(m: &[f32], w: usize, h: usize, color: &dyn Fn(usize, usize) -> usi
     out
 }
 
-/// LibRaw flip codes: 3 half turn, 5 quarter turn anticlockwise, 6 clockwise.
-fn orient(px: Vec<u16>, w: usize, h: usize, flip: i32) -> Image {
-    let (ow, oh) = if matches!(flip, 5 | 6) { (h, w) } else { (w, h) };
-    if !matches!(flip, 3 | 5 | 6) {
-        return Image { width: w as u32, height: h as u32, data: px };
-    }
-    let mut out = vec![0u16; px.len()];
-    for y in 0..oh {
-        for x in 0..ow {
-            let (sx, sy) = match flip {
-                3 => (w - 1 - x, h - 1 - y),
-                6 => (y, h - 1 - x),
-                _ => (w - 1 - y, x),
-            };
-            let (si, di) = ((sy * w + sx) * 3, (y * ow + x) * 3);
-            out[di..di + 3].copy_from_slice(&px[si..si + 3]);
-        }
-    }
-    Image { width: ow as u32, height: oh as u32, data: out }
-}

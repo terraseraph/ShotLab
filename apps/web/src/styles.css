@@ -64,6 +64,35 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .sl-empty .sl-actions { justify-content: center; margin: 18px 0; flex-wrap: wrap; }
 .sl-empty .muted { color: var(--faint); font-size: 12px; }
 
+/* Home: open buttons, then recents. */
+.sl-home { min-height: 100%; display: flex; flex-direction: column; }
+.sl-home > .sl-empty { flex: 1; }
+.sl-home.has-recents > .sl-empty { flex: none; min-height: 0; padding: 40px 16px 24px; }
+.sl-recents { width: min(1100px, 100%); margin: 0 auto; padding: 0 16px 40px; display: flex; flex-direction: column; gap: 10px; }
+.sl-rec-head { display: flex; align-items: baseline; margin-top: 10px; }
+.sl-rec-folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.sl-rec-folder, .sl-rec-photo { position: relative; }
+.sl-rec-folder > button:first-child {
+  width: 100%; display: grid; grid-template-columns: 28px 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center;
+  text-align: left; padding: 10px 12px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line);
+}
+.sl-rec-folder > button:first-child:hover { border-color: var(--line-2); background: var(--panel-3); }
+.sl-rec-folder svg { grid-row: span 2; width: 26px; color: var(--accent); }
+.sl-rec-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sl-rec-when, .sl-rec-sub { font-size: 11px; color: var(--faint); }
+.sl-rec-photo .sl-rec-sub { color: rgb(255 255 255 / 0.7); }
+.sl-rec-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+@media (max-width: 480px) { .sl-rec-photos { grid-template-columns: repeat(2, 1fr); gap: 6px; } }
+.sl-rec-photo .sl-tile { width: 100%; }
+.sl-rec-x {
+  position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: rgb(0 0 0 / 0.55); color: #fff; font-size: 15px; line-height: 1; opacity: 0; transition: opacity 0.15s;
+}
+.sl-rec-folder:hover .sl-rec-x, .sl-rec-photo:hover .sl-rec-x, .sl-rec-x:focus-visible { opacity: 1; }
+@media (hover: none) { .sl-rec-x { opacity: 0.8; } }
+.sl-rec-clear { align-self: flex-start; font-size: 12px; margin-top: 6px; }
+.sl-brand { cursor: pointer; }
+
 .sl-gallery { padding: 0 14px 32px; }
 .sl-crumbs { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; padding: 14px 0; }
 .sl-crumbs .sl-sep { color: var(--faint); margin: 0 4px; }

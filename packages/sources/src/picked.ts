@@ -24,6 +24,7 @@ export class PickedFilesSource implements PhotoSource {
   readonly kind = 'picked' as const
   readonly capabilities = { browse: false, write: false }
   private files = new Map<string, File>()
+  private handles = new Map<string, FileSystemFileHandle>()
   private sidecars = new Map<string, Sidecar>()
 
   constructor(
@@ -31,15 +32,24 @@ export class PickedFilesSource implements PhotoSource {
     readonly label = 'Opened photos'
   ) {}
 
-  /** Add files; returns how many were photos (others are ignored). Same name + size + mtime counts as the same file. */
-  add(files: Iterable<File>): number {
+  /** Add files; returns how many were photos (others are ignored). Same name + size + mtime counts as the same file.
+   *  `handles` (from the system file picker or a drop, where the browser gives them) let the app reopen them later. */
+  add(files: Iterable<File>, handles?: Map<File, FileSystemFileHandle>): number {
     let n = 0
     for (const f of files) {
       if (!kindOf(f.name, f.type)) continue
-      this.files.set(`${f.name}:${f.size}:${f.lastModified}`, f)
+      const id = `${f.name}:${f.size}:${f.lastModified}`
+      this.files.set(id, f)
+      const h = handles?.get(f)
+      if (h) this.handles.set(id, h)
       n++
     }
     return n
+  }
+
+  /** The file's handle, when it was opened in a way that gives one. */
+  handleOf(photo: PhotoEntry): FileSystemFileHandle | undefined {
+    return this.handles.get(photo.id)
   }
 
   get size(): number {

@@ -21,8 +21,9 @@ pub struct Ai {
     pub ph: usize,
     ox: usize,
     oy: usize,
-    /// The model's output at sensor resolution (2pw x 2ph), camera RGB at its own scale, interleaved.
-    buf: Vec<f32>,
+    /// The model's output at sensor resolution (2pw x 2ph), camera RGB at its own scale x SCALE, interleaved, as half
+    /// floats: 6 bytes a pixel instead of 12 (half precision is plenty for a denoised image).
+    buf: Vec<u16>,
     filled: usize,
 }
 
@@ -40,7 +41,7 @@ pub fn begin(info: &RawInfo, s: &Sensor) -> Result<Ai, String> {
     let p = Plane::new(s)?;
     let (ox, oy) = develop::rggb_origin(cfa).ok_or("unusual Bayer layout")?;
     let (pw, ph) = ((p.w - ox) / 2, (p.h - oy) / 2);
-    Ok(Ai { pw, ph, ox, oy, buf: vec![0f32; 4 * pw * ph * 3], filled: 0 })
+    Ok(Ai { pw, ph, ox, oy, buf: vec![0u16; 4 * pw * ph * 3], filled: 0 })
 }
 
 /// Copy tile (`tx`, `ty`)'s core from the model's output (`out`: 3 x 1024 x 1024 planar) into place.
@@ -62,9 +63,9 @@ pub fn put(ai: &mut Ai, tx: usize, ty: usize, out: &[f32]) -> Result<(), String>
                     let lx = 2 * (pxx - x0 + OVERLAP) + q;
                     let o = (sy * sw + sx) * 3;
                     let i = ly * side + lx;
-                    ai.buf[o] = out[i];
-                    ai.buf[o + 1] = out[plane + i];
-                    ai.buf[o + 2] = out[2 * plane + i];
+                    ai.buf[o] = f2h(out[i] * SCALE);
+                    ai.buf[o + 1] = f2h(out[plane + i] * SCALE);
+                    ai.buf[o + 2] = f2h(out[2 * plane + i] * SCALE);
                 }
             }
         }
@@ -87,7 +88,8 @@ pub fn finish(info: &RawInfo, s: &Sensor, ai: Ai) -> Result<Image, String> {
         let (sx, sy) = (ox + 2 * x + (c == 1 || c == 3) as usize, oy + 2 * y + (c >= 2) as usize);
         p.at(sx, sy, 0, cfa.color(sy, sx) as usize)
     };
-    let out_at = |c: usize, sx: usize, sy: usize| ai.buf[(sy * sw + sx) * 3 + c];
+    let lut = half_lut();
+    let out_at = |c: usize, sx: usize, sy: usize| lut[ai.buf[(sy * sw + sx) * 3 + c] as usize];
 
     // 1. One gain: the mosaic's mean over the model's, on 8x8 packed blocks with nothing clipped and no dark channel.
     let (mut si, mut so) = (0f64, 0f64);
@@ -206,12 +208,12 @@ pub fn finish(info: &RawInfo, s: &Sensor, ai: Ai) -> Result<Image, String> {
         if c == 3 { 1 } else { c.min(2) }
     };
 
-    // 4. White balance (as the plain develop: multipliers, then clip), over the visible area at its full size.
+    // 4. White balance (as the plain develop: multipliers, then clip), over the visible area at its full size,
+    //    streamed through the colour matrix and orientation into the 16-bit output.
     let (w, h) = (p.w, p.h);
-    let mut rgb = vec![0f32; w * h * 3];
-    for y in 0..h {
+    let img = develop::to_image_with(info, w, h, |x, y| {
         let by = y.saturating_sub(oy).min(2 * ph - 1);
-        for x in 0..w {
+        {
             let bx = x.saturating_sub(ox).min(sw - 1);
             let mut px = [0f32; 3];
             for c in 0..3 {
@@ -232,9 +234,52 @@ pub fn finish(info: &RawInfo, s: &Sensor, ai: Ai) -> Result<Image, String> {
                     }
                 }
             }
-            rgb[(y * w + x) * 3..(y * w + x) * 3 + 3].copy_from_slice(&px);
+            px
         }
-    }
+    });
     drop(ai);
-    Ok(develop::to_image(info, w, h, &rgb))
+    Ok(img)
+}
+
+/// The model's output is on an arbitrary learned scale (~1e3..2e5 on photos); scaled by this it sits well inside half
+/// precision's range (max 65504) with its full 11-bit precision.
+const SCALE: f32 = 1. / 32.;
+
+/// f32 -> IEEE half (round to nearest).
+fn f2h(v: f32) -> u16 {
+    let x = v.to_bits();
+    let sign = ((x >> 16) & 0x8000) as u16;
+    let e = ((x >> 23) & 0xff) as i32 - 127 + 15;
+    let m = x & 0x7f_ffff;
+    if e <= 0 {
+        if e < -10 {
+            return sign;
+        }
+        let m = (m | 0x80_0000) >> (1 - e);
+        return sign | ((m + 0x1000) >> 13) as u16;
+    }
+    if e >= 31 {
+        return sign | 0x7c00;
+    }
+    let h = (sign as u32) | ((e as u32) << 10) | (m >> 13);
+    (h + ((m >> 12) & 1)) as u16
+}
+
+/// Half -> f32, for every half value (256 KB, made once).
+fn half_lut() -> &'static [f32] {
+    static LUT: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    LUT.get_or_init(|| {
+        (0..65536u32)
+            .map(|h| {
+                let s = if h & 0x8000 != 0 { -1. } else { 1. };
+                let e = ((h >> 10) & 0x1f) as i32;
+                let m = (h & 0x3ff) as f32;
+                s * match e {
+                    0 => m * 2f32.powi(-24),
+                    31 => f32::INFINITY,
+                    _ => (1. + m / 1024.) * 2f32.powi(e - 15),
+                }
+            })
+            .collect()
+    })
 }

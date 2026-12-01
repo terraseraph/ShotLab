@@ -11,7 +11,7 @@ export type AiRequest = { id: number; op: 'status' } | { id: number; op: 'downlo
 export type AiMessage =
   | { id: number; kind: 'progress'; done: number; total: number; stage: 'download' | 'denoise' }
   | { id: number; kind: 'status'; cached: boolean; webgpu: boolean }
-  | { id: number; kind: 'done'; width?: number; height?: number; data?: ArrayBuffer; backend?: string; ms?: number }
+  | { id: number; kind: 'done'; width?: number; height?: number; data?: ArrayBuffer; backend?: string; ms?: number; peakMB?: number }
   | { id: number; kind: 'error'; error: string }
 
 const post = (m: AiMessage, transfer: Transferable[] = []): void => (self as unknown as Worker).postMessage(m, transfer)
@@ -144,7 +144,9 @@ async function run(id: number, file: Blob): Promise<void> {
     check(x, x.ai_finish())
     const width = x.out_w(), height = x.out_h()
     const data = new Uint8Array(x.memory.buffer, x.out_ptr(), x.out_len()).slice().buffer
-    post({ id, kind: 'done', width, height, data, backend, ms: Math.round(performance.now() - t0) }, [data])
+    // the decoder's memory high-water mark (WebAssembly memory only grows), for checking phone budgets
+    const peakMB = Math.round(x.memory.buffer.byteLength / 1e6)
+    post({ id, kind: 'done', width, height, data, backend, ms: Math.round(performance.now() - t0), peakMB }, [data])
   } finally {
     x.close()
     // WebAssembly memory only grows: start the decoder afresh next time (a full-size assembly is several hundred MB).

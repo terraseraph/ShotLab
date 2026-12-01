@@ -4,12 +4,17 @@ import { Gallery } from './Gallery'
 import { Viewer } from './Viewer'
 import { EditorScreen } from './EditorScreen'
 import { desktop } from './desktop'
-import { register, setFlag, shotOf } from './lab/library'
+import { maybeEntry, register, setFlag, shotOf } from './lab/library'
+import * as recents from './lab/recents'
+import type { RecentFolder, RecentPhoto } from './lab/recents'
+import { Home } from './Home'
+import { photoImage } from './useBlobUrl'
 import * as edits from './lab/edits'
 import * as labDecode from './lab/decode'
 import * as labTiles from './lab/tiles'
 import * as labRender from './lab/render'
 import * as labLibrary from './lab/library'
+import * as labAi from './lab/ai/ai'
 import type { Shot, ShotPatch } from './shot'
 
 let nextId = 1
@@ -51,7 +56,7 @@ export function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'error' ? 6000 : 3500)
   }, [])
 
-  const show = useCallback(async (src: PhotoSource, dir = '') => {
+  const show = useCallback(async (src: PhotoSource, dir = ''): Promise<Shot[]> => {
     setError(null)
     try {
       const l = await src.list(dir)
@@ -67,16 +72,19 @@ export function App() {
       setEdited(new Set())
       edits.forget()
       void edits.edited(s.map((x) => x.id)).then((ids) => setEdited(new Set(ids)))
+      if (src instanceof FolderSource && !dir) void recents.addFolder(src.handle)
+      return s
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
+      return []
     }
   }, [])
 
   /** Picked or dropped files join the current loose set, or start one. */
   const addFiles = useCallback(
-    (files: Iterable<File>) => {
+    (files: Iterable<File>, handles?: Map<File, FileSystemFileHandle>) => {
       const src = source instanceof PickedFilesSource ? source : new PickedFilesSource(newId('picked'))
-      const n = src.add(files)
+      const n = src.add(files, handles)
       if (n === 0) return setError('None of those were photos or videos.')
       void show(src)
     },
@@ -92,13 +100,86 @@ export function App() {
     }
   }, [show])
 
+  /** Open photos: the system file picker where it gives handles (so they can be reopened from recents), else the input. */
+  const pickPhotos = useCallback(async () => {
+    if (!window.showOpenFilePicker) return fileInput.current?.click()
+    try {
+      const exts = ACCEPT.split(',').filter((a) => a.startsWith('.'))
+      const hs = await window.showOpenFilePicker({ id: 'shotlab-photos', multiple: true, types: [{ description: 'Photos and RAW files', accept: { 'image/*': exts, 'video/*': [] } }] })
+      const map = new Map<File, FileSystemFileHandle>()
+      for (const h of hs) map.set(await h.getFile(), h)
+      addFiles([...map.keys()], map)
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) fileInput.current?.click()
+    }
+  }, [addFiles])
+
+  const goHome = useCallback(() => {
+    setSource((old) => {
+      old?.close?.()
+      return null
+    })
+    setListing(null)
+    setShots([])
+    setEditing(null)
+    setViewing(null)
+  }, [])
+
+  /** Reopen a recent folder or photo (asks the browser for access again, which needs this click). */
+  const openRecent = useCallback(
+    async (r: RecentFolder | RecentPhoto) => {
+      const h = r.kind === 'folder' ? r.handle : (r.folder ?? r.file)
+      if (!h || !(await recents.permit(h))) return setError(`No access to ${r.name}. Open it again with the picker.`)
+      try {
+        if (r.kind === 'folder') {
+          await show(FolderSource.fromHandle(newId('folder'), r.handle))
+          return
+        }
+        if (r.folder) {
+          const list = await show(FolderSource.fromHandle(newId('folder'), r.folder), r.dir ?? '')
+          const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
+          if (hit) setEditing(hit.id)
+          else setError(`${r.name} is no longer in ${r.folder.name}${r.dir ? '/' + r.dir : ''}.`)
+          return
+        }
+        const f = await r.file!.getFile()
+        const src = new PickedFilesSource(newId('picked'))
+        src.add([f], new Map([[f, r.file!]]))
+        const list = await show(src)
+        if (list[0]) setEditing(list[0].id)
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    },
+    [show]
+  )
+
+  // Remember photos as they're opened in the editor (with a small thumbnail), when they can be reopened later.
+  useEffect(() => {
+    if (editing === null || !source) return
+    const e = maybeEntry(editing)
+    if (!e) return
+    let where: { folder: FileSystemDirectoryHandle; dir: string } | { file: FileSystemFileHandle } | null = null
+    if (source instanceof FolderSource) where = { folder: source.handle, dir: e.photo.dir }
+    else if (source instanceof PickedFilesSource) {
+      const file = source.handleOf(e.photo)
+      if (file) where = { file }
+    }
+    if (!where) return
+    const at = where
+    void photoImage(source, e.photo)
+      .then((b) => (b ? recents.smallThumb(b) : undefined))
+      .catch(() => undefined)
+      .then((thumb) => recents.addPhoto({ name: e.photo.name, thumb, ...at }))
+  }, [editing, source])
+
   // Dev only: lets automated checks open a folder handle (e.g. the origin-private file system) without a picker.
   useEffect(() => {
     if (!import.meta.env.DEV) return
     ;(window as unknown as { __shotlab?: unknown }).__shotlab = {
       openHandle: (h: FileSystemDirectoryHandle) => show(FolderSource.fromHandle(newId('folder'), h)),
       // the app's own module instances (a dynamic import from the console can get a separate copy after hot reloads)
-      lab: { decode: labDecode, tiles: labTiles, render: labRender, library: labLibrary }
+      lab: { decode: labDecode, tiles: labTiles, render: labRender, library: labLibrary, ai: labAi }
     }
   }, [show])
 
@@ -146,7 +227,14 @@ export function App() {
       void (async () => {
         const resolved = await Promise.all(handles.map((h) => h?.catch(() => null) ?? null))
         const dir = resolved.find((h): h is FileSystemDirectoryHandle => h?.kind === 'directory')
-        if (dir) return show(FolderSource.fromHandle(newId('folder'), dir))
+        if (dir) return void show(FolderSource.fromHandle(newId('folder'), dir))
+        // Dropped files with handles (Chromium) can be reopened from recents later.
+        const fh = resolved.filter((h): h is FileSystemFileHandle => h?.kind === 'file')
+        if (fh.length && fh.length === files.length) {
+          const map = new Map<File, FileSystemFileHandle>()
+          for (const h of fh) map.set(await h.getFile(), h)
+          return addFiles([...map.keys()], map)
+        }
         addFiles(files)
       })()
     }
@@ -174,7 +262,7 @@ export function App() {
   return (
     <div className="sl-app">
       <header className="sl-bar">
-        <div className="sl-brand">
+        <div className="sl-brand" role="button" tabIndex={0} title="Home" onClick={goHome} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && goHome()}>
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" strokeWidth="2.5" />
             <circle cx="16" cy="16" r="3" fill="currentColor" />
@@ -185,7 +273,7 @@ export function App() {
           {desktop && <span className="sl-tag">Desktop</span>}
         </div>
         <div className="sl-actions">
-          <button className="sl-btn" onClick={() => fileInput.current?.click()}>
+          <button className="sl-btn" onClick={() => void pickPhotos()}>
             Open photos
           </button>
           {canOpenFolders() && (
@@ -220,7 +308,7 @@ export function App() {
         {source && listing ? (
           <Gallery source={source} listing={listing} shots={shots} edited={edited} onNavigate={(dir) => show(source, dir)} onOpen={open} />
         ) : (
-          <Empty onPick={() => fileInput.current?.click()} onFolder={canOpenFolders() ? openFolder : undefined} />
+          <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onOpen={(r) => void openRecent(r)} />
         )}
       </main>
 
@@ -254,26 +342,6 @@ export function App() {
           </div>
         ))}
       </div>
-    </div>
-  )
-}
-
-function Empty({ onPick, onFolder }: { onPick: () => void; onFolder?: () => void }) {
-  return (
-    <div className="sl-empty">
-      <h1>Open something to develop</h1>
-      <p>Pick photos from this device (on a phone that includes your photo library and camera), drag them in, or open a whole folder.</p>
-      <div className="sl-actions">
-        <button className="sl-btn" onClick={onPick}>
-          Open photos
-        </button>
-        {onFolder && (
-          <button className="sl-btn sl-ghost" onClick={onFolder}>
-            Open folder
-          </button>
-        )}
-      </div>
-      <p className="muted">Your photos stay on your device: decoding, editing and export all run here. Google Drive, Dropbox, FTP and a live ShotDrop are on the way.</p>
     </div>
   )
 }

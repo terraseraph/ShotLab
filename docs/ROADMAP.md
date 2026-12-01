@@ -89,11 +89,17 @@ build needs no Rust. `npm run raw:check -- <file> --ref <dcraw_emu>` compares a 
       **21 MP Z50II NEF, Intel Xe (integrated) GPU: 13 s once (8 s of it the 40 tiles), then instant**; grain on the
       preview 11.4 → 3.2 (Amount 50) → 0.8 (100). Export and tiled export use it.
 
+- [x] **Phone-friendly memory:** the AI assembly keeps half floats and streams straight through colour and orientation
+      into the 16-bit result (no full-size float copies); the plain full-size develop does the same. Decoder peak for a
+      21 MP AI run 355 MB (was ~650 MB), same speed and identical preview. Phones keep one full-size AI result; exports
+      blend in place. A memory estimate (~26 B/px) against a per-device budget (iPhone ~1 GB, Chromium: a third of
+      `deviceMemory`) shows "Try anyway" instead of starting automatically on photos that may not fit
+
 Open for AI Denoise:
-- [ ] Results live in memory for the last 2 photos; persist them (OPFS) so reopening a photo doesn't recompute
+- [ ] Results live in memory for the last 1–2 photos; persist them (OPFS) so reopening a photo doesn't recompute
 - [ ] CPU (no WebGPU) path untested; expect minutes per photo
 - [ ] Bayer only: X-Trans (RAWmakase demosaics and re-samples it), small RAWs and linear DNGs aren't offered
-- [ ] Memory: a full-size assembly is ~0.5 GB at 21 MP, ~1 GB at 45 MP (fine on desktops, too much for phones)
+- [ ] Not yet run on a real phone (needs an https deployment: WebGPU, Cache Storage and SHA checks need a secure page)
 - [ ] Check more photos and cameras for artifacts (a faint vertical texture showed in one dark crop in the spike)
 
 Still open:
@@ -114,7 +120,8 @@ Browser (website and desktop):
 - [ ] **Google Drive:** sign in with Google, browse folders, thumbnails from Drive, read originals, write `_edits/` and `Edited/`
 - [ ] **Dropbox:** same, using the existing Dropbox app key (PKCE, no secret)
 - [ ] **ShotDrop live:** connect to a running ShotDrop (pairing code, its HTTP API), see new frames arrive, edits sync both ways
-- [ ] Recent sources list (folder handles and tokens kept in IndexedDB)
+- [x] Recent folders and photos on the home screen (handles + small thumbnails in IndexedDB; one click to reopen, a photo opens in the editor; Chrome, Edge and the desktop app. Safari, Firefox and phones give no handles, so no recents there yet). The logo goes home
+- [ ] Recent cloud folders (Drive, Dropbox) once those sources exist
 - [ ] Settings and presets synced through Google Drive's hidden app-data folder, so no backend is needed
 
 Desktop only (Node, in the main process behind a narrow preload API):

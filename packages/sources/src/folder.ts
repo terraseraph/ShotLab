@@ -5,6 +5,7 @@ import type { FolderEntry, Listing, PhotoEntry, PhotoSource } from './types'
 declare global {
   interface Window {
     showDirectoryPicker?: (options?: { id?: string; mode?: 'read' | 'readwrite'; startIn?: string }) => Promise<FileSystemDirectoryHandle>
+    showOpenFilePicker?: (options?: { id?: string; multiple?: boolean; types?: { description?: string; accept: Record<string, string[]> }[]; excludeAcceptAllOption?: boolean }) => Promise<FileSystemFileHandle[]>
   }
   interface FileSystemHandle {
     queryPermission?(descriptor: { mode: 'read' | 'readwrite' }): Promise<PermissionState>
@@ -44,6 +45,11 @@ export class FolderSource implements PhotoSource {
       if (e instanceof DOMException && e.name === 'AbortError') return null
       throw e
     }
+  }
+
+  /** The opened folder (kept by the app's recents to reopen it later). */
+  get handle(): FileSystemDirectoryHandle {
+    return this.root
   }
 
   /** From a folder dropped onto the page (DataTransferItem.getAsFileSystemHandle, Chromium). */

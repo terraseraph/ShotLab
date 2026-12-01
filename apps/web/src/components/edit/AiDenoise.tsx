@@ -5,7 +5,7 @@ import type { Recipe } from '@shared/grade'
 import { Slider } from './Slider'
 import * as ai from '../../lab/ai/ai'
 import { CREDIT, MODEL } from '../../lab/ai/model'
-import { aiKey, aiSupported } from '../../lab/decode'
+import { aiFits, aiKey, aiSupported } from '../../lab/decode'
 
 interface Props {
   shotId: number
@@ -19,11 +19,17 @@ export function AiDenoise({ shotId, recipe, update }: Props) {
   const [, bump] = useState(0)
   const [supported, setSupported] = useState<boolean | null>(null)
   const [asking, setAsking] = useState(false)
+  const [fit, setFit] = useState<{ fits: boolean; needed: number; budget: number } | null>(null)
   useEffect(() => ai.subscribe(() => bump((n) => n + 1)), [])
   useEffect(() => {
     let live = true
     setSupported(null)
-    void aiSupported(shotId).then((s) => live && setSupported(s))
+    setFit(null)
+    void aiSupported(shotId).then((s) => {
+      if (!live) return
+      setSupported(s)
+      if (s) void aiFits(shotId).then((f) => live && setFit(f))
+    })
     return () => {
       live = false
     }
@@ -33,6 +39,8 @@ export function AiDenoise({ shotId, recipe, update }: Props) {
   const amount = recipe.denoise?.ai ?? 0
   const on = amount > 0
   const state = on && supported ? ai.stateOf(aiKey(shotId)) : null
+  const tooBig = !!fit && !fit.fits && !(supported && ai.isAllowed(aiKey(shotId)))
+  const mb = (b: number): string => `${Math.round(b / 1e6).toLocaleString()} MB`
 
   const enable = (): void =>
     // As Camera Raw does: AI Denoise sets manual noise reduction to 0.
@@ -109,8 +117,20 @@ export function AiDenoise({ shotId, recipe, update }: Props) {
             )}
             {state?.phase === 'ready' && (state.ms ? `Ready · took ${fmtMs(state.ms)} on ${state.backend === 'webgpu' ? 'the GPU' : 'the CPU'}` : 'Ready')}
             {state?.phase === 'error' && `Couldn't denoise: ${state.error}`}
-            {(!state || state.phase === 'idle') && 'Starts when the photo is open.'}
+            {(!state || state.phase === 'idle') && !tooBig && 'Starts when the photo is open.'}
           </p>
+          {tooBig && (!state || state.phase === 'idle') && (
+            <div className="ad-ask">
+              <p>
+                This photo needs about {mb(fit!.needed)} of memory for AI Denoise; this device may only have room for {mb(fit!.budget)}, so the browser could close the tab.
+              </p>
+              <div className="ad-row">
+                <button className="tb" onClick={() => ai.allowLarge(aiKey(shotId))}>
+                  Try anyway
+                </button>
+              </div>
+            </div>
+          )}
           {state?.phase === 'running' && (
             <div className="ad-progress">
               <i style={{ width: `${(state.done / state.total) * 100}%` }} />

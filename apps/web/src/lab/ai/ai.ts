@@ -1,5 +1,6 @@
 import type { Linear16 } from '../decode'
 import type { AiMessage, AiRequest } from './denoise-worker'
+import { lowMemory } from '../device'
 
 /**
  * AI Denoise, from the page's side: one worker, one job at a time; per-photo state the UI subscribes to; results kept
@@ -9,7 +10,7 @@ export type AiState =
   | { phase: 'idle' }
   | { phase: 'queued' }
   | { phase: 'running'; done: number; total: number }
-  | { phase: 'ready'; backend: string; ms: number }
+  | { phase: 'ready'; backend: string; ms: number; peakMB?: number }
   | { phase: 'error'; error: string }
 
 export interface ModelState {
@@ -95,7 +96,12 @@ export function downloadModel(): Promise<void> {
 const states = new Map<string, AiState>()
 const results = new Map<string, Linear16>()
 const pending = new Map<string, Promise<Linear16>>()
-const KEEP = 2
+/** Full-size results kept (6 bytes a pixel each): one on phones. */
+const KEEP = lowMemory() ? 1 : 2
+/** Photos the user chose to run although they looked too big for this device. */
+const allowed = new Set<string>()
+export const allowLarge = (key: string): void => (allowed.add(key), emit())
+export const isAllowed = (key: string): boolean => allowed.has(key)
 
 export function stateOf(key: string): AiState {
   return states.get(key) ?? (results.has(key) ? { phase: 'ready', backend: '', ms: 0 } : { phase: 'idle' })
@@ -135,7 +141,7 @@ export function denoise(key: string, file: Blob): Promise<Linear16> {
           while (results.size > KEEP) results.delete(results.keys().next().value!)
           model.downloading = null
           model.cached = true
-          states.set(key, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0 })
+          states.set(key, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0, peakMB: m.peakMB })
           emit()
           resolve(img)
         } else if (m.kind === 'error') {
@@ -167,10 +173,11 @@ export function amountWeight(amount: number): number {
   return 1
 }
 
-/** Blend `plain` toward `ai` by Amount (same size expected; `ai` is sampled to `plain`'s size if they differ). */
-export function blend(plain: Linear16, ai: Linear16, amount: number): Linear16 {
+/** Blend `plain` toward `ai` by Amount (same size expected; `ai` is sampled to `plain`'s size if they differ).
+ *  `inPlace` writes into `plain` (exports: saves a full-size copy). */
+export function blend(plain: Linear16, ai: Linear16, amount: number, inPlace = false): Linear16 {
   const w = amountWeight(amount)
-  const out = new Uint16Array(plain.data.length)
+  const out = inPlace ? plain.data : new Uint16Array(plain.data.length)
   const sx = ai.width / plain.width, sy = ai.height / plain.height
   const same = ai.width === plain.width && ai.height === plain.height
   for (let y = 0; y < plain.height; y++) {

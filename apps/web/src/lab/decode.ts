@@ -3,6 +3,7 @@ import { browserCanShow } from '@shotlab/sources'
 import { entry, fileKey, source } from './library'
 import { rawDevelop, rawInfo } from './raw/raw'
 import * as ai from './ai/ai'
+import { aiMemoryNeeded, memoryBudget } from './device'
 
 /** Long edge of the working image graded live (matches ShotDrop's WORK_EDGE). */
 export const WORK_EDGE = 2048
@@ -148,6 +149,15 @@ export async function aiSupported(id: number): Promise<boolean> {
   }
 }
 
+/** Whether AI Denoise on this photo looks like it fits this device's memory (phones: large photos may not). */
+export async function aiFits(id: number): Promise<{ fits: boolean; needed: number; budget: number }> {
+  const src = source()
+  const { photo } = entry(id)
+  const info = await rawInfo(fileKey(src, photo), await src.read(photo))
+  const needed = aiMemoryNeeded(info.width, info.height), budget = memoryBudget()
+  return { fits: needed <= budget, needed, budget }
+}
+
 export function aiKey(id: number): string {
   return fileKey(source(), entry(id).photo)
 }
@@ -163,7 +173,8 @@ export async function aiWorkingImage(id: number, amount: number, start = true): 
   if (!small) {
     const full = ai.resultOf(key)
     if (!full) {
-      if (start) void source().read(entry(id).photo).then((f) => ai.denoise(key, f)).catch(() => undefined)
+      // Started automatically only when it fits this device (or the user said to try anyway).
+      if (start && (ai.isAllowed(key) || (await aiFits(id)).fits)) void source().read(entry(id).photo).then((f) => ai.denoise(key, f)).catch(() => undefined)
       return null
     }
     small = shrinkLinear(full, WORK_EDGE)
@@ -176,5 +187,5 @@ export async function aiWorkingImage(id: number, amount: number, start = true): 
 /** Full size, for export: the AI result (computed now if it isn't cached) blended into `plain` by `amount`. */
 export async function aiFullImage(id: number, plain: Linear16, amount: number): Promise<Linear16> {
   const full = await ai.denoise(aiKey(id), await source().read(entry(id).photo))
-  return ai.blend(plain, full, amount)
+  return ai.blend(plain, full, amount, true)
 }
