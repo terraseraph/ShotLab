@@ -13,12 +13,14 @@ use std::sync::Mutex;
 use rawmakase_cancel::Cancel;
 use rawmakase_raw::{RawInfo, Sensor};
 
+mod ai;
 mod develop;
 
 struct State {
     bytes: Vec<u8>,
     info: RawInfo,
     sensor: Option<Sensor>,
+    ai: Option<ai::Ai>,
 }
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
@@ -62,7 +64,7 @@ pub extern "C" fn open(ptr: *mut u8, len: usize) -> i32 {
     *STATE.lock().unwrap() = None;
     match rawmakase_raw::open(&bytes) {
         Ok(info) => {
-            *STATE.lock().unwrap() = Some(State { bytes, info, sensor: None });
+            *STATE.lock().unwrap() = Some(State { bytes, info, sensor: None, ai: None });
             0
         }
         Err(e) => fail(e.to_string()),
@@ -155,6 +157,101 @@ pub extern "C" fn develop(half: i32) -> i32 {
     }
     let sensor = s.sensor.as_ref().unwrap();
     match develop::develop(&s.info, sensor, half != 0) {
+        Ok(img) => {
+            let bytes = img.data.iter().flat_map(|v| v.to_le_bytes()).collect();
+            drop(st);
+            set_out(bytes, img.width, img.height);
+            0
+        }
+        Err(e) => fail(e),
+    }
+}
+
+/// AI Denoise input: a `size` x `size` packed tile (R, G1, G2, B planes, f32 LE, planar) whose top-left is packed
+/// pixel (`px`, `py`) of the visible mosaic's RGGB grid, `(raw - black) / (white - black)` clipped to 0..1, not white
+/// balanced (RawNIND's contract). Edges are mirrored. Out: 4 x size x size f32.
+#[unsafe(no_mangle)]
+pub extern "C" fn pack_tile(px: i32, py: i32, size: i32) -> i32 {
+    let mut st = STATE.lock().unwrap();
+    let Some(s) = st.as_mut() else { return fail("no file open") };
+    if s.sensor.is_none() {
+        match rawmakase_raw::decode(&s.info, &s.bytes, Cancel::NEVER) {
+            Ok(sensor) => s.sensor = Some(sensor),
+            Err(e) => return fail(e.to_string()),
+        }
+    }
+    match develop::pack_tile(&s.info, s.sensor.as_ref().unwrap(), px as isize, py as isize, size.max(1) as usize) {
+        Ok((v, pw, ph)) => {
+            let bytes = v.iter().flat_map(|f| f.to_le_bytes()).collect();
+            drop(st);
+            set_out(bytes, pw as u32, ph as u32);
+            0
+        }
+        Err(e) => fail(e),
+    }
+}
+
+fn ensure_sensor(s: &mut State) -> Result<(), String> {
+    if s.sensor.is_none() {
+        s.sensor = Some(rawmakase_raw::decode(&s.info, &s.bytes, Cancel::NEVER).map_err(|e| e.to_string())?);
+    }
+    Ok(())
+}
+
+/// AI Denoise: start assembling. out_w() x out_h() = the tile grid (columns, rows); tile (tx, ty) is
+/// pack_tile(tx * 384 - 64, ty * 384 - 64, 512).
+#[unsafe(no_mangle)]
+pub extern "C" fn ai_begin() -> i32 {
+    let mut st = STATE.lock().unwrap();
+    let Some(s) = st.as_mut() else { return fail("no file open") };
+    if let Err(e) = ensure_sensor(s) {
+        return fail(e);
+    }
+    match ai::begin(&s.info, s.sensor.as_ref().unwrap()) {
+        Ok(a) => {
+            let (tx, ty) = a.tiles();
+            s.ai = Some(a);
+            drop(st);
+            set_out(Vec::new(), tx as u32, ty as u32);
+            0
+        }
+        Err(e) => fail(e),
+    }
+}
+
+static SCRATCH: Mutex<Vec<f32>> = Mutex::new(Vec::new());
+
+/// Where to write a tile's model output (3 x 1024 x 1024 f32) before ai_put. Stable until the next call.
+#[unsafe(no_mangle)]
+pub extern "C" fn ai_scratch() -> *mut u8 {
+    let mut v = SCRATCH.lock().unwrap();
+    let n = 3 * (2 * ai::TILE) * (2 * ai::TILE);
+    if v.len() != n {
+        *v = vec![0f32; n];
+    }
+    v.as_mut_ptr() as *mut u8
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ai_put(tx: i32, ty: i32) -> i32 {
+    let mut st = STATE.lock().unwrap();
+    let Some(s) = st.as_mut() else { return fail("no file open") };
+    let Some(a) = s.ai.as_mut() else { return fail("ai_begin first") };
+    let v = SCRATCH.lock().unwrap();
+    match ai::put(a, tx.max(0) as usize, ty.max(0) as usize, &v) {
+        Ok(()) => 0,
+        Err(e) => fail(e),
+    }
+}
+
+/// AI Denoise: finish (gain, shadows, highlights, white balance, colour, orientation). Out: u16 RGB like develop(0).
+#[unsafe(no_mangle)]
+pub extern "C" fn ai_finish() -> i32 {
+    let mut st = STATE.lock().unwrap();
+    let Some(s) = st.as_mut() else { return fail("no file open") };
+    let Some(a) = s.ai.take() else { return fail("ai_begin first") };
+    *SCRATCH.lock().unwrap() = Vec::new();
+    match ai::finish(&s.info, s.sensor.as_ref().unwrap(), a) {
         Ok(img) => {
             let bytes = img.data.iter().flat_map(|v| v.to_le_bytes()).collect();
             drop(st);

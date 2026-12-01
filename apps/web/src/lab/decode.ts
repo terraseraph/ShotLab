@@ -2,6 +2,7 @@ import { analyse, srgbToLinear, type GradeStats } from '@shotlab/grade'
 import { browserCanShow } from '@shotlab/sources'
 import { entry, fileKey, source } from './library'
 import { rawDevelop, rawInfo } from './raw/raw'
+import * as ai from './ai/ai'
 
 /** Long edge of the working image graded live (matches ShotDrop's WORK_EDGE). */
 export const WORK_EDGE = 2048
@@ -131,4 +132,49 @@ export async function statsOf(id: number): Promise<GradeStats> {
     stats.set(id, s)
   }
   return s
+}
+
+// ---- AI Denoise (lab/ai): the photo's AI result blended with its plain develop by Amount
+
+/** Whether AI Denoise can run on this photo: a Bayer RAW (not X-Trans, small RAWs or linear DNGs). */
+export async function aiSupported(id: number): Promise<boolean> {
+  const src = source()
+  const { photo } = entry(id)
+  if (photo.kind !== 'raw') return false
+  try {
+    return (await rawInfo(fileKey(src, photo), await src.read(photo))).cfa === 'bayer'
+  } catch {
+    return false
+  }
+}
+
+export function aiKey(id: number): string {
+  return fileKey(source(), entry(id).photo)
+}
+
+// The AI result shrunk to working size, per photo, so an Amount change only re-blends 2048 px.
+const aiWork = new Map<string, Linear16>()
+
+/** The working image with AI Denoise at `amount`, or null while its result isn't ready (then it's started). */
+export async function aiWorkingImage(id: number, amount: number, start = true): Promise<Linear16 | null> {
+  const plain = await workingImage(id)
+  const key = aiKey(id)
+  let small = aiWork.get(key)
+  if (!small) {
+    const full = ai.resultOf(key)
+    if (!full) {
+      if (start) void source().read(entry(id).photo).then((f) => ai.denoise(key, f)).catch(() => undefined)
+      return null
+    }
+    small = shrinkLinear(full, WORK_EDGE)
+    aiWork.set(key, small)
+    while (aiWork.size > 8) aiWork.delete(aiWork.keys().next().value!)
+  }
+  return ai.blend(plain, small, amount)
+}
+
+/** Full size, for export: the AI result (computed now if it isn't cached) blended into `plain` by `amount`. */
+export async function aiFullImage(id: number, plain: Linear16, amount: number): Promise<Linear16> {
+  const full = await ai.denoise(aiKey(id), await source().read(entry(id).photo))
+  return ai.blend(plain, full, amount)
 }

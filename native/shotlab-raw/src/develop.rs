@@ -14,12 +14,12 @@ pub struct Image {
 }
 
 /// Normalised samples of the visible area: levels applied, 0..1 (not yet white balanced).
-struct Plane<'a> {
-    s: &'a Sensor,
-    l: usize,
-    t: usize,
-    w: usize,
-    h: usize,
+pub(crate) struct Plane<'a> {
+    pub(crate) s: &'a Sensor,
+    pub(crate) l: usize,
+    pub(crate) t: usize,
+    pub(crate) w: usize,
+    pub(crate) h: usize,
     /// The level samples clip at, as LibRaw settles it (see `white_level`).
     white: f32,
 }
@@ -51,7 +51,7 @@ fn white_level(s: &Sensor, l: usize, t: usize, w: usize, h: usize) -> f32 {
 }
 
 impl Plane<'_> {
-    fn new(s: &Sensor) -> Result<Plane<'_>, String> {
+    pub(crate) fn new(s: &Sensor) -> Result<Plane<'_>, String> {
         let [l, t, w, h] = s.area.map(|v| v as usize);
         let (sw, sh, ch) = (s.width as usize, s.height as usize, s.channels as usize);
         let len = match &s.data {
@@ -67,7 +67,7 @@ impl Plane<'_> {
 
     /// Sample `c` (channel) of visible pixel (x, y), levels applied.
     #[inline]
-    fn at(&self, x: usize, y: usize, c: usize, cfa_ch: usize) -> f32 {
+    pub(crate) fn at(&self, x: usize, y: usize, c: usize, cfa_ch: usize) -> f32 {
         let s = self.s;
         let (sx, sy) = (self.l + x, self.t + y);
         let ch = s.channels as usize;
@@ -86,7 +86,7 @@ impl Plane<'_> {
 }
 
 /// White balance multipliers for R, G, B (second green uses G), normalised so the smallest is 1.
-fn multipliers(info: &RawInfo) -> [f32; 3] {
+pub(crate) fn multipliers(info: &RawInfo) -> [f32; 3] {
     if info.balanced {
         return [1., 1., 1.];
     }
@@ -160,7 +160,12 @@ pub fn develop(info: &RawInfo, s: &Sensor, half: bool) -> Result<Image, String> 
             }
         }
     };
-    // Camera RGB -> linear sRGB, clipped, to 16 bits.
+    Ok(to_image(info, w, h, &rgb))
+}
+
+/// White-balanced camera RGB (w x h, 3 per pixel) -> linear sRGB, clipped, 16-bit, oriented. Shared by the plain
+/// develop and AI Denoise, so both land on the same scale and size.
+pub(crate) fn to_image(info: &RawInfo, w: usize, h: usize, rgb: &[f32]) -> Image {
     let mx = matrix(info);
     let mut px = vec![0u16; w * h * 3];
     for i in 0..w * h {
@@ -170,7 +175,51 @@ pub fn develop(info: &RawInfo, s: &Sensor, half: bool) -> Result<Image, String> 
             px[i * 3 + c] = (v.clamp(0., 1.) * 65535. + 0.5) as u16;
         }
     }
-    Ok(orient(px, w, h, info.flip))
+    orient(px, w, h, info.flip)
+}
+
+/// The RGGB grid's origin in the visible mosaic (other Bayer phases start a row or column in).
+pub(crate) fn rggb_origin(cfa: &rawmakase_raw::Cfa) -> Option<(usize, usize)> {
+    let green = |c: u8| c == 1 || c == 3;
+    [(0, 0), (1, 0), (0, 1), (1, 1)]
+        .into_iter()
+        .find(|&(x, y)| cfa.color(y, x) == 0 && green(cfa.color(y, x + 1)) && green(cfa.color(y + 1, x)) && cfa.color(y + 1, x + 1) == 2)
+}
+
+/// AI Denoise input (see lib.rs `pack_tile`): returns the tile and the whole mosaic's packed size.
+pub fn pack_tile(info: &RawInfo, s: &Sensor, px: isize, py: isize, size: usize) -> Result<(Vec<f32>, usize, usize), String> {
+    let cfa = info.cfa.as_ref().ok_or("not a mosaic")?;
+    if cfa.rows != 2 || cfa.cols != 2 || s.channels != 1 {
+        return Err("AI Denoise needs a Bayer mosaic".into());
+    }
+    let p = Plane::new(s)?;
+    let (ox, oy) = rggb_origin(cfa).ok_or("unusual Bayer layout")?;
+    let (pw, ph) = ((p.w - ox) / 2, (p.h - oy) / 2);
+    let refl = |i: isize, n: usize| -> usize {
+        let n = n as isize;
+        let mut i = i;
+        if i < 0 {
+            i = -i;
+        }
+        if i >= n {
+            i = 2 * (n - 1) - i;
+        }
+        i.clamp(0, n - 1) as usize
+    };
+    let plane = size * size;
+    let mut out = vec![0f32; 4 * plane];
+    for j in 0..size {
+        let y = oy + 2 * refl(py + j as isize, ph);
+        for i in 0..size {
+            let x = ox + 2 * refl(px + i as isize, pw);
+            let k = j * size + i;
+            out[k] = p.at(x, y, 0, cfa.color(y, x) as usize);
+            out[plane + k] = p.at(x + 1, y, 0, cfa.color(y, x + 1) as usize);
+            out[2 * plane + k] = p.at(x, y + 1, 0, cfa.color(y + 1, x) as usize);
+            out[3 * plane + k] = p.at(x + 1, y + 1, 0, cfa.color(y + 1, x + 1) as usize);
+        }
+    }
+    Ok((out, pw, ph))
 }
 
 /// Half size: each `b` x `b` CFA cell becomes one pixel, each channel the mean of its samples in the cell.
@@ -199,7 +248,7 @@ fn bin(m: &[f32], w: usize, h: usize, b: usize, color: &dyn Fn(usize, usize) -> 
 
 /// Mirror across the edge, keeping the CFA phase (a step of 2).
 #[inline]
-fn refl(i: isize, n: usize) -> usize {
+pub(crate) fn refl(i: isize, n: usize) -> usize {
     let n = n as isize;
     let mut i = i;
     if i < 0 {
@@ -213,35 +262,36 @@ fn refl(i: isize, n: usize) -> usize {
 
 /// Malvar-He-Cutler demosaic ("High-quality linear interpolation for demosaicing of Bayer-patterned colour
 /// images", 2004): bilinear corrected by the centre sample's Laplacian.
-fn mhc(m: &[f32], w: usize, h: usize, color: &dyn Fn(usize, usize) -> usize) -> Vec<f32> {
+pub(crate) fn mhc(m: &[f32], w: usize, h: usize, color: &dyn Fn(usize, usize) -> usize) -> Vec<f32> {
     let mut out = vec![0f32; w * h * 3];
     for y in 0..h {
         for x in 0..w {
             let v = |dx: isize, dy: isize| m[refl(y as isize + dy, h) * w + refl(x as isize + dx, w)];
-            let c0 = color(x, y);
-            let cc = v(0, 0);
-            let mut px = [0f32; 3];
-            px[c0] = cc;
-            if c0 == 1 {
-                // Green site: which colour runs along this row?
-                let row_c = color(refl(x as isize + 1, w), y);
-                let col_c = 2 - row_c;
-                let horiz = (5. * cc + 4. * (v(-1, 0) + v(1, 0)) - (v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1)) - (v(-2, 0) + v(2, 0)) + 0.5 * (v(0, -2) + v(0, 2))) / 8.;
-                let vert = (5. * cc + 4. * (v(0, -1) + v(0, 1)) - (v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1)) - (v(0, -2) + v(0, 2)) + 0.5 * (v(-2, 0) + v(2, 0))) / 8.;
-                px[row_c] = horiz;
-                px[col_c] = vert;
-            } else {
-                let other = 2 - c0;
-                px[1] = (4. * cc + 2. * (v(-1, 0) + v(1, 0) + v(0, -1) + v(0, 1)) - (v(-2, 0) + v(2, 0) + v(0, -2) + v(0, 2))) / 8.;
-                px[other] = (6. * cc + 2. * (v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1)) - 1.5 * (v(-2, 0) + v(2, 0) + v(0, -2) + v(0, 2))) / 8.;
-            }
-            let o = (y * w + x) * 3;
-            out[o] = px[0].clamp(0., 1.);
-            out[o + 1] = px[1].clamp(0., 1.);
-            out[o + 2] = px[2].clamp(0., 1.);
+            let px = mhc_px(&v, color(x, y), color(refl(x as isize + 1, w), y));
+            out[(y * w + x) * 3..(y * w + x) * 3 + 3].copy_from_slice(&px);
         }
     }
     out
+}
+
+/// One pixel of Malvar-He-Cutler: `v(dx, dy)` reads the white-balanced mosaic around it, `c0` is its colour and
+/// `row_c` the colour to its right (which colour runs along a green site's row).
+pub(crate) fn mhc_px(v: &dyn Fn(isize, isize) -> f32, c0: usize, row_c: usize) -> [f32; 3] {
+    let cc = v(0, 0);
+    let mut px = [0f32; 3];
+    px[c0] = cc;
+    if c0 == 1 {
+        let col_c = 2 - row_c;
+        let horiz = (5. * cc + 4. * (v(-1, 0) + v(1, 0)) - (v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1)) - (v(-2, 0) + v(2, 0)) + 0.5 * (v(0, -2) + v(0, 2))) / 8.;
+        let vert = (5. * cc + 4. * (v(0, -1) + v(0, 1)) - (v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1)) - (v(0, -2) + v(0, 2)) + 0.5 * (v(-2, 0) + v(2, 0))) / 8.;
+        px[row_c] = horiz;
+        px[col_c] = vert;
+    } else {
+        let other = 2 - c0;
+        px[1] = (4. * cc + 2. * (v(-1, 0) + v(1, 0) + v(0, -1) + v(0, 1)) - (v(-2, 0) + v(2, 0) + v(0, -2) + v(0, 2))) / 8.;
+        px[other] = (6. * cc + 2. * (v(-1, -1) + v(1, -1) + v(-1, 1) + v(1, 1)) - 1.5 * (v(-2, 0) + v(2, 0) + v(0, -2) + v(0, 2))) / 8.;
+    }
+    [px[0].clamp(0., 1.), px[1].clamp(0., 1.), px[2].clamp(0., 1.)]
 }
 
 /// Any CFA (X-Trans): each missing channel is the mean of that colour's samples in the 3x3 neighbourhood (5x5 when

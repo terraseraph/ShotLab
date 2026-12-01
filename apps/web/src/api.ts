@@ -6,7 +6,7 @@
 import { autoRecipe, BASE_JPEG, BASE_RAW, cubeLut, lookOf, matchRecipe, sanitize, withLook, type Recipe } from '@shotlab/grade'
 import type { Shot } from './shot'
 import * as edits from './lab/edits'
-import { statsOf, toSdw1, workingImage } from './lab/decode'
+import { aiWorkingImage, statsOf, toSdw1, workingImage } from './lab/decode'
 import { renderPhoto, type ExportFormat } from './lab/render'
 import { allIds, entry, source } from './lab/library'
 import { idb } from './lab/idb'
@@ -178,7 +178,9 @@ export const api = {
   setAiKey: (_provider: 'anthropic' | 'nous', _key: string): Promise<AiState> => later('AI'),
 
   async working(id: number, signal?: AbortSignal): Promise<ArrayBuffer> {
-    const img = await workingImage(id)
+    // ShotLab: with AI Denoise on and its result ready, the working image is the blend (else plain; it's started).
+    const amount = (await edits.get(id)).recipe.denoise?.ai ?? 0
+    const img = (amount ? await aiWorkingImage(id, amount) : null) ?? (await workingImage(id))
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
     if (!thumbs.has(id)) {
       void photoImage(source(), entry(id).photo)
@@ -187,5 +189,10 @@ export const api = {
     }
     return toSdw1(img)
   },
-  thumbUrl: (s: Shot) => thumbs.get(s.id) ?? BLANK
+  thumbUrl: (s: Shot) => thumbs.get(s.id) ?? BLANK,
+  /** ShotLab: the working image for AI Denoise at `amount` (0 = plain); null while the AI result isn't ready. */
+  async workingFor(id: number, amount: number): Promise<ArrayBuffer | null> {
+    const img = amount ? await aiWorkingImage(id, amount) : await workingImage(id)
+    return img ? toSdw1(img) : null
+  }
 }

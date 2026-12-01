@@ -20,6 +20,8 @@ import { Versions } from './edit/Versions'
 import { PinOverlay, type Pin } from './edit/PinOverlay'
 import { CropOverlay, CropPanel } from './edit/Crop'
 import { RenderTiles } from './edit/Tiles'
+import { AiDenoise } from './edit/AiDenoise'
+import { subscribe as aiSubscribe } from '../lab/ai/ai'
 import { geoView, vignetteMap } from '@shotlab/grade/geometry'
 import './Edit.css'
 import './edit/Editor.css'
@@ -310,6 +312,38 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     return () => ctl.abort()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shotId])
+
+  // ShotLab: AI Denoise. Once the photo's AI result is ready the working image becomes the blend, and follows Amount.
+  const aiAmount = recipe.denoise?.ai ?? 0
+  const [aiTick, setAiTick] = useState(0)
+  useEffect(() => aiSubscribe(() => setAiTick((n) => n + 1)), [])
+  /** Amount the uploaded working image was made with (0 = plain). */
+  const aiShown = useRef(0)
+  useEffect(() => {
+    aiShown.current = 0
+  }, [shotId])
+  useEffect(() => {
+    if (shotId === null || !work || (aiAmount === 0 && aiShown.current === 0)) return
+    let live = true
+    const id = shotId
+    const t = setTimeout(() => {
+      void api.workingFor(id, aiAmount).then((buf) => {
+        if (!live || !buf || idRef.current !== id) return
+        const w = parseWorking(buf)
+        if (glRef.current) {
+          glRef.current.setImage(w)
+          glImage.current = w
+        }
+        aiShown.current = aiAmount
+        setWork(w)
+      })
+    }, 80)
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shotId, aiAmount, aiTick, !!work])
 
   const base = work?.raw ? BASE_RAW : BASE_JPEG
   const shown = before ? NO_EDIT : hoverLook?.recipe ?? recipe
@@ -1126,6 +1160,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       const list = params[t]
       return (
         <>
+          {/* ShotLab */}
+          {t === 'detail' && shot && <AiDenoise shotId={shot.id} recipe={recipe} update={update} />}
           {t === 'colour' && (
             <div className="wb-pick-row">
               <button className={`tb wb-pick ${picking ? 'on' : ''}`} disabled={!work} onClick={() => setPicking((v) => !v)} aria-pressed={picking} title="Click something on the photo that should be white or grey (W)">

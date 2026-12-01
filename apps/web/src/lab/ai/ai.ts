@@ -1,0 +1,197 @@
+import type { Linear16 } from '../decode'
+import type { AiMessage, AiRequest } from './denoise-worker'
+
+/**
+ * AI Denoise, from the page's side: one worker, one job at a time; per-photo state the UI subscribes to; results kept
+ * at full size for the last few photos (a full-size result is 6 bytes a pixel).
+ */
+export type AiState =
+  | { phase: 'idle' }
+  | { phase: 'queued' }
+  | { phase: 'running'; done: number; total: number }
+  | { phase: 'ready'; backend: string; ms: number }
+  | { phase: 'error'; error: string }
+
+export interface ModelState {
+  cached: boolean
+  webgpu: boolean
+  /** 0..1 while downloading, null otherwise. */
+  downloading: number | null
+  error: string | null
+}
+
+let worker: Worker | null = null
+let nextId = 1
+const handlers = new Map<number, (m: AiMessage) => void>()
+function send(req: Omit<AiRequest, 'id'> & { op: AiRequest['op'] }, on: (m: AiMessage) => void): void {
+  worker ??= (() => {
+    const w = new Worker(new URL('./denoise-worker.ts', import.meta.url), { type: 'module', name: 'shotlab-ai' })
+    w.onmessage = (e: MessageEvent<AiMessage>) => handlers.get(e.data.id)?.(e.data)
+    w.onerror = (e) => {
+      for (const h of handlers.values()) h({ id: 0, kind: 'error', error: e.message || 'AI Denoise stopped' })
+      handlers.clear()
+      worker = null
+    }
+    return w
+  })()
+  const id = nextId++
+  handlers.set(id, (m) => {
+    if (m.kind === 'done' || m.kind === 'error' || m.kind === 'status') handlers.delete(id)
+    on(m)
+  })
+  worker.postMessage({ ...req, id } as AiRequest)
+}
+
+// ---- subscribers (the Detail panel and the editor's working image)
+const listeners = new Set<() => void>()
+export function subscribe(fn: () => void): () => void {
+  listeners.add(fn)
+  return () => listeners.delete(fn)
+}
+const emit = (): void => listeners.forEach((f) => f())
+
+// ---- the model
+const model: ModelState = { cached: false, webgpu: !!(navigator as Navigator & { gpu?: unknown }).gpu, downloading: null, error: null }
+let checked: Promise<void> | null = null
+export function modelState(): ModelState {
+  checked ??= new Promise<void>((resolve) =>
+    send({ op: 'status' }, (m) => {
+      if (m.kind === 'status') {
+        model.cached = m.cached
+        model.webgpu = m.webgpu
+        emit()
+      }
+      resolve()
+    })
+  )
+  return model
+}
+
+export function downloadModel(): Promise<void> {
+  model.error = null
+  model.downloading = 0
+  emit()
+  return new Promise((resolve, reject) =>
+    send({ op: 'download' }, (m) => {
+      if (m.kind === 'progress') {
+        model.downloading = m.done / m.total
+        emit()
+      } else if (m.kind === 'done') {
+        model.downloading = null
+        model.cached = true
+        emit()
+        resolve()
+      } else if (m.kind === 'error') {
+        model.downloading = null
+        model.error = m.error
+        emit()
+        reject(new Error(m.error))
+      }
+    })
+  )
+}
+
+// ---- results
+const states = new Map<string, AiState>()
+const results = new Map<string, Linear16>()
+const pending = new Map<string, Promise<Linear16>>()
+const KEEP = 2
+
+export function stateOf(key: string): AiState {
+  return states.get(key) ?? (results.has(key) ? { phase: 'ready', backend: '', ms: 0 } : { phase: 'idle' })
+}
+
+export function resultOf(key: string): Linear16 | null {
+  const r = results.get(key)
+  if (r) {
+    results.delete(key)
+    results.set(key, r) // most recently used
+  }
+  return r ?? null
+}
+
+let queue: Promise<unknown> = Promise.resolve()
+
+/** The photo's AI Denoise at full size (linear sRGB, like a full-size develop): cached, else computed. */
+export function denoise(key: string, file: Blob): Promise<Linear16> {
+  const hit = resultOf(key)
+  if (hit) return Promise.resolve(hit)
+  let p = pending.get(key)
+  if (p) return p
+  states.set(key, { phase: 'queued' })
+  emit()
+  const job = (): Promise<Linear16> =>
+    new Promise((resolve, reject) =>
+      send({ op: 'run', key, file } as Omit<AiRequest, 'id'> & { op: 'run' }, (m) => {
+        if (m.kind === 'progress' && m.stage === 'denoise') {
+          states.set(key, { phase: 'running', done: m.done, total: m.total })
+          emit()
+        } else if (m.kind === 'progress' && m.stage === 'download') {
+          model.downloading = m.done / m.total
+          emit()
+        } else if (m.kind === 'done' && m.data) {
+          const img: Linear16 = { width: m.width!, height: m.height!, raw: true, data: new Uint16Array(m.data) }
+          results.set(key, img)
+          while (results.size > KEEP) results.delete(results.keys().next().value!)
+          model.downloading = null
+          model.cached = true
+          states.set(key, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0 })
+          emit()
+          resolve(img)
+        } else if (m.kind === 'error') {
+          states.set(key, { phase: 'error', error: m.error })
+          emit()
+          reject(new Error(m.error))
+        }
+      })
+    )
+  p = queue.then(job, job)
+  queue = p.catch(() => undefined)
+  pending.set(key, p)
+  p.finally(() => pending.delete(key)).catch(() => undefined)
+  return p
+}
+
+/**
+ * Amount: Camera Raw 18.7's Denoise blend, as RAWmakase reads it: each pixel keeps the AI image's colour and takes a
+ * luminance (mean of the channels) blended from the plain and AI images by a weight of 0.4375 at 25, 0.70 at 50, 1 at
+ * 100, linear between (0 at 0).
+ */
+export function amountWeight(amount: number): number {
+  const a = Math.max(0, Math.min(100, amount))
+  const pts: [number, number][] = [[0, 0], [25, 0.4375], [50, 0.7], [100, 1]]
+  for (let i = 1; i < pts.length; i++) {
+    const [x0, y0] = pts[i - 1]!, [x1, y1] = pts[i]!
+    if (a <= x1) return y0 + ((a - x0) / (x1 - x0)) * (y1 - y0)
+  }
+  return 1
+}
+
+/** Blend `plain` toward `ai` by Amount (same size expected; `ai` is sampled to `plain`'s size if they differ). */
+export function blend(plain: Linear16, ai: Linear16, amount: number): Linear16 {
+  const w = amountWeight(amount)
+  const out = new Uint16Array(plain.data.length)
+  const sx = ai.width / plain.width, sy = ai.height / plain.height
+  const same = ai.width === plain.width && ai.height === plain.height
+  for (let y = 0; y < plain.height; y++) {
+    const ay = same ? y : Math.min(ai.height - 1, Math.floor((y + 0.5) * sy))
+    for (let x = 0; x < plain.width; x++) {
+      const ax = same ? x : Math.min(ai.width - 1, Math.floor((x + 0.5) * sx))
+      const i = (y * plain.width + x) * 3, j = (ay * ai.width + ax) * 3
+      const pr = plain.data[i]!, pg = plain.data[i + 1]!, pb = plain.data[i + 2]!
+      const ar = ai.data[j]!, ag = ai.data[j + 1]!, ab = ai.data[j + 2]!
+      const lp = (pr + pg + pb) / 3, la = (ar + ag + ab) / 3
+      if (la < 1) {
+        out[i] = pr + (ar - pr) * w
+        out[i + 1] = pg + (ag - pg) * w
+        out[i + 2] = pb + (ab - pb) * w
+        continue
+      }
+      const k = (lp + (la - lp) * w) / la
+      out[i] = Math.min(65535, ar * k)
+      out[i + 1] = Math.min(65535, ag * k)
+      out[i + 2] = Math.min(65535, ab * k)
+    }
+  }
+  return { width: plain.width, height: plain.height, raw: plain.raw, data: out }
+}

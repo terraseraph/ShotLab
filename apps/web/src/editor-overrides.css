@@ -7,6 +7,27 @@
 .tl-size { margin-left: auto; height: 26px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 0 6px; }
 .tl-note { margin: 0; font-size: 12px; color: var(--faint); line-height: 1.45; }
 
+/* Detail > AI Denoise (components/edit/AiDenoise.tsx). */
+.ad-box { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--panel-2); }
+.ad-head { display: flex; align-items: center; justify-content: space-between; cursor: pointer; }
+.ad-title { font-weight: 600; display: inline-flex; align-items: center; gap: 6px; }
+.ad-tag { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 99px; background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent-line); }
+.ad-switch { appearance: none; width: 34px; height: 20px; border-radius: 99px; background: var(--panel-3); border: 1px solid var(--line-2); position: relative; cursor: pointer; transition: background 0.15s; }
+.ad-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-2); transition: transform 0.15s; }
+.ad-switch:checked { background: var(--accent); border-color: var(--accent); }
+.ad-switch:checked::after { transform: translateX(14px); background: var(--accent-ink); }
+.ad-switch:disabled { opacity: 0.4; cursor: default; }
+.ad-note { margin: 0; font-size: 12px; color: var(--faint); line-height: 1.45; }
+.ad-note.bad { color: var(--reject-text); }
+.ad-ask { display: flex; flex-direction: column; gap: 8px; }
+.ad-ask p { margin: 0; font-size: 12px; color: var(--text-2); line-height: 1.45; }
+.ad-row { display: flex; gap: 6px; }
+.ad-progress { position: relative; height: 18px; border-radius: 4px; background: var(--panel-3); overflow: hidden; }
+.ad-progress i { position: absolute; inset: 0 auto 0 0; background: var(--accent-dim); border-right: 1px solid var(--accent); }
+.ad-progress span { position: relative; font-size: 11px; line-height: 18px; padding: 0 8px; color: var(--text-2); }
+.ad-credit { margin: 0; font-size: 11px; color: var(--faintest); }
+.ad-credit a { color: var(--faint); }
+
 /* Phones: the editor's top bar wraps instead of pushing Reset all / Done off screen. */
 .ed.mobile .ed-top { flex-wrap: wrap; row-gap: 6px; }
 .ed.mobile .ed-top-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; margin-left: auto; }

@@ -42,8 +42,9 @@ export interface Recipe {
   strokes?: Stroke[]
   /** ShotLab: rotate, flip, straighten and crop. Applied after grading, at output (see geometry.ts). */
   geometry?: Geometry
-  /** ShotLab: noise reduction before grading, 0..100. Unset = the base's default (RAW: colour 25); 0 is kept. */
-  denoise?: { luma?: number; color?: number }
+  /** ShotLab: noise reduction before grading, 0..100. Unset = the base's default (RAW: colour 25); 0 is kept.
+   *  `ai` = AI Denoise's Amount (1..100; unset = off), RAW (Bayer) only, computed per photo by the app. */
+  denoise?: { luma?: number; color?: number; ai?: number }
   reason?: string
 }
 
@@ -248,6 +249,8 @@ export function sanitize(r: unknown): Recipe {
     const d: NonNullable<Recipe['denoise']> = {}
     if (l !== undefined) d.luma = Math.round(l)
     if (c !== undefined) d.color = Math.round(c)
+    const ai = num(x.denoise.ai, 0, 100)
+    if (ai) d.ai = Math.round(ai)
     if (Object.keys(d).length) out.denoise = d
   }
   if (typeof x.reason === 'string' && x.reason.trim()) out.reason = x.reason.trim().slice(0, 400)

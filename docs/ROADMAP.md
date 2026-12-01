@@ -79,11 +79,22 @@ build needs no Rust. `npm run raw:check -- <file> --ref <dcraw_emu>` compares a 
 - [x] **Noise reduction:** Noise (luminance) and Colour noise in Detail, a separable joint-bilateral filter on the linear
       source before grading (GPU, float targets). RAW starts at Colour 25 like Lightroom; 0 is kept as a choice. On an
       ISO 1800 Z50II NEF the default cuts colour noise by two thirds; tiled exports stay seamless (73.7 dB vs one pass)
-- [ ] **AI Denoise** (planned): RawNIND UtNet2 (Bayer) by Benoit Brummer, CC BY 4.0, 31 MB ONNX (input 4×512×512
-      packed RGGB, output 3×1024×1024; must run in fp32), fetched on demand from RAWmakase's pinned Hugging Face mirror
-      and checked by SHA-256, credited in the UI. Run in the browser with ONNX Runtime Web (WebGPU; WASM fallback);
-      port RAWmakase's packing / tiling / gain fit / dark correction (MIT) into `shotlab-raw`. Computed once per photo
-      and cached; Amount blends with the plain develop. First step: a spike timing one tile on WebGPU
+- [x] **AI Denoise** (Detail, Beta): RawNIND UtNet2 (Bayer) by Benoit Brummer, CC BY 4.0, a 31 MB ONNX model
+      downloaded on first use (after asking) from RAWmakase's pinned Hugging Face mirror, checked by SHA-256, kept in
+      Cache Storage. Runs in a worker with ONNX Runtime Web on WebGPU (CPU WebAssembly fallback). `shotlab-raw/src/ai.rs`
+      packs RGGB tiles (512, 64 of context) and assembles them RAWmakase's way (MIT): one gain on clean 8×8 blocks,
+      deep-shadow correction on 64-px blocks, plain demosaic within 8 px of clipped samples (feathered over 8), then
+      the same white balance / matrix / orientation as the plain develop. Amount blends by Camera Raw's recorded weights
+      (luminance blended, AI colour kept). Turning it on sets manual noise reduction to 0, as Camera Raw does.
+      **21 MP Z50II NEF, Intel Xe (integrated) GPU: 13 s once (8 s of it the 40 tiles), then instant**; grain on the
+      preview 11.4 → 3.2 (Amount 50) → 0.8 (100). Export and tiled export use it.
+
+Open for AI Denoise:
+- [ ] Results live in memory for the last 2 photos; persist them (OPFS) so reopening a photo doesn't recompute
+- [ ] CPU (no WebGPU) path untested; expect minutes per photo
+- [ ] Bayer only: X-Trans (RAWmakase demosaics and re-samples it), small RAWs and linear DNGs aren't offered
+- [ ] Memory: a full-size assembly is ~0.5 GB at 21 MP, ~1 GB at 45 MP (fine on desktops, too much for phones)
+- [ ] Check more photos and cameras for artifacts (a faint vertical texture showed in one dark crop in the spike)
 
 Still open:
 - [x] Tested on 15 cameras across every major format (Canon CR2/CR3, Sony ARW, Fujifilm X-Trans and Bayer RAF, Nikon NEF,

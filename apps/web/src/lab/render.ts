@@ -1,6 +1,6 @@
 import { BASE_JPEG, BASE_RAW, geoView, prepare, type Recipe } from '@shotlab/grade'
 import { GradeGL, parseWorking, strokeMask, type Working } from '@shotlab/grade/gl'
-import { decodeLinear, toSdw1, type Linear16 } from './decode'
+import { aiFullImage, decodeLinear, toSdw1, type Linear16 } from './decode'
 import { encodeJpeg } from './jpeg'
 import { gpuLimits, needsTiles, renderTiles } from './tiles'
 import { encodeTiff } from './tiff'
@@ -72,7 +72,9 @@ async function encode(rgba: Uint8ClampedArray<ArrayBuffer>, w: number, h: number
  */
 export async function renderPhoto(id: number, recipe: Recipe, format: ExportFormat, quality = 0.9, opts = renderOptions(), onProgress?: (done: number, total: number) => void): Promise<Blob> {
   const t0 = performance.now()
-  const img = await decodeLinear(id, Infinity)
+  let img = await decodeLinear(id, Infinity)
+  // AI Denoise replaces the develop before anything else (computed now if this photo has no result yet).
+  if (img.raw && recipe.denoise?.ai) img = await aiFullImage(id, img, recipe.denoise.ai)
   const geo = geoView(recipe.geometry, img.width, img.height, 'final')
   const ow = geo?.w ?? img.width, oh = geo?.h ?? img.height
 

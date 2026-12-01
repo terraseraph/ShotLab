@@ -36,6 +36,16 @@ For a GitHub Pages project site build with `BASE_PATH=/<repo>/`.
 
 Cloud sign-in needs client IDs: copy `.env.example` to `apps/web/.env.local`. See [docs/SOURCES.md](docs/SOURCES.md).
 
+## Credits
+
+- RAW decoding: [RAWmakase](https://github.com/pch/rawmakase)'s pure-Rust decoders (MIT).
+- AI Denoise uses **RawNIND** by Benoit Brummer (UCLouvain), model UtNet2 (Bayer), licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source: [rawnind_jddc](https://github.com/trougnouf/rawnind_jddc).
+  Paper: Benoit Brummer and Christophe De Vleeschouwer, *Joint Denoising, Demosaicing, and Compression*
+  ([arXiv:2501.08924](https://arxiv.org/abs/2501.08924)). Converted to ONNX (weights unchanged) and mirrored by RAWmakase;
+  downloaded on first use, not bundled. Its tiling and assembly follow RAWmakase's AI Denoise.
+- Inference: [ONNX Runtime Web](https://onnxruntime.ai) (MIT).
+
 ## Layout
 
 | Path | What |

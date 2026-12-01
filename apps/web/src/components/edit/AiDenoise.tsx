@@ -1,0 +1,135 @@
+// ShotLab: Detail > AI Denoise. RawNIND UtNet2 runs on this device (WebGPU, else the CPU), once per photo, cached;
+// Amount blends it with the plain develop. The model is downloaded on first use, after asking.
+import { useEffect, useState } from 'react'
+import type { Recipe } from '@shared/grade'
+import { Slider } from './Slider'
+import * as ai from '../../lab/ai/ai'
+import { CREDIT, MODEL } from '../../lab/ai/model'
+import { aiKey, aiSupported } from '../../lab/decode'
+
+interface Props {
+  shotId: number
+  recipe: Recipe
+  update: (fn: (r: Recipe) => Recipe) => void
+}
+
+const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s` : `${(ms / 1000).toFixed(1)} s`)
+
+export function AiDenoise({ shotId, recipe, update }: Props) {
+  const [, bump] = useState(0)
+  const [supported, setSupported] = useState<boolean | null>(null)
+  const [asking, setAsking] = useState(false)
+  useEffect(() => ai.subscribe(() => bump((n) => n + 1)), [])
+  useEffect(() => {
+    let live = true
+    setSupported(null)
+    void aiSupported(shotId).then((s) => live && setSupported(s))
+    return () => {
+      live = false
+    }
+  }, [shotId])
+
+  const model = ai.modelState()
+  const amount = recipe.denoise?.ai ?? 0
+  const on = amount > 0
+  const state = on && supported ? ai.stateOf(aiKey(shotId)) : null
+
+  const enable = (): void =>
+    // As Camera Raw does: AI Denoise sets manual noise reduction to 0.
+    update((r) => ({ ...r, denoise: { ...r.denoise, ai: 50, luma: 0, color: 0 } }))
+  const disable = (): void =>
+    update((r) => {
+      const { ai: _a, luma: _l, color: _c, ...rest } = r.denoise ?? {}
+      const n = { ...r }
+      // back to the photo's default noise reduction (RAW: colour 25)
+      if (Object.keys(rest).length) n.denoise = rest
+      else delete n.denoise
+      return n
+    })
+  const toggle = (): void => {
+    if (on) return disable()
+    if (model.cached) return enable()
+    setAsking(true)
+  }
+  const download = async (): Promise<void> => {
+    try {
+      await ai.downloadModel()
+      setAsking(false)
+      enable()
+    } catch {
+      /* shown from model.error */
+    }
+  }
+
+  return (
+    <div className="ad-box">
+      <label className="ad-head">
+        <span className="ad-title">
+          AI Denoise <span className="ad-tag">Beta</span>
+        </span>
+        <input type="checkbox" role="switch" className="ad-switch" checked={on} disabled={supported === false || model.downloading !== null} onChange={toggle} aria-label="AI Denoise" />
+      </label>
+
+      {supported === false && <p className="ad-note">Works on Bayer RAW files: not JPEGs, Fujifilm X-Trans, small RAWs or linear DNGs.</p>}
+
+      {asking && !on && (
+        <div className="ad-ask">
+          <p>
+            Downloads the RawNIND model once ({Math.round(MODEL.bytes / 1e6)} MB, from Hugging Face). It runs on this device; your photos aren't uploaded.
+            {!model.webgpu && ' This browser has no WebGPU, so it would run on the CPU and take minutes per photo.'}
+          </p>
+          <div className="ad-row">
+            <button className="tb primary" onClick={() => void download()} disabled={model.downloading !== null}>
+              Download and turn on
+            </button>
+            <button className="tb" onClick={() => setAsking(false)} disabled={model.downloading !== null}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {model.downloading !== null && (
+        <div className="ad-progress" role="progressbar" aria-valuenow={Math.round(model.downloading * 100)} aria-valuemin={0} aria-valuemax={100}>
+          <i style={{ width: `${model.downloading * 100}%` }} />
+          <span>Downloading the model… {Math.round(model.downloading * 100)}%</span>
+        </div>
+      )}
+      {model.error && <p className="ad-note bad">{model.error}</p>}
+
+      {on && (
+        <>
+          <Slider label="Amount" value={amount} min={1} max={100} reset={50} onChange={(v) => update((r) => ({ ...r, denoise: { ...r.denoise, ai: Math.max(1, v) } }))} />
+          <p className={`ad-note ${state?.phase === 'error' ? 'bad' : ''}`}>
+            {state?.phase === 'queued' && 'Waiting to start…'}
+            {state?.phase === 'running' && (
+              <>
+                Denoising on {model.webgpu ? 'the GPU' : 'the CPU'}… {state.done} of {state.total}
+              </>
+            )}
+            {state?.phase === 'ready' && (state.ms ? `Ready · took ${fmtMs(state.ms)} on ${state.backend === 'webgpu' ? 'the GPU' : 'the CPU'}` : 'Ready')}
+            {state?.phase === 'error' && `Couldn't denoise: ${state.error}`}
+            {(!state || state.phase === 'idle') && 'Starts when the photo is open.'}
+          </p>
+          {state?.phase === 'running' && (
+            <div className="ad-progress">
+              <i style={{ width: `${(state.done / state.total) * 100}%` }} />
+            </div>
+          )}
+          <p className="ad-note">Manual noise reduction is set to 0 while this is on; the preview shows the AI result once it's ready.</p>
+        </>
+      )}
+
+      <p className="ad-credit">
+        RawNIND by Benoit Brummer (UCLouvain),{' '}
+        <a href={CREDIT.license} target="_blank" rel="noreferrer">
+          CC BY 4.0
+        </a>{' '}
+        ·{' '}
+        <a href={CREDIT.source} target="_blank" rel="noreferrer">
+          source
+        </a>
+      </p>
+    </div>
+  )
+}
