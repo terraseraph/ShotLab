@@ -242,6 +242,9 @@ uniform mat3 uGeo;
 uniform vec4 uTile;
 uniform vec4 uOutTile;
 uniform int uBlWhole;
+// ShotLab: canvas position -> final (cropped) output position, for the vignette when the canvas isn't the final frame.
+uniform int uVigOn;
+uniform mat3 uVigMap;
 ${COMMON}
 void main() {
   vec2 o = uOutTile.xy + vec2(vUv.x, 1.0 - vUv.y) * uOutTile.zw; // output coordinates, y down
@@ -274,7 +277,8 @@ void main() {
     }
   }
   if (uVig.x != 0.0 || uShow.x == 7.0) {
-    vec2 d = (o - 0.5) * 2.0; // ShotLab: post-crop vignette (follows the output frame)
+    vec2 vo = uVigOn == 1 ? (uVigMap * vec3(o, 1.0)).xy : o;
+    vec2 d = (vo - 0.5) * 2.0; // ShotLab: post-crop vignette (follows the final frame, whatever the canvas shows)
     float rr = sqrt(dot(d, d) / 2.0);
     float e = smoothstep(uVig.y, min(1.4, uVig.y + max(0.05, uVig.z)), rr);
     if (uShow.x == 7.0) showW = e;
@@ -541,7 +545,7 @@ export class GradeGL {
 
   /** Draws the graded photo. ShotLab: `view` (geometry.ts) turns, mirrors, straightens and crops it at output;
    *  the canvas takes the output's size, or `out` when drawing one tile of it. */
-  draw(p: Prepared, view: GeoView | null = null, out?: { w: number; h: number }): void {
+  draw(p: Prepared, view: GeoView | null = null, out?: { w: number; h: number }, vig: Float32Array | null = null): void {
     if (!this.size.w || !this.targets) return
     const ow = out ? out.w : view ? view.w : this.size.w, oh = out ? out.h : view ? view.h : this.size.h
     if (this.canvas.width !== ow || this.canvas.height !== oh) {
@@ -574,6 +578,8 @@ export class GradeGL {
     gl.uniform4fv(this.loc(f, 'uTile'), this.tileSrc)
     gl.uniform4fv(this.loc(f, 'uOutTile'), this.tileOut)
     gl.uniform1i(this.loc(f, 'uBlWhole'), this.blWhole ? 1 : 0)
+    gl.uniform1i(this.loc(f, 'uVigOn'), vig ? 1 : 0)
+    if (vig) gl.uniformMatrix3fv(this.loc(f, 'uVigMap'), false, vig)
     this.shared(f, p)
     this.pass(f, null, [t.d.tex, t.bs.tex, bl.tex], ['uD', 'uBs', 'uBl'])
   }

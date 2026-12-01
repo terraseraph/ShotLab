@@ -70,6 +70,26 @@ export function geoView(g: Geometry | undefined, w: number, h: number, mode: Geo
   }
 }
 
+/**
+ * Where the final frame is, for the vignette, when the canvas shows something else: 'frame' (the Crop tool's whole
+ * straightened frame) or 'source' (the photo as it is, for the Local tool). A column-major mat3 from the canvas'
+ * normalised position (y down) to the final output's; null when the canvas is the final output.
+ */
+export function vignetteMap(g: Geometry | undefined, w: number, h: number, mode: GeoMode | 'source'): Float32Array | null {
+  if (mode === 'final' || isIdentity(g)) return null
+  const col = (m: M): Float32Array => new Float32Array([m[0], m[3], 0, m[1], m[4], 0, m[2], m[5], 1])
+  const c = g!.crop ?? FULL
+  // straightened frame -> final output: undo the crop
+  const fromFrame = mul(S(1 / c.w, 1 / c.h), T(-c.x, -c.y))
+  if (mode === 'frame') return c === FULL ? null : col(fromFrame)
+  // source -> final: invert frameToSource (affine), then undo the crop
+  const f = frameToSource(g, w, h)
+  const det = f[0] * f[4] - f[1] * f[3]
+  if (Math.abs(det) < 1e-12) return null
+  const inv: M = [f[4] / det, -f[1] / det, (f[1] * f[5] - f[4] * f[2]) / det, -f[3] / det, f[0] / det, (f[3] * f[2] - f[0] * f[5]) / det]
+  return col(mul(fromFrame, inv))
+}
+
 /** Does the crop (in the straightened frame) only cover the photo, with no empty corners? */
 function inside(g: Geometry | undefined, w: number, h: number, c: Rect): boolean {
   const m = frameToSource(g, w, h)

@@ -20,7 +20,7 @@ import { Versions } from './edit/Versions'
 import { PinOverlay, type Pin } from './edit/PinOverlay'
 import { CropOverlay, CropPanel } from './edit/Crop'
 import { RenderTiles } from './edit/Tiles'
-import { geoView } from '@shotlab/grade/geometry'
+import { geoView, vignetteMap } from '@shotlab/grade/geometry'
 import './Edit.css'
 import './edit/Editor.css'
 
@@ -320,6 +320,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const geoKey = JSON.stringify(recipe.geometry ?? null)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const geo = useMemo(() => (work && geoMode ? geoView(recipe.geometry, work.width, work.height, geoMode) : null), [work, geoMode, geoKey])
+  // The vignette always sits on the final crop, even when the canvas shows the whole frame (Crop) or photo (Local).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const vig = useMemo(() => (work ? vignetteMap(recipe.geometry, work.width, work.height, geoMode ?? 'source') : null), [work, geoMode, geoKey])
 
   // A new context (after a remount or a restore) needs the photo uploaded again.
   useEffect(() => {
@@ -333,11 +336,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   useEffect(() => {
     if (!work || !glRef.current) return
     glRef.current.show = show ? [show.mode, show.hue] : [0, 0]
-    glRef.current.draw(prepared, geo)
+    glRef.current.draw(prepared, geo, undefined, vig)
     if (show) return
     const t = setTimeout(() => glRef.current && setHist(glRef.current.histogram()), 120)
     return () => clearTimeout(t)
-  }, [prepared, work, maskVer, glGen, show, geo])
+  }, [prepared, work, maskVer, glGen, show, geo, vig])
 
   // Dodge & burn: rasterise the strokes into the mask texture whenever they change.
   const strokesKey = JSON.stringify(recipe.strokes ?? [])

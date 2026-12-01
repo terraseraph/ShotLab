@@ -4,6 +4,7 @@ import { prepare, sanitize, withLook, type Base, type Recipe } from '@shared/gra
 import { LOOKS, LOOK_GROUPS, TONES, withPop, type Look, type Tone } from '@shared/looks'
 import type { Preset } from '../../api'
 import { GradeGL, shrinkWorking, type Working } from '../../grade/gl'
+import { geoView } from '@shotlab/grade/geometry'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
 import { DEFAULT_KIND, SaveKind, type PresetKind } from './EditsPanel'
@@ -119,7 +120,8 @@ export function LooksPanel(p: Props) {
         if (!live) return
         for (let n = 0; n < 4 && queue.length; n++) {
           const c = queue.shift()!
-          gl.draw(prepare(c.recipe, p.base))
+          // ShotLab: cards show the photo as cropped / rotated, so a look's vignette sits on the final frame.
+          gl.draw(prepare(c.recipe, p.base), geoView(p.recipe.geometry, small.width, small.height, 'final'))
           out[c.id] = canvas.toDataURL('image/jpeg', 0.82)
         }
         setThumbs((cur) => ({ ...cur, ...out }))
@@ -132,7 +134,7 @@ export function LooksPanel(p: Props) {
       clearTimeout(t)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [small, key, p.base])
+  }, [small, key, p.base, JSON.stringify(p.recipe.geometry ?? null)])
 
   const grid = (cards: Card[], cls = '') => (
     <div className={`lk-grid ${cls}`}>
