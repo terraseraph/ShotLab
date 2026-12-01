@@ -87,3 +87,13 @@
 .lk-knob.on { border-color: var(--accent-line); background: var(--accent-dim); color: var(--accent); }
 .lk-knob.on b { color: var(--accent); }
 .lk-knobs .ep-slider .ep-sl-label, .lk-knobs .ep-slider .ep-sl-val { display: none; }
+
+/* Top bar on phones: never shrinks under its contents (a wrapped title pushed Export / Done behind the photo).
+   Row 1: the name (cut short) and its chips on one line; row 2: undo, export, reset, full screen, Done. */
+.ed.mobile .ed-top { flex: none; flex-wrap: wrap; row-gap: 4px; }
+.ed.mobile .ed-title { flex: 1 1 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 6px; }
+.ed.mobile .ed-title::-webkit-scrollbar { display: none; }
+.ed.mobile .ed-title > b { flex: 0 1 auto; min-width: 48px; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed.mobile .ed-title > *:not(b) { flex: none; }
+.ed.mobile .ed-top-actions { flex: 1 1 100%; justify-content: flex-end; }
+.ed.mobile .edit-canvas { min-height: 120px; }

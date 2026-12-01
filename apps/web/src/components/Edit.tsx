@@ -24,6 +24,7 @@ import { AiDenoise } from './edit/AiDenoise'
 // ShotLab: phone adjustment area and touch gestures
 import { MobileAdjust, MobileLocal } from './edit/MobileTools'
 import { useTouchGestures } from './edit/Touch'
+import { FullscreenButton } from '../Fullscreen'
 import { modelState as aiModelState, stateOf as aiStateOf, subscribe as aiSubscribe } from '../lab/ai/ai'
 import { aiKey, aiSupported } from '../lab/decode'
 import { geoView, vignetteMap } from '@shotlab/grade/geometry'
@@ -1590,6 +1591,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             {/* ShotLab: Quick fix lives in the AI bar in ShotDrop; it needs no AI, so it gets its own button here. */}
             {!aiEnabled && <button className="ed-mini" onClick={() => void runAuto()} disabled={!work || !!busy} title="Quick fix: exposure, contrast and white balance from the photo's histogram">Auto</button>}
             <button className="ed-mini" onClick={() => update(() => ({}))} disabled={!edited} title="Remove every edit from this photo">Reset all</button>
+            {/* ShotLab: full screen (phones mostly: hides the browser bars) */}
+            <FullscreenButton className="ed-mini" />
             {mobile && onClose && <button className="tb primary" onClick={onClose}>Done</button>}
           </div>
         </div>
@@ -1799,7 +1802,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             setPins((l) => l.filter((_, j) => j !== i))
             setPinEdit(null)
           }}
-          denoise={denoiseOk && shot ? { on: aiAmount > 0, busy: denoiseBusy, title: aiAmount > 0 ? `AI Denoise is on (${aiAmount})` : 'AI Denoise: removes noise with an AI model on this device (RAW photos)', panel: <AiDenoise shotId={shot.id} recipe={recipe} update={update} compact /> } : undefined}
+          denoise={shot && !isVideo ? { on: denoiseOk && aiAmount > 0, busy: denoiseBusy, title: !denoiseOk ? 'AI Denoise works on RAW photos' : aiAmount > 0 ? `AI Denoise is on (${aiAmount})` : 'AI Denoise: removes noise with an AI model on this device (RAW photos)', panel: <AiDenoise shotId={shot.id} recipe={recipe} update={update} compact /> } : undefined}
           suggested={aiChips}
           suggesting={busy === 'suggest'}
           onSuggest={() => void runSuggest()}

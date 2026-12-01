@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
 import { RecentView } from './Recent'
+import { FullscreenButton } from './Fullscreen'
 import { Viewer } from './Viewer'
 import { EditorScreen } from './EditorScreen'
 import { desktop } from './desktop'
@@ -346,6 +347,7 @@ export function App() {
           {desktop && <span className="sl-tag">Desktop</span>}
         </div>
         {/* Opening things lives on the home screen and in the library's Sources list. */}
+        <FullscreenButton />
         <input
           ref={fileInput}
           type="file"
