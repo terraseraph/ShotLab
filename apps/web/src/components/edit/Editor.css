@@ -120,6 +120,12 @@
 .ed.mobile { display: flex; flex-direction: column; }
 .ed.mobile .ed-stage { flex: 1 1 auto; padding: 6px 8px 0; }
 .ed.mobile .ed-top { min-height: 0; }
+/* ShotLab: the phone toolbar fits two rows (Done included): shorter labels, icon-only Save preset. */
+.ed.mobile .ed-export-go em, .ed.mobile .ed-lbl { display: none; }
+/* Look groups: one swipeable row instead of four. */
+.ed.mobile .lk-jump { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 8px; }
+.ed.mobile .lk-jump::-webkit-scrollbar { display: none; }
+.ed.mobile .lk-jump > button { flex: none; height: 30px; }
 .ed.mobile .ed-title b { font-size: 12.5px; }
 .ed.mobile .edit-canvas { min-height: 0; touch-action: none; -webkit-touch-callout: none; }
 .ed.mobile .ed-sheet { width: auto; max-height: 46dvh; border-left: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0; }
@@ -295,7 +301,13 @@
 .lk-jump { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 14px 10px; }
 .lk-jump > button { height: 24px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text-2); font-size: 11.5px; }
 .lk-jump > button:hover { color: #fff; border-color: var(--accent-line); }
-.lk-sec { scroll-margin-top: 8px; }
+.lk-sec { scroll-margin-top: calc(var(--lk-pin, 0px) + 8px); }
+/* ShotLab: Strength, Look vignette and Colour pop stay at the top while the looks scroll. */
+.lk-pinned { position: sticky; top: -12px; z-index: 3; display: grid; gap: 4px; margin: -12px -8px 0; padding: 14px 8px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.lk-pinned .lk-sec { scroll-margin-top: 0; }
+.lk-pop-row { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 6px; }
+.lk-info { width: 20px; height: 20px; margin-bottom: 2px; border-radius: 50%; border: 1px solid var(--line-2); color: var(--muted); font-size: 11px; font-weight: 600; line-height: 1; }
+.lk-info:hover, .lk-info.on { color: var(--accent); border-color: var(--accent-line); }
 
 .lk-pop { display: grid; gap: 4px; }
 .lk-pop-note { margin: 0; font-size: 11px; color: var(--faint); }

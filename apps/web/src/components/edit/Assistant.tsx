@@ -158,9 +158,8 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
   useEffect(() => {
     if (pop === 'history') list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [pop, p.turns.length])
-  useEffect(() => {
-    if (none) setPop('settings')
-  }, [none])
+  // ShotLab: the settings no longer open by themselves without a key (on a phone they covered the whole photo);
+  // tapping the ask box opens them instead.
 
   const send = (t: string, full = false): void => {
     const v = [...picked.map((c) => c.ask), t.trim()].filter(Boolean).join('; ')
@@ -408,7 +407,8 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
           ref={input}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onFocus={() => setPop((x) => (x === 'none' ? 'suggest' : x))}
+          onFocus={() => setPop((x) => (none ? 'settings' : x === 'none' ? 'suggest' : x))}
+          onClick={() => none && setPop('settings')}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
               setPop('none')
@@ -417,9 +417,9 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
             }
             if (e.key === 'Backspace' && !text && picked.length) setPicked((l) => l.slice(0, -1))
           }}
-          placeholder={none ? 'Add an AI key to ask AI' : picked.length ? 'Add more…' : p.mobile ? 'Ask AI to change something' : 'Ask AI: “darker background, warmer skin”…  (A)'}
+          placeholder={none ? (p.mobile ? 'Tap to add your AI key' : 'Click to add your AI key') : picked.length ? 'Add more…' : p.mobile ? 'Ask AI to change something' : 'Ask AI: “darker background, warmer skin”…  (A)'}
           maxLength={600}
-          disabled={none}
+          readOnly={none}
           aria-label="Ask AI"
         />
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { usePhotoUrl } from './useBlobUrl'
 
@@ -44,6 +44,8 @@ export function Viewer({ source, photos, index, onIndex, onClose }: Props) {
     return () => window.removeEventListener('keydown', key)
   }, [onClose, prev, next])
 
+  const swipe = useRef<{ x: number; y: number } | null>(null)
+
   return (
     <div className="sl-viewer" role="dialog" aria-modal="true" aria-label={photo.name}>
       <header className="sl-bar">
@@ -66,7 +68,20 @@ export function Viewer({ source, photos, index, onIndex, onClose }: Props) {
           </button>
         </div>
       </header>
-      <div className="sl-stage">
+      {/* Phones: swipe left / right for the next / previous item (video controls still get their own touches). */}
+      <div
+        className="sl-stage"
+        onPointerDown={(e) => {
+          if (e.pointerType !== 'mouse') swipe.current = { x: e.clientX, y: e.clientY }
+        }}
+        onPointerUp={(e) => {
+          const s0 = swipe.current
+          swipe.current = null
+          if (!s0) return
+          const dx = e.clientX - s0.x, dy = e.clientY - s0.y
+          if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)?.()
+        }}
+      >
         {photo.kind === 'video' ? (
           videoUrl ? <video src={videoUrl} controls playsInline /> : <p>Loading…</p>
         ) : url ? (

@@ -94,6 +94,14 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 }
 .sl-rec-folder:hover .sl-rec-x, .sl-rec-photo:hover .sl-rec-x, .sl-rec-x:focus-visible { opacity: 1; }
 @media (hover: none) { .sl-rec-x { opacity: 0.8; } }
+/* Touch: small controls keep their look but get a finger-sized hit area. */
+.sl-rec-x::after { content: ''; position: absolute; inset: -9px; }
+@media (pointer: coarse) {
+  .sl-rec-x { width: 26px; height: 26px; }
+  .sl-foot a, .sl-rec-clear { padding: 8px 4px; }
+  .sl-crumbs .sl-link { padding: 6px 2px; }
+}
+.sl-main { padding-bottom: env(safe-area-inset-bottom); }
 .sl-rec-clear { align-self: flex-start; font-size: 12px; margin-top: 6px; }
 .sl-brand { cursor: pointer; }
 

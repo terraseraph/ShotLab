@@ -1493,7 +1493,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             </div>
             <div className="ed-save-wrap">
               <button className={`ed-mini ${presetName !== null ? 'on' : ''}`} onClick={() => setPresetName((n) => (n === null ? '' : null))} disabled={!edited} title="Save this edit as a preset (Looks › My looks)">
-                <Icon name="plus" size={12} /> Save preset
+                <Icon name="plus" size={12} /> <span className="ed-lbl">Save preset</span>
               </button>
               <AnimatePresence>
                 {presetName !== null && (

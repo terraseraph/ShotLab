@@ -330,7 +330,8 @@ export function App() {
           </span>
           {desktop && <span className="sl-tag">Desktop</span>}
         </div>
-        <div className="sl-actions">
+        {/* The home screen has these as its main buttons; the bar only repeats them once something is open. */}
+        {source && <div className="sl-actions">
           <button className="sl-btn" onClick={() => void pickPhotos()}>
             Open photos
           </button>
@@ -345,7 +346,7 @@ export function App() {
             </svg>
             <span className="sl-hide-sm">Drive</span>
           </button>
-        </div>
+        </div>}
         <input
           ref={fileInput}
           type="file"

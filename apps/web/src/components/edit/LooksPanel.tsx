@@ -81,6 +81,17 @@ export function LooksPanel(p: Props) {
     const l = LOOKS.find((x) => x.id === p.applied)
     if (l && p.onRelook) p.onRelook(withPop(l.recipe, l.group, v / 50))
   }
+  const [popInfo, setPopInfo] = useState(false)
+  // The pinned sliders' height, so jumping to a section doesn't land it under them.
+  const rootRef = useRef<HTMLDivElement>(null)
+  const pinRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const pin = pinRef.current, root = rootRef.current
+    if (!pin || !root) return
+    const ro = new ResizeObserver(() => root.style.setProperty('--lk-pin', `${pin.offsetHeight}px`))
+    ro.observe(pin)
+    return () => ro.disconnect()
+  }, [])
   const glRef = useRef<{ gl: GradeGL; canvas: HTMLCanvasElement } | null>(null)
   const small = useMemo(() => (p.work ? shrinkWorking(p.work, THUMB) : null), [p.work])
   const tone = TONES.find((t) => t.id === p.tone) ?? TONES[0]
@@ -183,7 +194,9 @@ export function LooksPanel(p: Props) {
   )
 
   return (
-    <div className="lk rows">
+    <div className="lk rows" ref={rootRef}>
+      {/* ShotLab: the sliders stay pinned at the top while the looks scroll under them. */}
+      <div className="lk-pinned" ref={pinRef}>
       <AnimatePresence initial={false}>
         {p.applied && p.applied !== 'natural' && p.onStrength && (
           <motion.section className="lk-sec lk-strength" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
@@ -193,9 +206,13 @@ export function LooksPanel(p: Props) {
         )}
       </AnimatePresence>
       <section className="lk-sec lk-pop">
-        <Slider label="Colour pop" value={pop} min={0} max={100} reset={50} fmt={(v) => (v === 0 ? 'Off' : v === 50 ? 'Normal' : `${Math.round(v)}`)} onChange={setPop} />
-        <p className="lk-pop-note">Boosts the accent colours in the built-in looks: reds, magentas, blues and greens (tattoos, hair, red heels), with orange eased back so skin stays natural. It works on those colour bands, not overall Saturation, so muted or neutral photos barely change and the Saturation slider doesn't move. Not used on black &amp; white looks or looks that are already very vivid or faded. 0 shows each look as designed.</p>
+        <div className="lk-pop-row">
+          <Slider label="Colour pop" value={pop} min={0} max={100} reset={50} fmt={(v) => (v === 0 ? 'Off' : v === 50 ? 'Normal' : `${Math.round(v)}`)} onChange={setPop} />
+          <button type="button" className={`lk-info ${popInfo ? 'on' : ''}`} onClick={() => setPopInfo((v) => !v)} aria-expanded={popInfo} aria-label="What Colour pop does" title="What Colour pop does">?</button>
+        </div>
+        {popInfo && <p className="lk-pop-note">Boosts the accent colours in the built-in looks: reds, magentas, blues and greens (tattoos, hair, red heels), with orange eased back so skin stays natural. It works on those colour bands, not overall Saturation, so muted or neutral photos barely change and the Saturation slider doesn't move. Not used on black &amp; white looks or looks that are already very vivid or faded. 0 shows each look as designed.</p>}
       </section>
+      </div>
       <nav className="lk-jump" aria-label="Look groups">
         {sections.map((g) => (
           <button key={g.id} onClick={() => jump(g.id)}>{g.title}</button>

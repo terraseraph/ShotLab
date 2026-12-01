@@ -31,3 +31,11 @@
 /* Phones: the editor's top bar wraps instead of pushing Reset all / Done off screen. */
 .ed.mobile .ed-top { flex-wrap: wrap; row-gap: 6px; }
 .ed.mobile .ed-top-actions { flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; margin-left: auto; }
+
+/* ShotLab: touch screens. Small controls keep their size but get a finger-sized hit area (about 40px). */
+@media (pointer: coarse) {
+  .ae-x::after, .ae-eye::after, .rt-x::after, .rt-eye::after, .lk-info::after,
+  .ab-btn::after, .ab-send::after, .ed-mini::after, .ed-export-more::after { content: ''; position: absolute; inset: -8px; }
+  .lk-info, .ab-send, .ed-mini, .ed-export-more { position: relative; }
+  .ab-btn::after, .ab-send::after { inset: -6px -2px; }
+}
