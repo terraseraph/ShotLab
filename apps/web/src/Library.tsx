@@ -167,8 +167,8 @@ export function Library(p: Props) {
   const flag = (ids: number[], f: Shot['flag']): void => p.onPatch(ids, { flag: f })
 
   // Keyboard (desktop): arrows move, Enter edits, Space views full size, P / X / U flag, Ctrl+A, Esc, I inspector.
-  const keys = useRef({ shown, focus, sel, openItem, flag, prefs })
-  keys.current = { shown, focus, sel, openItem, flag, prefs }
+  const keys = useRef({ shown, focus, sel, openItem, viewItem, flag, prefs })
+  keys.current = { shown, focus, sel, openItem, viewItem, flag, prefs }
   useEffect(() => {
     const on = (e: KeyboardEvent): void => {
       const t = e.target as HTMLElement
@@ -196,7 +196,7 @@ export function Library(p: Props) {
       else if (e.key === 'ArrowDown') move(cols())
       else if (e.key === 'ArrowUp') move(-cols())
       else if (e.key === 'Enter' && cur) k.openItem(cur)
-      else if (e.key === ' ' && cur) viewItem(cur.shot.id)
+      else if (e.key === ' ' && cur) k.viewItem(cur.shot.id)
       else if ((e.key === 'p' || e.key === 'P') && picked.length) k.flag(picked, 1)
       else if ((e.key === 'x' || e.key === 'X') && picked.length) k.flag(picked, -1)
       else if ((e.key === 'u' || e.key === 'U') && picked.length) k.flag(picked, 0)
