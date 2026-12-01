@@ -7,14 +7,16 @@ interface Props {
   onFolder?: () => void
   onDrive: () => void
   onOpen: (r: RecentFolder | RecentPhoto) => void
+  /** Recent folders here too (off when the sidebar beside it already lists them). */
+  showFolders?: boolean
 }
 
 /** The start screen: open something, or pick up where you left off. */
-export function Home({ onPick, onFolder, onDrive, onOpen }: Props) {
+export function Home({ onPick, onFolder, onDrive, onOpen, showFolders = true }: Props) {
   const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
   const reload = (): void => void recents.list().then(setList)
   useEffect(reload, [])
-  const any = !!list && (list.folders.length > 0 || list.photos.length > 0)
+  const any = !!list && ((showFolders && list.folders.length > 0) || list.photos.length > 0)
 
   return (
     <div className={`sl-home ${any ? 'has-recents' : ''}`}>
@@ -39,7 +41,7 @@ export function Home({ onPick, onFolder, onDrive, onOpen }: Props) {
 
       {any && (
         <section className="sl-recents" aria-label="Recent">
-          {list!.folders.length > 0 && (
+          {showFolders && list!.folders.length > 0 && (
             <>
               <div className="sl-rec-head">
                 <h3>Recent folders</h3>

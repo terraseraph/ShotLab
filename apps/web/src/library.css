@@ -205,3 +205,7 @@
 @media (max-width: 640px) {
   .sl-dt-row, .sl-dt-row.sl-dt-row { grid-template-columns: 52px minmax(0, 1fr) auto; }
 }
+
+/* Home: the start screen inside the library, beside the sidebar. */
+.sl-lib-start { overflow-y: auto; background: var(--bg); }
+@media (max-width: 640px) { .sl-lib-home .sl-side { display: none; } }

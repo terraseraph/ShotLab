@@ -330,9 +330,22 @@ export function Library(p: Props) {
 
 // ---------------------------------------------------------------------------------------------------- sidebar
 
-function Sidebar(p: Props & { close: () => void }) {
+/** The sidebar's own props: with nothing open (the home screen) there's no source or listing yet. */
+interface SidebarProps {
+  source?: PhotoSource
+  listing?: Listing
+  onNavigate?: (dir: string) => void
+  onPick: () => void
+  onFolder?: () => void
+  onDrive: () => void
+  onOpenRecent: (r: RecentFolder | RecentPhoto) => void
+  close: () => void
+}
+
+/** Sources, the open source's folder tree, and recent folders grouped by place. Also shown on the home screen. */
+export function Sidebar(p: SidebarProps) {
   const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
-  useEffect(() => void recents.list().then(setList), [p.listing])
+  useEffect(() => void recents.list().then(setList), [p.listing, p.source])
   // Folder tree: every listing seen in this source, so the path stays expandable as you move around.
   const tree = useRef(new Map<string, FolderEntry[]>())
   const [, bump] = useState(0)
@@ -341,10 +354,10 @@ function Sidebar(p: Props & { close: () => void }) {
     seenSource.current = p.source
     tree.current = new Map()
   }
-  if (tree.current.get(p.listing.dir) !== p.listing.folders) tree.current.set(p.listing.dir, p.listing.folders)
+  if (p.listing && tree.current.get(p.listing.dir) !== p.listing.folders) tree.current.set(p.listing.dir, p.listing.folders)
   const [open, setOpen] = useState<Set<string>>(new Set())
   const go = (dir: string): void => {
-    p.onNavigate(dir)
+    p.onNavigate?.(dir)
     p.close()
   }
 
@@ -358,8 +371,8 @@ function Sidebar(p: Props & { close: () => void }) {
     return [...g.entries()].sort(([a], [b]) => (a === 'This device' ? -1 : b === 'This device' ? 1 : a.localeCompare(b)))
   }, [list])
 
-  const kind = p.source.kind
-  const current = p.listing.dir
+  const kind = p.source?.kind
+  const current = p.listing?.dir ?? ''
   const node = (dir: string, name: string, depth: number): React.ReactNode => {
     const kids = tree.current.get(dir)
     const onPath = current === dir || current.startsWith(dir ? dir + '/' : '')
@@ -417,7 +430,7 @@ function Sidebar(p: Props & { close: () => void }) {
         <Svg d="M12 3l5 3-5 3-5-3zM7 12l5 3 5-3M7 17l5 3 5-3" /> Dropbox · FTP <em>soon</em>
       </button>
 
-      {p.source.capabilities.browse && (
+      {p.source?.capabilities.browse && (
         <>
           <div className="sl-side-h">Folders</div>
           <ul className="sl-tree">{node('', p.source.label, 0)}</ul>

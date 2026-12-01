@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
-import { Library } from './Library'
+import { Library, Sidebar } from './Library'
 import { Viewer } from './Viewer'
 import { EditorScreen } from './EditorScreen'
 import { desktop } from './desktop'
@@ -371,7 +371,14 @@ export function App() {
             onOpenRecent={(r) => void openRecent(r)}
           />
         ) : (
-          <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} />
+          // Nothing open yet: the library with its sidebar (sources, recents) and the start screen in the middle.
+          // Phones get the start screen alone (it has the same buttons and recents).
+          <div className="sl-lib sl-lib-home">
+            {!mobile && <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpenRecent={(r) => void openRecent(r)} close={() => undefined} />}
+            <section className="sl-lib-main sl-lib-start">
+              <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+            </section>
+          </div>
         )}
       </main>
 
