@@ -40,11 +40,29 @@ export interface Recipe {
   local?: Radial[]
   spots?: Spot[]
   strokes?: Stroke[]
+  /** ShotLab: rotate, flip, straighten and crop. Applied after grading, at output (see geometry.ts). */
+  geometry?: Geometry
   reason?: string
 }
 
 /** Darkens (negative) or lightens (positive) the edges. midpoint/feather 0..100. */
 export interface Vignette { amount: number; midpoint?: number; feather?: number }
+
+/**
+ * ShotLab geometry, applied in this order to the graded photo: quarter turns clockwise, then mirror, then straighten
+ * (the photo turned clockwise by `angle` about the frame's centre), then the crop: a rectangle in that straightened
+ * frame, 0..1. Local edits (radials, spots, strokes) stay in the original photo's coordinates.
+ */
+export interface Geometry {
+  rot?: 1 | 2 | 3
+  flipH?: true
+  flipV?: true
+  /** Degrees, -45..45; positive turns the photo clockwise. */
+  angle?: number
+  crop?: { x: number; y: number; w: number; h: number }
+  /** The crop tool's aspect lock (width / height in pixels); absent = free. */
+  aspect?: number
+}
 
 /** A radial (elliptical by the frame's aspect: a circle in pixels) local adjustment. */
 export interface Radial {
@@ -220,8 +238,32 @@ export function sanitize(r: unknown): Recipe {
       .slice(0, MAX_STROKES)
     if (strokes.length) out.strokes = strokes
   }
+  const geo = sanitizeGeometry(x.geometry)
+  if (geo) out.geometry = geo
   if (typeof x.reason === 'string' && x.reason.trim()) out.reason = x.reason.trim().slice(0, 400)
   return out
+}
+
+/** Clamp untrusted geometry; null when it changes nothing. */
+export function sanitizeGeometry(g: unknown): Geometry | null {
+  if (!g || typeof g !== 'object') return null
+  const x = g as Record<string, any>
+  const out: Geometry = {}
+  if (x.rot === 1 || x.rot === 2 || x.rot === 3) out.rot = x.rot
+  if (x.flipH === true) out.flipH = true
+  if (x.flipV === true) out.flipV = true
+  const a = num(x.angle, -45, 45)
+  if (a) out.angle = Math.round(a * 100) / 100
+  const c = x.crop
+  if (c && typeof c === 'object') {
+    const cx = num(c.x, 0, 0.98) ?? 0, cy = num(c.y, 0, 0.98) ?? 0
+    const cw = Math.min(1 - cx, num(c.w, 0.02, 1) ?? 1), ch = Math.min(1 - cy, num(c.h, 0.02, 1) ?? 1)
+    const r4 = (v: number): number => Math.round(v * 1e4) / 1e4
+    if (cx > 1e-4 || cy > 1e-4 || cw < 0.9999 || ch < 0.9999) out.crop = { x: r4(cx), y: r4(cy), w: r4(cw), h: r4(ch) }
+  }
+  const asp = num(x.aspect, 0.1, 10)
+  if (asp) out.aspect = asp
+  return Object.keys(out).length ? out : null
 }
 
 /** A heal source next to the spot (about two radii away, toward the frame's centre so it stays inside the photo). */
@@ -232,7 +274,7 @@ export function autoSource(sp: { x: number; y: number; r: number }): { sx: numbe
 
 /** The look of a recipe without the per-photo corrections (exposure, white balance) or retouching. Presets store this. */
 export function lookOf(r: Recipe): Recipe {
-  const { exposure: _e, temp: _t, tint: _n, local: _l, spots: _s, strokes: _k, reason: _r, ...look } = r
+  const { exposure: _e, temp: _t, tint: _n, local: _l, spots: _s, strokes: _k, reason: _r, geometry: _g, ...look } = r
   return look
 }
 
@@ -263,7 +305,8 @@ export function withLook(current: Recipe, look: Recipe, wb: { temp?: number; tin
     tint: (wb.tint ?? 0) + (look.tint ?? 0),
     local: current.local,
     spots: current.spots,
-    strokes: current.strokes
+    strokes: current.strokes,
+    geometry: current.geometry
   }
   return sanitize({ ...lookOf(look), ...keep })
 }
@@ -1001,12 +1044,12 @@ export function colourOnly(rc: Recipe): Recipe {
  * through the same per-pixel pipeline as photos (white balance, exposure, tone, curve, mixer, grade, Tonal focus).
  * Vignette, sharpening, clarity, glow and local tools need neighbouring pixels, so a LUT can't hold them.
  */
-export function cubeLut(rc: Recipe, size = 33, title = 'ShotDrop look'): string {
+export function cubeLut(rc: Recipe, size = 33, title = 'ShotLab look'): string {
   const p = prepare(colourOnly(rc), BASE_JPEG)
   const n = Math.max(2, Math.min(65, Math.round(size)))
   const out = new Float32Array(3)
   const lin = new Float32Array(n).map((_, i) => srgbToLinear(i / (n - 1)))
-  const lines = [`TITLE "${title.replace(/"/g, "'").slice(0, 60)}"`, `# Made with ShotDrop`, `LUT_3D_SIZE ${n}`, 'DOMAIN_MIN 0 0 0', 'DOMAIN_MAX 1 1 1']
+  const lines = [`TITLE "${title.replace(/"/g, "'").slice(0, 60)}"`, `# Made with ShotLab`, `LUT_3D_SIZE ${n}`, 'DOMAIN_MIN 0 0 0', 'DOMAIN_MAX 1 1 1']
   // Red changes fastest, then green, then blue (the .cube convention).
   for (let b = 0; b < n; b++)
     for (let g = 0; g < n; g++)

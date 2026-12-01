@@ -2,7 +2,13 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
-    "types": ["vite/client"]
+    "types": ["vite/client"],
+    "baseUrl": ".",
+    "paths": {
+      "@shared/grade": ["../../packages/grade/src/grade.ts"],
+      "@shared/looks": ["../../packages/grade/src/looks.ts"],
+      "@shared/types": ["./src/shot.ts"]
+    }
   },
   "include": ["src"]
 }

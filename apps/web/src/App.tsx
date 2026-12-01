@@ -2,18 +2,50 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { ACCEPT, FolderSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Gallery } from './Gallery'
 import { Viewer } from './Viewer'
+import { EditorScreen } from './EditorScreen'
 import { desktop } from './desktop'
+import { register, setFlag, shotOf } from './lab/library'
+import * as edits from './lab/edits'
+import type { Shot, ShotPatch } from './shot'
 
 let nextId = 1
 const newId = (p: string) => `${p}-${nextId++}`
 
+function useMobile(): boolean {
+  const [m, setM] = useState(() => window.matchMedia('(max-width: 640px)').matches)
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 640px)')
+    const on = () => setM(mq.matches)
+    mq.addEventListener('change', on)
+    return () => mq.removeEventListener('change', on)
+  }, [])
+  return m
+}
+
+interface Toast {
+  id: number
+  text: string
+  tone: 'error' | 'info'
+}
+
 export function App() {
   const [source, setSource] = useState<PhotoSource | null>(null)
   const [listing, setListing] = useState<Listing | null>(null)
-  const [open, setOpen] = useState<number | null>(null)
+  const [shots, setShots] = useState<Shot[]>([])
+  const [edited, setEdited] = useState<Set<number>>(new Set())
+  const [editing, setEditing] = useState<number | null>(null)
+  const [viewing, setViewing] = useState<number | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [toasts, setToasts] = useState<Toast[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
+  const mobile = useMobile()
+
+  const toast = useCallback((text: string, tone: 'error' | 'info' = 'info') => {
+    const id = Date.now() + Math.random()
+    setToasts((t) => [...t.slice(-3), { id, text, tone }])
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'error' ? 6000 : 3500)
+  }, [])
 
   const show = useCallback(async (src: PhotoSource, dir = '') => {
     setError(null)
@@ -23,8 +55,14 @@ export function App() {
         if (old && old !== src) old.close?.()
         return src
       })
+      const s = register(src, l.photos)
       setListing(l)
-      setOpen(null)
+      setShots(s)
+      setEditing(null)
+      setViewing(null)
+      setEdited(new Set())
+      edits.forget()
+      void edits.edited(s.map((x) => x.id)).then((ids) => setEdited(new Set(ids)))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -49,6 +87,27 @@ export function App() {
       setError(e instanceof Error ? e.message : String(e))
     }
   }, [show])
+
+  // Dev only: lets automated checks open a folder handle (e.g. the origin-private file system) without a picker.
+  useEffect(() => {
+    if (!import.meta.env.DEV) return
+    ;(window as unknown as { __shotlab?: unknown }).__shotlab = { openHandle: (h: FileSystemDirectoryHandle) => show(FolderSource.fromHandle(newId('folder'), h)) }
+  }, [show])
+
+  const patch = useCallback((ids: number[], p: ShotPatch) => {
+    if (p.flag !== undefined) setFlag(ids, p.flag)
+    setShots((s) => s.map((x) => shotOf(x.id) ?? x))
+  }, [])
+
+  const onEdited = useCallback((id: number, on: boolean) => {
+    setEdited((s) => {
+      if (s.has(id) === on) return s
+      const n = new Set(s)
+      if (on) n.add(id)
+      else n.delete(id)
+      return n
+    })
+  }, [])
 
   // Drag and drop anywhere: files (all browsers, Electron) or a whole folder (Chromium, Electron).
   useEffect(() => {
@@ -96,24 +155,33 @@ export function App() {
   }, [addFiles, show])
 
   const photos = listing?.photos ?? []
+  const open = (i: number) => {
+    const p = photos[i]
+    const s = shots[i]
+    if (!p || !s) return
+    if (p.kind === 'video') setViewing(i)
+    else setEditing(s.id)
+  }
 
   return (
-    <div className="app">
-      <header className="bar">
-        <div className="brand">
+    <div className="sl-app">
+      <header className="sl-bar">
+        <div className="sl-brand">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" strokeWidth="2.5" />
             <circle cx="16" cy="16" r="3" fill="currentColor" />
           </svg>
-          <span>ShotLab</span>
-          {desktop && <span className="tag">Desktop</span>}
+          <span>
+            Shot<b>Lab</b>
+          </span>
+          {desktop && <span className="sl-tag">Desktop</span>}
         </div>
-        <div className="actions">
-          <button className="btn" onClick={() => fileInput.current?.click()}>
+        <div className="sl-actions">
+          <button className="sl-btn" onClick={() => fileInput.current?.click()}>
             Open photos
           </button>
           {canOpenFolders() && (
-            <button className="btn ghost" onClick={openFolder}>
+            <button className="sl-btn sl-ghost" onClick={openFolder}>
               Open folder
             </button>
           )}
@@ -132,49 +200,72 @@ export function App() {
       </header>
 
       {error && (
-        <div className="error" role="alert">
+        <div className="sl-error" role="alert">
           {error}
-          <button className="link" onClick={() => setError(null)}>
+          <button className="sl-link" onClick={() => setError(null)}>
             Dismiss
           </button>
         </div>
       )}
 
-      {source && listing ? (
-        <Gallery source={source} listing={listing} onNavigate={(dir) => show(source, dir)} onOpen={setOpen} />
-      ) : (
-        <Empty onPick={() => fileInput.current?.click()} onFolder={canOpenFolders() ? openFolder : undefined} />
+      <main className="sl-main">
+        {source && listing ? (
+          <Gallery source={source} listing={listing} shots={shots} edited={edited} onNavigate={(dir) => show(source, dir)} onOpen={open} />
+        ) : (
+          <Empty onPick={() => fileInput.current?.click()} onFolder={canOpenFolders() ? openFolder : undefined} />
+        )}
+      </main>
+
+      {source && editing !== null && (
+        <EditorScreen
+          source={source}
+          shots={shots}
+          id={editing}
+          edited={edited}
+          mobile={mobile}
+          onSelect={setEditing}
+          onClose={() => setEditing(null)}
+          onEdited={onEdited}
+          onPatch={patch}
+          toast={toast}
+        />
       )}
 
-      {source && open !== null && photos[open] && (
-        <Viewer source={source} photos={photos} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />
-      )}
+      {source && viewing !== null && photos[viewing] && <Viewer source={source} photos={photos} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />}
 
       {dragging && (
-        <div className="dropzone" aria-hidden="true">
+        <div className="sl-dropzone" aria-hidden="true">
           <div>Drop photos or a folder</div>
         </div>
       )}
+
+      <div className="toasts" aria-live="polite">
+        {toasts.map((t) => (
+          <div key={t.id} className={`toast ${t.tone === 'error' ? 'error' : ''}`}>
+            {t.text}
+          </div>
+        ))}
+      </div>
     </div>
   )
 }
 
 function Empty({ onPick, onFolder }: { onPick: () => void; onFolder?: () => void }) {
   return (
-    <main className="empty">
-      <h1>Open something to edit</h1>
+    <div className="sl-empty">
+      <h1>Open something to develop</h1>
       <p>Pick photos from this device (on a phone that includes your photo library and camera), drag them in, or open a whole folder.</p>
-      <div className="actions">
-        <button className="btn" onClick={onPick}>
+      <div className="sl-actions">
+        <button className="sl-btn" onClick={onPick}>
           Open photos
         </button>
         {onFolder && (
-          <button className="btn ghost" onClick={onFolder}>
+          <button className="sl-btn sl-ghost" onClick={onFolder}>
             Open folder
           </button>
         )}
       </div>
-      <p className="muted">Google Drive, Dropbox, FTP and a live ShotDrop are on the way. Your photos stay on your device: nothing is uploaded.</p>
-    </main>
+      <p className="muted">Your photos stay on your device: decoding, editing and export all run here. Google Drive, Dropbox, FTP and a live ShotDrop are on the way.</p>
+    </div>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { usePhotoUrl } from './useBlobUrl'
 
@@ -10,12 +10,29 @@ interface Props {
   onClose: () => void
 }
 
-/** Full-size view with previous/next. The editor (packages/grade + gl.ts) mounts here in phase 1. */
+/** Plain viewer for what the editor can't open yet (video). */
 export function Viewer({ source, photos, index, onIndex, onClose }: Props) {
   const photo = photos[index]!
   const { url, failed } = usePhotoUrl(source, photo)
+  const [videoUrl, setVideoUrl] = useState<string | null>(null)
   const prev = index > 0 ? () => onIndex(index - 1) : undefined
   const next = index < photos.length - 1 ? () => onIndex(index + 1) : undefined
+
+  useEffect(() => {
+    if (photo.kind !== 'video') return
+    let made: string | null = null
+    let live = true
+    void source.read(photo).then((b) => {
+      if (!live) return
+      made = URL.createObjectURL(b)
+      setVideoUrl(made)
+    })
+    return () => {
+      live = false
+      if (made) URL.revokeObjectURL(made)
+      setVideoUrl(null)
+    }
+  }, [source, photo])
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -28,32 +45,34 @@ export function Viewer({ source, photos, index, onIndex, onClose }: Props) {
   }, [onClose, prev, next])
 
   return (
-    <div className="viewer" role="dialog" aria-modal="true" aria-label={photo.name}>
-      <header className="bar">
-        <button className="btn ghost" onClick={onClose}>
-          Back
+    <div className="sl-viewer" role="dialog" aria-modal="true" aria-label={photo.name}>
+      <header className="sl-bar">
+        <button className="sl-btn sl-ghost" onClick={onClose}>
+          ‹ Gallery
         </button>
-        <div className="title">
+        <div className="sl-title">
           <strong>{photo.name}</strong>
           <span className="muted">
             {index + 1} of {photos.length}
             {photo.size ? ` · ${(photo.size / 1e6).toFixed(1)} MB` : ''}
           </span>
         </div>
-        <div className="actions">
-          <button className="btn ghost" onClick={prev} disabled={!prev} aria-label="Previous photo">
+        <div className="sl-actions">
+          <button className="sl-btn sl-ghost" onClick={prev} disabled={!prev} aria-label="Previous">
             ‹
           </button>
-          <button className="btn ghost" onClick={next} disabled={!next} aria-label="Next photo">
+          <button className="sl-btn sl-ghost" onClick={next} disabled={!next} aria-label="Next">
             ›
           </button>
         </div>
       </header>
-      <div className="stage">
-        {url ? (
+      <div className="sl-stage">
+        {photo.kind === 'video' ? (
+          videoUrl ? <video src={videoUrl} controls playsInline /> : <p>Loading…</p>
+        ) : url ? (
           <img src={url} alt={photo.name} />
         ) : (
-          <p className="muted">{failed ? 'Could not read this file.' : photo.kind === 'raw' ? 'RAW files open once the WASM decoder lands (roadmap phase 2).' : photo.kind === 'video' ? 'Video arrives in a later phase.' : 'Loading…'}</p>
+          <p>{failed ? 'Could not read this file.' : 'Loading…'}</p>
         )}
       </div>
     </div>

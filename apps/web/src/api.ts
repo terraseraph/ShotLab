@@ -1,0 +1,192 @@
+/**
+ * The editor UI (components/Edit.tsx, components/edit/*) comes from ShotDrop, where `api` talks to ShotDrop's local
+ * server. In ShotLab the same calls run in the browser against the open PhotoSource: recipes live in sidecars,
+ * the working image is decoded here, export renders on this device's GPU. Signatures match ShotDrop's api.ts.
+ */
+import { autoRecipe, BASE_JPEG, BASE_RAW, cubeLut, lookOf, matchRecipe, sanitize, withLook, type Recipe } from '@shotlab/grade'
+import type { Shot } from './shot'
+import * as edits from './lab/edits'
+import { statsOf, toSdw1, workingImage } from './lab/decode'
+import { renderPhoto, type ExportFormat } from './lab/render'
+import { allIds, entry, source } from './lab/library'
+import { idb } from './lab/idb'
+
+export type { GradeState, Version } from './lab/edits'
+export interface VideoState { duration: number; width: number; height: number; fps: number; t: number; keys: number[] }
+export interface Preset { id: number; name: string; recipe: Recipe; full?: boolean }
+export interface GradeJob { id: number; kind: 'apply' | 'export'; total: number; done: number; failed: number; errors: string[]; status: 'running' | 'done' | 'cancelled'; paths: string[] }
+export interface AiModel { id: string; provider: 'anthropic' | 'nous'; model: string; label: string }
+export interface AiState { providers: Record<'anthropic' | 'nous', { configured: boolean; fromEnv: boolean }>; models: AiModel[] }
+
+/** ShotDrop's Electron bridge (native Save dialog, reveal in folder). ShotLab saves through its sources instead. */
+export const desktop: { saveAs?: (name: string) => Promise<string | null>; reveal: (path: string) => Promise<void> } | null = null
+/** ShotDrop: "this UI is a remote browser of a ShotDrop on another PC". Not a thing in ShotLab. */
+export const isRemote = false
+/** ShotLab: AI (assistant, AI looks, pins) is hidden until phase 4. */
+export const aiEnabled = false
+
+const later = (what: string): Promise<never> => Promise.reject(new Error(`${what} isn't in ShotLab yet (see the roadmap).`))
+const base = (id: number) => (entry(id).photo.kind === 'raw' ? BASE_RAW : BASE_JPEG)
+const safeName = (s: string): string => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_').trim().slice(0, 60) || 'edit'
+const extOf = (f: ExportFormat): string => (f === 'tiff' ? 'tif' : 'jpg')
+
+// ---- export
+async function exportOne(id: number, format: ExportFormat, quality = 90, version?: { name: string | null; recipe: Recipe }): Promise<string> {
+  const { photo, shot } = entry(id)
+  const vname = version ? version.name : await edits.activeName(id)
+  const recipe = version ? version.recipe : (await edits.get(id)).recipe
+  const file = `${shot.name}_${vname ? safeName(vname) : 'edit'}.${extOf(format)}`
+  const blob = await renderPhoto(id, recipe, format, quality / 100)
+  await source().saveCopy(photo, file, blob)
+  return [photo.dir, 'Edited', file].filter(Boolean).join('/')
+}
+
+// ---- jobs (batch apply / export), polled by the UI like ShotDrop's server jobs
+const jobs = new Map<number, GradeJob>()
+let nextJob = 1
+function startJob(kind: GradeJob['kind'], items: number[], work: (id: number, job: GradeJob) => Promise<string | void>): GradeJob {
+  const job: GradeJob = { id: nextJob++, kind, total: items.length, done: 0, failed: 0, errors: [], status: 'running', paths: [] }
+  jobs.set(job.id, job)
+  void (async () => {
+    for (const id of items) {
+      if (job.status !== 'running') break
+      try {
+        const path = await work(id, job)
+        if (path) job.paths.push(path)
+      } catch (e) {
+        job.failed++
+        job.errors.push(`${entry(id).shot.name}: ${(e as Error).message}`)
+      }
+      job.done++
+    }
+    if (job.status === 'running') job.status = 'done'
+    setTimeout(() => jobs.delete(job.id), 10 * 60_000)
+  })()
+  return { ...job }
+}
+
+// ---- presets (this browser)
+const PRESETS = 'presets'
+async function readPresets(): Promise<Preset[]> {
+  return ((await idb.get<Preset[]>(PRESETS)) ?? []).map((p) => ({ ...p, recipe: sanitize(p.recipe) }))
+}
+
+// Object URLs for the stage's blurred placeholder, made when a photo's file is first read.
+const thumbs = new Map<number, string>()
+const BLANK = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+
+export const api = {
+  // Edit mode: recipes, the working image, auto grade, export.
+  grade: (id: number) => edits.get(id),
+  saveGrade: (id: number, recipe: Recipe) => edits.set(id, recipe, { by: 'user' }),
+  async autoGrade(id: number) {
+    const cur = (await edits.get(id)).recipe
+    const rc = autoRecipe(await statsOf(id), base(id))
+    return edits.set(id, { ...rc, local: cur.local, spots: cur.spots, strokes: cur.strokes, geometry: cur.geometry }, { by: 'auto' })
+  },
+  aiGrade: (_id: number, _b: { model?: string; look?: string }) => later('AI'),
+  exportGrade: async (id: number, b: { format: ExportFormat; quality?: number }) => ({ path: await exportOne(id, b.format, b.quality) }),
+  saveGradeAs: (_id: number, _b: { format: ExportFormat; quality?: number; file: string }): Promise<{ path: string }> => later('Save as'),
+  /** ShotLab: the full-size edit as a file to download or share (ShotDrop returns a URL to its server instead). */
+  async gradeBlob(id: number, format: ExportFormat): Promise<Blob> {
+    return renderPhoto(id, (await edits.get(id)).recipe, format)
+  },
+  edited: () => edits.edited(allIds()),
+  aiSuggest: (_id: number, _b: { model?: string }): Promise<{ chips: { label: string; ask: string }[]; model: string }> => later('AI'),
+  aiLooks: (_id: number, _b: { model?: string; theme?: string }): Promise<{ looks: { name: string; description: string; recipe: Recipe }[]; model: string }> => later('AI'),
+  aiRefine: (_id: number, _b: { model?: string; note: string; look?: string; history?: string[]; pins?: { x: number; y: number; note: string }[] }): Promise<edits.GradeState> => later('AI'),
+  aiEdit: (_id: number, _b: { model?: string; note?: string; look?: string; passes?: number; pins?: { x: number; y: number; note: string }[] }): Promise<edits.GradeState & { passes: number }> => later('AI'),
+  aiRetouch: (_id: number, _b: { model?: string; note?: string; look?: string; passes?: number }): Promise<edits.GradeState & { passes: number }> => later('AI'),
+
+  /** Applies one photo's edit to others: 'match' solves exposure and white balance per photo; 'look' only the look. */
+  applyGrade(from: number, ids: number[], mode: 'match' | 'look') {
+    return startJob('apply', ids.filter((i) => i !== from), async (id) => {
+      const hero = (await edits.get(from)).recipe
+      const target = (await edits.get(id)).recipe
+      const keep = { local: target.local, spots: target.spots, strokes: target.strokes, geometry: target.geometry }
+      if (mode === 'look') return void (await edits.set(id, withLook(target, hero, target), { by: 'user' }))
+      const m = matchRecipe({ ...lookOf(hero), exposure: hero.exposure, temp: hero.temp, tint: hero.tint }, await statsOf(from), await statsOf(id))
+      await edits.set(id, { ...m, ...keep, reason: undefined }, { by: 'match' })
+    })
+  },
+  exportBatch: (ids: number[], format: ExportFormat) => startJob('export', ids, (id) => exportOne(id, format)),
+  gradeJob: async (jid: number) => {
+    const j = jobs.get(jid)
+    if (!j) throw new Error('That job has finished')
+    return { ...j, errors: [...j.errors], paths: [...j.paths] }
+  },
+  cancelGradeJob: async (jid: number) => {
+    const j = jobs.get(jid)
+    if (j && j.status === 'running') j.status = 'cancelled'
+    return { ok: true }
+  },
+
+  // Versions
+  versions: (id: number) => edits.versions(id),
+  versionCounts: async () => {
+    const out: Record<number, number> = {}
+    for (const id of allIds()) {
+      const n = (await edits.versions(id)).length
+      if (n > 1) out[id] = n
+    }
+    return out
+  },
+  addVersion: (id: number, name: string, from: 'current' | 'blank') => edits.addVersion(id, name, from),
+  switchVersion: (id: number, vid: number) => edits.switchVersion(id, vid),
+  renameVersion: (id: number, vid: number, name: string) => edits.renameVersion(id, vid, name),
+  deleteVersion: (id: number, vid: number) => edits.deleteVersion(id, vid),
+  async exportVersions(id: number, b: { format: ExportFormat; quality?: number }) {
+    const vs = await edits.versionRecipes(id)
+    let i = 0
+    return startJob('export', vs.map(() => id), (pid) => exportOne(pid, b.format, b.quality, vs[i++]))
+  },
+
+  // Video (later phase)
+  video: (_id: number): Promise<VideoState> => later('Video'),
+  setVideo: (_id: number, _b: { t?: number; keys?: number[] }): Promise<VideoState> => later('Video'),
+  autoKeys: (_id: number): Promise<VideoState> => later('Video'),
+  exportVideo: (_id: number): Promise<GradeJob> => later('Video'),
+
+  // LUTs
+  saveCube: (_b: { recipe: Recipe; name: string; file: string }): Promise<{ path: string }> => later('Save as'),
+  cubeText: async (recipe: Recipe, name: string) => cubeLut(recipe, 33, name),
+
+  // Presets
+  presets: () => readPresets(),
+  async addPreset(name: string, recipe: Recipe, full = false, local = false): Promise<Preset> {
+    // Local edits (radials, spot fixes, dodge & burn) sit on one photo's places: only kept when asked for.
+    // Crop and rotation belong to one photo too: never in a preset.
+    const { reason: _r, geometry: _g, ...all } = sanitize(recipe)
+    const { local: _l, spots: _s, strokes: _k, ...global } = all
+    const rc = !full ? lookOf(all) : local ? all : global
+    const list = await readPresets()
+    const p: Preset = { id: Math.max(0, ...list.map((x) => x.id)) + 1, name: name.trim().slice(0, 40) || 'My look', recipe: rc, full }
+    await idb.set(PRESETS, [...list, p])
+    return p
+  },
+  async deletePreset(pid: number) {
+    await idb.set(PRESETS, (await readPresets()).filter((p) => p.id !== pid))
+    return { ok: true }
+  },
+
+  // AI (phase 4): no models, so the UI keeps the assistant closed.
+  chips: async (): Promise<{ id: number; label: string; ask: string }[]> => [],
+  addChip: (_label: string, _ask: string): Promise<{ id: number; label: string; ask: string }> => later('AI'),
+  deleteChip: (_cid: number): Promise<{ ok: boolean }> => later('AI'),
+  aiState: async (): Promise<AiState> => ({ providers: { anthropic: { configured: false, fromEnv: false }, nous: { configured: false, fromEnv: false } }, models: [] }),
+  setAiKey: (_provider: 'anthropic' | 'nous', _key: string): Promise<AiState> => later('AI'),
+
+  async working(id: number, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const img = await workingImage(id)
+    if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
+    if (!thumbs.has(id)) {
+      const { photo } = entry(id)
+      void source()
+        .read(photo)
+        .then((b) => thumbs.set(id, URL.createObjectURL(b)))
+        .catch(() => undefined)
+    }
+    return toSdw1(img)
+  },
+  thumbUrl: (s: Shot) => thumbs.get(s.id) ?? BLANK
+}

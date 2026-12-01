@@ -4,6 +4,7 @@
 // Passes: grade (spot heal, radials, the per-pixel pipeline) -> D (RGBA8, image size)
 //         [detail only] D -> small blur Bs (full size); D -> quarter size -> large blur Bl
 //         final: detail (sharpen, clarity, local blur) + vignette -> canvas
+import type { GeoView } from './geometry'
 import { DB_EV, FILL_SAMPLES, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, strokeSvgs, type Prepared, type Sampler, type Stroke } from './grade'
 
 // Source image rows are top-first; flip once when reading it so every framebuffer after is upright GL-style.
@@ -230,13 +231,19 @@ uniform float uClarity;
 uniform float uGlow;
 uniform vec3 uVig;
 uniform vec4 uShow; // 7 vignette, 8 sharpen, 9 clarity, 10 glow (see FRAG_GRADE)
+// ShotLab geometry: output position (0..1, y down) -> source position. Off = the photo as it is.
+uniform int uGeoOn;
+uniform mat3 uGeo;
 ${COMMON}
 void main() {
-  vec3 c = texture(uD, vUv).rgb;
-  vec2 img = vec2(vUv.x, 1.0 - vUv.y); // image coordinates, y down
+  vec2 o = vec2(vUv.x, 1.0 - vUv.y); // output coordinates, y down
+  vec2 img = uGeoOn == 1 ? (uGeo * vec3(o, 1.0)).xy : o; // source image coordinates, y down
+  if (img.x < 0.0 || img.y < 0.0 || img.x > 1.0 || img.y > 1.0) { outColor = vec4(0.05, 0.05, 0.05, 1.0); return; }
+  vec2 uv = vec2(img.x, 1.0 - img.y);
+  vec3 c = texture(uD, uv).rgb;
   float showW = 0.0;
   if (uDetail == 1) {
-    vec3 bs = texture(uBs, vUv).rgb, bl = texture(uBl, vUv).rgb;
+    vec3 bs = texture(uBs, uv).rgb, bl = texture(uBl, uv).rgb;
     float y0 = lum(c), mid0 = 1.0 - (2.0 * y0 - 1.0) * (2.0 * y0 - 1.0);
     if (uShow.x == 8.0) showW = clamp(length(c - bs) * 14.0, 0.0, 1.0);
     else if (uShow.x == 9.0) showW = clamp(length(c - bl) * 5.0 * mid0, 0.0, 1.0);
@@ -258,7 +265,7 @@ void main() {
     }
   }
   if (uVig.x != 0.0 || uShow.x == 7.0) {
-    vec2 d = (img - 0.5) * 2.0;
+    vec2 d = (o - 0.5) * 2.0; // ShotLab: post-crop vignette (follows the output frame)
     float rr = sqrt(dot(d, d) / 2.0);
     float e = smoothstep(uVig.y, min(1.4, uVig.y + max(0.05, uVig.z)), rr);
     if (uShow.x == 7.0) showW = e;
@@ -326,6 +333,7 @@ export class GradeGL {
   private dbOn = false
   private targets: Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl', Target> | null = null
   private size = { w: 0, h: 0 }
+  private qDiv = 4
   /** "Show what this affects" mode for the preview (see uShow): [mode, hue]. */
   show: [number, number] = [0, 0]
 
@@ -426,7 +434,10 @@ export class GradeGL {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     this.freeTargets()
-    const qw = Math.max(1, Math.round(w.width / 4)), qh = Math.max(1, Math.round(w.height / 4))
+    // ShotLab: the large blur runs on a reduced copy whose size keeps its sigma under the blur shader's cap (5.3px),
+    // so clarity and glow look the same on a full-size export as on the 2048px preview (where this stays /4).
+    this.qDiv = Math.max(4, Math.ceil((SIGMA_LARGE * Math.max(w.width, w.height)) / 5.3))
+    const qw = Math.max(1, Math.round(w.width / this.qDiv)), qh = Math.max(1, Math.round(w.height / this.qDiv))
     this.targets = {
       d: this.target(w.width, w.height),
       bsTmp: this.target(w.width, w.height),
@@ -441,7 +452,7 @@ export class GradeGL {
     const gl = this.gl
     gl.useProgram(prog)
     gl.bindFramebuffer(gl.FRAMEBUFFER, to ? to.fb : null)
-    gl.viewport(0, 0, to ? to.w : this.size.w, to ? to.h : this.size.h)
+    gl.viewport(0, 0, to ? to.w : this.canvas.width, to ? to.h : this.canvas.height)
     inputs.forEach((t, i) => {
       gl.activeTexture(gl.TEXTURE0 + i)
       gl.bindTexture(gl.TEXTURE_2D, t)
@@ -467,8 +478,15 @@ export class GradeGL {
     gl.uniform1i(this.loc(prog, 'uLocalCount'), p.localCount)
   }
 
-  draw(p: Prepared): void {
+  /** Draws the graded photo. ShotLab: `view` (geometry.ts) turns, mirrors, straightens and crops it at output;
+   *  the canvas takes the output's size. */
+  draw(p: Prepared, view: GeoView | null = null): void {
     if (!this.size.w || !this.targets) return
+    const ow = view ? view.w : this.size.w, oh = view ? view.h : this.size.h
+    if (this.canvas.width !== ow || this.canvas.height !== oh) {
+      this.canvas.width = ow
+      this.canvas.height = oh
+    }
     const gl = this.gl, t = this.targets, long = Math.max(this.size.w, this.size.h)
     // 1. grade
     const g = this.progs.grade
@@ -501,7 +519,7 @@ export class GradeGL {
     if (p.detail) {
       this.blur(t.d, t.bsTmp, t.bs, Math.max(0.8, SIGMA_SMALL * long))
       this.pass(this.progs.copy, t.q, [t.d.tex], ['uSrc'])
-      this.blur(t.q, t.blTmp, t.bl, (SIGMA_LARGE * long) / 4)
+      this.blur(t.q, t.blTmp, t.bl, (SIGMA_LARGE * long) / this.qDiv)
     }
     // 3. final
     const f = this.progs.final
@@ -512,13 +530,15 @@ export class GradeGL {
     gl.uniform1f(this.loc(f, 'uGlow'), p.glow)
     gl.uniform4f(this.loc(f, 'uShow'), this.show[0], this.show[1], 0, 0)
     gl.uniform3f(this.loc(f, 'uVig'), p.vignette[0], p.vignette[1], p.vignette[2])
+    gl.uniform1i(this.loc(f, 'uGeoOn'), view ? 1 : 0)
+    if (view) gl.uniformMatrix3fv(this.loc(f, 'uGeo'), false, view.m)
     this.shared(f, p)
     this.pass(f, null, [t.d.tex, t.bs.tex, t.bl.tex], ['uD', 'uBs', 'uBl'])
   }
 
   /** Display-space luminance histogram of what's on screen (64 bins, 0-100 like Shot.histogram) + % clipped. */
   histogram(): { bins: number[]; clipped: number } {
-    const gl = this.gl, { w, h } = this.size
+    const gl = this.gl, w = this.size.w ? this.canvas.width : 0, h = this.canvas.height
     if (!w) return { bins: [], clipped: 0 }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     const px = new Uint8Array(w * h * 4)

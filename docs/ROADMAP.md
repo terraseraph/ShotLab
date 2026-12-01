@@ -24,24 +24,36 @@ own Edit mode gets fixes only from now on, and later uses this repo's packages i
 - [x] Gallery with folders and breadcrumbs, full-size viewer with previous/next
 - [x] Electron shell (sandboxed, context-isolated), `pathForFile` bridge, electron-builder targets for Windows/macOS/Linux
 
-## Phase 1: the editor, for JPEG/PNG
+## Phase 1: the editor, for JPEG/PNG ✅
 
-Port ShotDrop's `Edit.tsx` and `components/edit/*` onto `PhotoSource`, replacing ShotDrop's `Shot`/`api` with the source and a
-local editing session.
+ShotDrop's `Edit.tsx` and `components/edit/*` are copied in with ShotDrop's folder layout and import paths (`@shared/*` is
+aliased to `packages/grade` and `src/shot.ts`), so they stay diffable against ShotDrop. `src/api.ts` gives them the same `api`
+they expect, backed by the open `PhotoSource` and `src/lab/*` instead of ShotDrop's server. ShotLab-only changes in those
+files are marked `ShotLab`.
 
-- [ ] GPU live preview (`gl.ts`) in the viewer
-- [ ] **Develop:** exposure, temp/tint, contrast, highlights/shadows/whites/blacks, vibrance/saturation
-- [ ] Tone curve, HSL per band, colour-grade wheels (shadows/mids/highlights + balance)
-- [ ] Sharpen, clarity, glow, vignette (amount/midpoint/feather), tonal focus
-- [ ] **New: crop, straighten, rotate, flip.** ShotDrop never had these.
-- [ ] Before/after (Eye), zoom + minimap, histogram, filmstrip, undo/redo, keyboard shortcuts, copy/paste recipe
-- [ ] Looks (about 30 built in) with Strength, tones and Colour pop; saved presets; auto grade
-- [ ] Versions per photo (create, switch, rename, delete)
-- [ ] Save the recipe to the sidecar (debounced), reload it on open, handle "changed elsewhere" (compare `updatedAt`, offer reload or keep)
-- [ ] **Export through the GPU:** full-resolution render, tiled above the GPU's max texture size (8192px on many GPUs),
-      encoded in a worker (OffscreenCanvas `convertToBlob` for JPEG; a small TIFF writer for 16-bit). Saved to `Edited/` or downloaded.
-      Replaces ShotDrop's separate CPU/`sharp` path, so there's one pipeline instead of two.
-- [ ] Sidecars for picked files persist in IndexedDB (keyed by name + size + mtime)
+- [x] GPU live preview (`gl.ts`), working image decoded in the browser (2048px, linear 16-bit, like ShotDrop's)
+- [x] **Develop:** exposure, temp/tint, contrast, highlights/shadows/whites/blacks, vibrance/saturation
+- [x] Tone curve, HSL per band, colour-grade wheels (shadows/mids/highlights + balance)
+- [x] Sharpen, clarity, glow, vignette (amount/midpoint/feather), tonal focus
+- [x] **New: crop, straighten, rotate, flip** (Crop tool; `geometry` in the recipe, applied in the final shader pass;
+      aspect presets, rule-of-thirds frame, crop kept clear of the corners a straighten opens up)
+- [x] Before/after, zoom + minimap, histogram, filmstrip (with Picks / Edited filters and multi-select), undo/redo,
+      keyboard shortcuts (← → between photos, P / X / U flags), copy/paste recipe
+- [x] Looks (about 30 built in) with Strength, tones and Colour pop; saved presets (IndexedDB); Auto (quick fix)
+- [x] Versions per photo (create, switch, rename, delete, export all)
+- [x] Recipe saved to `_edits/<photo>.json` as you go and loaded on open; picked files keep theirs in IndexedDB
+- [x] **Export through the GPU:** full size, same shaders as the preview (checked: preview and export match), JPEG or TIFF,
+      saved to `Edited/<name>_edit.jpg` (or `_<version>.jpg`) or downloaded. The large blur is resized so clarity and glow
+      look the same at full size as on the 2048px preview.
+- [x] Came along with the port: local tools (radials, heal/fill spots, dodge & burn), batch apply/match and batch export,
+      `.cube` LUT export
+
+Still open from phase 1:
+- [ ] "Changed elsewhere": re-read a sidecar when the window regains focus; if its `updatedAt` is newer, offer reload or keep
+- [ ] Tiled export above the GPU's max texture size (today the export is scaled to fit it: 16384px on most desktops, 8192px on some)
+- [ ] Encode in a worker (export runs on the main thread: about 0.1–1.5 s for 2–12 MP)
+- [ ] The Local tool shows the uncropped photo (its overlays work in the photo's own coordinates); split compare ignores the crop
+- [ ] Pick / reject flags are kept for the session only (XMP in phase 5)
 
 ## Phase 2: RAW in the browser
 
@@ -81,15 +93,16 @@ Optional, website:
 
 ## Phase 5: retouch, batch, extras
 
-- [ ] Local tools: radial adjustments, heal/fill spots (oval), dodge/burn strokes
-- [ ] Batch: apply or match a recipe across a selection; batch export queue in workers with progress and cancel
-- [ ] Export versions; `.cube` LUT export
+- [x] Local tools: radial adjustments, heal/fill spots (oval), dodge/burn strokes (ported in phase 1)
+- [x] Batch: apply or match a recipe across a selection; batch export with progress and cancel (ported; move rendering to workers)
+- [x] Export versions; `.cube` LUT export
 - [ ] Star ratings and pick flags read from and written to XMP, shown in the gallery (no culling workflow, which stays in ShotDrop)
 - [ ] Optional Lightroom-compatible XMP alongside the sidecar (ShotDrop's `core/xmp.ts` maps the shared fields)
 
 ## Phase 6: ShotDrop integration
 
-- [ ] ShotDrop reads and writes `_edits/` sidecars as the record, with SQLite as a cache
+- [ ] ShotDrop reads and writes `_edits/` sidecars as the record, with SQLite as a cache. It must keep fields it doesn't
+      know (ShotDrop's `sanitize` drops them today), above all `geometry`, or a ShotDrop save would undo a ShotLab crop
 - [ ] ShotDrop serves the editor's HTTP needs: CORS for the editor's origins, pairing, https through its tunnel for LAN/remote use
 - [ ] Publish `@shotlab/grade` (and the editor UI package) to GitHub Packages; ShotDrop's Edit mode uses them and drops its copy
 

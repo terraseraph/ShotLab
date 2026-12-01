@@ -10,8 +10,12 @@ this device, a local folder, Google Drive, Dropbox, FTP or a live ShotDrop, edit
 Originals are never modified. Edits are saved as `_edits/<photo>.json` beside them and copies go to `Edited/`, a format
 ShotDrop will share.
 
-Status: **phase 0, scaffold.** Open photos / folders, gallery and viewer work; the editor port is phase 1.
+Status: **phase 1 done.** The full editor works on JPEG/PNG/WebP in the browser: develop, colour, detail, looks, presets,
+versions, local tools, crop/straighten/rotate/flip, batch apply, and full-size GPU export into `Edited/`. RAW is phase 2.
 See [docs/ROADMAP.md](docs/ROADMAP.md).
+
+The editor UI in `apps/web/src/components/` is shared with ShotDrop (same files, same import paths); ShotLab-only changes
+there are marked `ShotLab`. `apps/web/src/api.ts` stands in for ShotDrop's server.
 
 ## Develop
 
