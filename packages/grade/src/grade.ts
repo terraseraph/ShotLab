@@ -42,6 +42,8 @@ export interface Recipe {
   strokes?: Stroke[]
   /** ShotLab: rotate, flip, straighten and crop. Applied after grading, at output (see geometry.ts). */
   geometry?: Geometry
+  /** ShotLab: noise reduction before grading, 0..100. Unset = the base's default (RAW: colour 25); 0 is kept. */
+  denoise?: { luma?: number; color?: number }
   reason?: string
 }
 
@@ -240,6 +242,14 @@ export function sanitize(r: unknown): Recipe {
   }
   const geo = sanitizeGeometry(x.geometry)
   if (geo) out.geometry = geo
+  if (x.denoise && typeof x.denoise === 'object') {
+    // 0 is a choice here (it overrides the RAW default), so it is kept, unlike other neutral values.
+    const l = num(x.denoise.luma, 0, 100), c = num(x.denoise.color, 0, 100)
+    const d: NonNullable<Recipe['denoise']> = {}
+    if (l !== undefined) d.luma = Math.round(l)
+    if (c !== undefined) d.color = Math.round(c)
+    if (Object.keys(d).length) out.denoise = d
+  }
   if (typeof x.reason === 'string' && x.reason.trim()) out.reason = x.reason.trim().slice(0, 400)
   return out
 }
@@ -274,7 +284,7 @@ export function autoSource(sp: { x: number; y: number; r: number }): { sx: numbe
 
 /** The look of a recipe without the per-photo corrections (exposure, white balance) or retouching. Presets store this. */
 export function lookOf(r: Recipe): Recipe {
-  const { exposure: _e, temp: _t, tint: _n, local: _l, spots: _s, strokes: _k, reason: _r, geometry: _g, ...look } = r
+  const { exposure: _e, temp: _t, tint: _n, local: _l, spots: _s, strokes: _k, reason: _r, geometry: _g, denoise: _d, ...look } = r
   return look
 }
 
@@ -306,7 +316,8 @@ export function withLook(current: Recipe, look: Recipe, wb: { temp?: number; tin
     local: current.local,
     spots: current.spots,
     strokes: current.strokes,
-    geometry: current.geometry
+    geometry: current.geometry,
+    denoise: current.denoise
   }
   return sanitize({ ...lookOf(look), ...keep })
 }
@@ -421,14 +432,22 @@ export function wheelRgb(w: Wheel | undefined): [number, number, number] {
 
 /** Source-dependent starting point under the recipe. A camera JPEG already has the maker's tone curve; a linear RAW
  *  decode gets a baseline exposure and a gentle default film curve, as Lightroom's defaults do. */
-export interface Base { ev: number; curve?: [number, number][] }
+/** ShotLab: `denoise` = the noise reduction a photo gets until its recipe says otherwise (RAW: colour 25, as Lightroom). */
+export interface Base { ev: number; curve?: [number, number][]; denoise?: { luma: number; color: number } }
 export const BASE_JPEG: Base = { ev: 0 }
-export const BASE_RAW: Base = { ev: 1.0, curve: [[0, 0], [0.1, 0.075], [0.3, 0.32], [0.55, 0.62], [0.8, 0.87], [1, 1]] }
+export const BASE_RAW: Base = { ev: 1.0, curve: [[0, 0], [0.1, 0.075], [0.3, 0.32], [0.55, 0.62], [0.8, 0.87], [1, 1]], denoise: { luma: 0, color: 25 } }
+
+/** The noise reduction in effect, 0..100 each: the recipe's, else the base's default. */
+export function denoiseOf(rc: Recipe, base: Base): { luma: number; color: number } {
+  return { luma: rc.denoise?.luma ?? base.denoise?.luma ?? 0, color: rc.denoise?.color ?? base.denoise?.color ?? 0 }
+}
 
 export const TONE_LUT_SIZE = 4096
 
 /** Everything the per-pixel stage needs, precomputed once per recipe. The shader gets exactly these as uniforms. */
 export interface Prepared {
+  /** ShotLab: noise reduction 0..1, luminance and colour (GPU only; see gl.ts FRAG_NR). */
+  denoise: [number, number]
   gains: [number, number, number] // WB x exposure, linear
   toneLut: Float32Array // TONE_LUT_SIZE entries, display -> display
   bands: Float32Array // 8 x [centre, h, s, l]
@@ -486,7 +505,9 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
   sp.forEach((p, i) => spots.set([p.x, p.y, p.r, p.mode === 'fill' ? 1 : 0, p.sx, p.sy, p.e ?? 1, ((p.a ?? 0) * Math.PI) / 180, ...(p.g ?? [1, 1, 1]), 0], i * SPOT_STRIDE))
   const v = rc.vignette
   const detail = !!rc.sharpen || !!rc.clarity || !!rc.glow || ls.some((l) => l.clarity || l.blur)
+  const dn = denoiseOf(rc, base)
   return {
+    denoise: [dn.luma / 100, dn.color / 100],
     gains: [gr * ev, gg * ev, gb * ev],
     toneLut,
     bands,

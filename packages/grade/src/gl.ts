@@ -220,6 +220,63 @@ out vec4 outColor;
 uniform sampler2D uSrc;
 void main() { outColor = texture(uSrc, vUv); }`
 
+/** Taps each side of the noise filter (per pass). */
+const NR_TAPS = 8
+
+// ShotLab: noise reduction, one direction of a separable joint-bilateral filter on the linear source, before grading.
+// Works in sqrt space (roughly even noise across tones). uMode 0 = luminance (small radius, smooths brightness, stops
+// at edges); 1 = colour (wide radius, smooths only chroma, edges by brightness so colour doesn't bleed).
+const FRAG_NR = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uSrc;
+uniform vec2 uStep;     // one tap, in texture units, along this pass's direction
+uniform float uSigma;   // spatial sigma, in taps
+uniform float uRange;   // edge-stopping sigma on brightness (sqrt units)
+uniform float uAmount;  // 0..1 mix toward the filtered value
+uniform int uMode;
+const int N = ${NR_TAPS};
+const vec3 W = vec3(0.2126, 0.7152, 0.0722);
+void main() {
+  vec3 c0 = sqrt(max(texture(uSrc, vUv).rgb, 0.0));
+  float y0 = dot(c0, W);
+  float acc = 0.0, ws = 0.0;
+  vec3 accC = vec3(0.0);
+  for (int k = -N; k <= N; k++) {
+    vec3 c = sqrt(max(texture(uSrc, vUv + uStep * float(k)).rgb, 0.0));
+    float y = dot(c, W);
+    float dy = (y - y0) / uRange;
+    float w = exp(-0.5 * float(k * k) / (uSigma * uSigma) - 0.5 * dy * dy);
+    if (uMode == 0) acc += y * w; else accC += (c - y) * w;
+    ws += w;
+  }
+  vec3 o;
+  if (uMode == 0) {
+    float y = mix(y0, acc / ws, uAmount);
+    o = c0 + (y - y0);
+  } else {
+    o = y0 + mix(c0 - y0, accC / ws, uAmount);
+  }
+  o = max(o, 0.0);
+  outColor = vec4(o * o, 1.0);
+}`
+
+
+/**
+ * ShotLab: the noise filter's reach for an image whose long edge is `long` pixels: spatial sigma (px) of the luminance
+ * and colour passes. Relative to the photo's size, so the preview and a full-size export look alike.
+ */
+export function nrSigmas(luma: number, color: number, long: number): { luma: number; color: number } {
+  return { luma: Math.max(0.7, 0.00025 * long) * (0.6 + 0.6 * luma), color: Math.max(1.5, 0.0025 * long * (0.4 + 0.6 * color)) }
+}
+
+/** Source pixels the noise filter reads beyond a pixel (for tile aprons). */
+export function nrReach(denoise: [number, number], long: number): number {
+  const s = nrSigmas(denoise[0], denoise[1], long)
+  return Math.ceil(3 * ((denoise[0] > 0 ? s.luma : 0) + (denoise[1] > 0 ? s.color : 0))) + 2
+}
+
 const FRAG_FINAL = `#version 300 es
 precision highp float;
 precision highp int;
@@ -338,7 +395,10 @@ interface Target { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number
 
 export class GradeGL {
   private gl: WebGL2RenderingContext
-  private progs: Record<'grade' | 'blur' | 'copy' | 'final', WebGLProgram>
+  private progs: Record<'grade' | 'blur' | 'copy' | 'final' | 'nr', WebGLProgram>
+  /** ShotLab noise reduction: float targets (needs EXT_color_buffer_float), made on first use. */
+  private nrT: { a: Target; b: Target } | null = null
+  private floatOK = false
   private u = new Map<WebGLProgram, Map<string, WebGLUniformLocation | null>>()
   private img: WebGLTexture
   private tone: WebGLTexture
@@ -375,7 +435,8 @@ export class GradeGL {
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link error')
       return p
     }
-    this.progs = { grade: prog(VERT_FLIP, FRAG_GRADE), blur: prog(VERT, FRAG_BLUR), copy: prog(VERT, FRAG_COPY), final: prog(VERT, FRAG_FINAL) }
+    this.progs = { grade: prog(VERT_FLIP, FRAG_GRADE), blur: prog(VERT, FRAG_BLUR), copy: prog(VERT, FRAG_COPY), final: prog(VERT, FRAG_FINAL), nr: prog(VERT, FRAG_NR) }
+    this.floatOK = !!gl.getExtension('EXT_color_buffer_float')
     const vb = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vb)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW)
@@ -414,11 +475,12 @@ export class GradeGL {
     return m.get(name)!
   }
 
-  private target(w: number, h: number): Target {
+  private target(w: number, h: number, float = false): Target {
     const gl = this.gl
     const tex = gl.createTexture()!
     gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    if (float) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null)
+    else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
@@ -430,6 +492,13 @@ export class GradeGL {
   }
 
   private freeTargets(): void {
+    if (this.nrT) {
+      for (const t of [this.nrT.a, this.nrT.b]) {
+        this.gl.deleteTexture(t.tex)
+        this.gl.deleteFramebuffer(t.fb)
+      }
+      this.nrT = null
+    }
     if (!this.targets) return
     for (const t of Object.values(this.targets)) {
       if (t === this.blWhole) continue // kept for the tiles (captureWholeBlur)
@@ -553,8 +622,8 @@ export class GradeGL {
       this.canvas.height = oh
     }
     const gl = this.gl, t = this.targets, ws = this.whole ?? this.size, long = Math.max(ws.w, ws.h)
-    // 1. grade
-    this.gradePass(p, t.d)
+    // 0. noise reduction (ShotLab), then 1. grade
+    this.gradePass(p, t.d, this.denoised(p, long))
     // 2. blurred copies for detail (tiles share the whole photo's large blur)
     const bl = this.blWhole ?? t.bl
     if (p.detail) {
@@ -584,7 +653,38 @@ export class GradeGL {
     this.pass(f, null, [t.d.tex, t.bs.tex, bl.tex], ['uD', 'uBs', 'uBl'])
   }
 
-  private gradePass(p: Prepared, to: Target): void {
+  /**
+   * ShotLab: the source with noise reduction applied (luminance, then colour; each a horizontal + vertical pass into
+   * float targets), or the source itself when it's off or this GPU can't render to float textures.
+   */
+  private denoised(p: Prepared, long: number): WebGLTexture {
+    const [l, c] = p.denoise
+    if ((!l && !c) || !this.floatOK) return this.img
+    const gl = this.gl, { w, h } = this.size, prog = this.progs.nr
+    const nr = (this.nrT ??= { a: this.target(w, h, true), b: this.target(w, h, true) })
+    const s = nrSigmas(l, c, long)
+    let src = this.img
+    const run = (mode: number, amount: number, sigmaPx: number, range: number): void => {
+      // Wide filters skip pixels between taps: the reach grows, the cost doesn't.
+      const step = Math.max(1, (3 * sigmaPx) / NR_TAPS)
+      gl.useProgram(prog)
+      gl.uniform1f(this.loc(prog, 'uSigma'), sigmaPx / step)
+      gl.uniform1f(this.loc(prog, 'uRange'), range)
+      gl.uniform1f(this.loc(prog, 'uAmount'), amount)
+      gl.uniform1i(this.loc(prog, 'uMode'), mode)
+      gl.uniform2f(this.loc(prog, 'uStep'), step / w, 0)
+      this.pass(prog, nr.a, [src], ['uSrc'])
+      gl.useProgram(prog)
+      gl.uniform2f(this.loc(prog, 'uStep'), 0, step / h)
+      this.pass(prog, nr.b, [nr.a.tex], ['uSrc'])
+      src = nr.b.tex
+    }
+    if (l > 0) run(0, Math.min(1, 0.35 + l), s.luma, 0.01 + 0.06 * l)
+    if (c > 0) run(1, Math.min(1, 0.5 + c), s.color, 0.04 + 0.2 * c)
+    return src
+  }
+
+  private gradePass(p: Prepared, to: Target, src: WebGLTexture = this.img): void {
     const gl = this.gl
     const g = this.progs.grade
     gl.useProgram(g)
@@ -612,7 +712,7 @@ export class GradeGL {
     gl.bindTexture(gl.TEXTURE_2D, this.db)
     gl.uniform1i(this.loc(g, 'uDB'), 2)
     gl.uniform4fv(this.loc(g, 'uTile'), this.tileSrc)
-    this.pass(g, to, [this.img], ['uImg'])
+    this.pass(g, to, [src], ['uImg'])
   }
 
   /** Display-space luminance histogram of what's on screen (64 bins, 0-100 like Shot.histogram) + % clipped. */

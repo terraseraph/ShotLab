@@ -83,7 +83,7 @@ export const api = {
   async autoGrade(id: number) {
     const cur = (await edits.get(id)).recipe
     const rc = autoRecipe(await statsOf(id), base(id))
-    return edits.set(id, { ...rc, local: cur.local, spots: cur.spots, strokes: cur.strokes, geometry: cur.geometry }, { by: 'auto' })
+    return edits.set(id, { ...rc, local: cur.local, spots: cur.spots, strokes: cur.strokes, geometry: cur.geometry, denoise: cur.denoise }, { by: 'auto' })
   },
   aiGrade: (_id: number, _b: { model?: string; look?: string }) => later('AI'),
   exportGrade: async (id: number, b: { format: ExportFormat; quality?: number }) => ({ path: await exportOne(id, b.format, b.quality) }),
@@ -104,7 +104,7 @@ export const api = {
     return startJob('apply', ids.filter((i) => i !== from), async (id) => {
       const hero = (await edits.get(from)).recipe
       const target = (await edits.get(id)).recipe
-      const keep = { local: target.local, spots: target.spots, strokes: target.strokes, geometry: target.geometry }
+      const keep = { local: target.local, spots: target.spots, strokes: target.strokes, geometry: target.geometry, denoise: target.denoise }
       if (mode === 'look') return void (await edits.set(id, withLook(target, hero, target), { by: 'user' }))
       const m = matchRecipe({ ...lookOf(hero), exposure: hero.exposure, temp: hero.temp, tint: hero.tint }, await statsOf(from), await statsOf(id))
       await edits.set(id, { ...m, ...keep, reason: undefined }, { by: 'match' })

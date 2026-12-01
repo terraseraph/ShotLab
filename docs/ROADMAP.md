@@ -76,6 +76,14 @@ build needs no Rust. `npm run raw:check -- <file> --ref <dcraw_emu>` compares a 
       whole-photo coordinates, heal sources pulled into each tile. Tested on a straightened, cropped NEF with every
       neighbourhood effect: tiled vs one pass **57 dB**, max difference 2/255, seams no different from the rest.
 - [x] Strip JPEG encoder for stitched images bigger than the browser will make a canvas for (phones); TIFF from any size
+- [x] **Noise reduction:** Noise (luminance) and Colour noise in Detail, a separable joint-bilateral filter on the linear
+      source before grading (GPU, float targets). RAW starts at Colour 25 like Lightroom; 0 is kept as a choice. On an
+      ISO 1800 Z50II NEF the default cuts colour noise by two thirds; tiled exports stay seamless (73.7 dB vs one pass)
+- [ ] **AI Denoise** (planned): RawNIND UtNet2 (Bayer) by Benoit Brummer, CC BY 4.0, 31 MB ONNX (input 4×512×512
+      packed RGGB, output 3×1024×1024; must run in fp32), fetched on demand from RAWmakase's pinned Hugging Face mirror
+      and checked by SHA-256, credited in the UI. Run in the browser with ONNX Runtime Web (WebGPU; WASM fallback);
+      port RAWmakase's packing / tiling / gain fit / dark correction (MIT) into `shotlab-raw`. Computed once per photo
+      and cached; Amount blends with the plain develop. First step: a spike timing one tile on WebGPU
 
 Still open:
 - [x] Tested on 15 cameras across every major format (Canon CR2/CR3, Sony ARW, Fujifilm X-Trans and Bayer RAF, Nikon NEF,

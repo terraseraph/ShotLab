@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Shot } from '@shared/types'
-import { BASE_JPEG, BASE_RAW, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
+import { BASE_JPEG, BASE_RAW, denoiseOf, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
 import { api, aiEnabled, desktop, type AiState, type GradeJob, type GradeState, type Preset, type Version, type VideoState } from '../api'
 import { GradeGL, parseWorking, strokeMask, workingSampler, type Working } from '../grade/gl'
 import { Icon } from './Icon'
@@ -508,6 +508,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const FOCUS_MODE: Record<FocusRange, number> = { shadows: 2, midtones: 3, highlights: 4 }
   const setVignette = (p: Partial<{ amount: number; midpoint: number; feather: number }>): void =>
     update((r) => ({ ...r, vignette: { amount: r.vignette?.amount ?? 0, midpoint: r.vignette?.midpoint ?? 50, feather: r.vignette?.feather ?? 50, ...p } }))
+  // ShotLab: noise reduction in effect (the recipe's, else the base's default) and the default itself.
+  const dn = denoiseOf(recipe, base)
+  const dnBase = { luma: base.denoise?.luma ?? 0, color: base.denoise?.color ?? 0 }
+  const setDenoise = (d: Partial<{ luma: number; color: number }>): void => update((r) => ({ ...r, denoise: { ...denoiseOf(r, base), ...d } }))
   /** Eye toggles: show what an edit affects (shader show modes; labels are shared with the Edits panel). */
   const eyeFor = (mode: number, hueC: number, label: string): EyeState => ({
     on: show?.label === label,
@@ -541,7 +545,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       num('glow', 'Glow', 0, 100),
       { key: 'vignette', label: 'Vignette', value: recipe.vignette?.amount ?? 0, min: -100, max: 100, onChange: (v) => setVignette({ amount: v }), eye: eyeFor(7, 0, 'vignette') },
       { key: 'midpoint', label: 'Midpoint', value: recipe.vignette?.midpoint ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ midpoint: v }) },
-      { key: 'feather', label: 'Feather', value: recipe.vignette?.feather ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ feather: v }) }
+      { key: 'feather', label: 'Feather', value: recipe.vignette?.feather ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ feather: v }) },
+      // ShotLab: noise reduction (reset = the photo's default: RAW gets colour 25)
+      { key: 'nrLuma', label: 'Noise', value: dn.luma, min: 0, max: 100, reset: dnBase.luma, onChange: (v) => setDenoise({ luma: v }) },
+      { key: 'nrColor', label: 'Colour noise', value: dn.color, min: 0, max: 100, reset: dnBase.color, onChange: (v) => setDenoise({ color: v }) }
     ]
   }
 
@@ -550,7 +557,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     looks: (applied && applied !== 'natural' ? 1 : 0) + (tone.id !== TONES[0].id ? 1 : 0),
     light: params.light.filter((x) => x.value !== (x.reset ?? 0)).length,
     colour: params.colour.filter((x) => x.value !== 0).length + Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length,
-    detail: (recipe.sharpen ? 1 : 0) + (recipe.clarity ? 1 : 0) + (recipe.glow ? 1 : 0) + (recipe.vignette?.amount ? 1 : 0) + (recipe.focus ? 1 : 0),
+    detail: (recipe.sharpen ? 1 : 0) + (recipe.clarity ? 1 : 0) + (recipe.glow ? 1 : 0) + (recipe.vignette?.amount ? 1 : 0) + (recipe.focus ? 1 : 0) + (dn.luma !== dnBase.luma ? 1 : 0) + (dn.color !== dnBase.color ? 1 : 0),
     local: (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0),
     crop: (['rot', 'flipH', 'flipV', 'angle', 'crop'] as const).filter((k) => recipe.geometry?.[k]).length,
     edits: 0,
@@ -567,7 +574,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       const n = { ...r }
       if (t === 'light') for (const k of ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'] as const) delete n[k]
       if (t === 'colour') for (const k of ['temp', 'tint', 'vibrance', 'saturation', 'hsl', 'grade'] as const) delete n[k]
-      if (t === 'detail') for (const k of ['sharpen', 'clarity', 'glow', 'vignette', 'focus'] as const) delete n[k]
+      if (t === 'detail') for (const k of ['sharpen', 'clarity', 'glow', 'vignette', 'focus', 'denoise'] as const) delete n[k]
       if (t === 'local') for (const k of ['local', 'spots', 'strokes'] as const) delete n[k]
       if (t === 'crop') delete n.geometry
       return n
@@ -595,7 +602,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       setLookShift({ temp: 0, tint: 0 })
       setTone(TONES[0])
       setWb({ temp: l.temp ?? 0, tint: l.tint ?? 0 })
-      update((r) => sanitize({ ...l, local: l.local ?? r.local, spots: l.spots ?? r.spots, strokes: l.strokes ?? r.strokes, geometry: r.geometry }))
+      update((r) => sanitize({ ...l, local: l.local ?? r.local, spots: l.spots ?? r.spots, strokes: l.strokes ?? r.strokes, geometry: r.geometry, denoise: l.denoise ?? r.denoise }))
       return
     }
     if (off && appliedFull) {
@@ -963,7 +970,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       clip = null
     }
     if (!clip) return toast('Nothing copied yet', 'error')
-    update((r) => ({ ...clip, local: r.local, spots: r.spots, strokes: r.strokes, geometry: r.geometry }))
+    update((r) => ({ ...clip, local: r.local, spots: r.spots, strokes: r.strokes, geometry: r.geometry, denoise: r.denoise }))
     resetLook(clip)
     toast('Pasted the copied edit')
   }

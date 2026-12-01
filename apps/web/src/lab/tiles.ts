@@ -1,5 +1,5 @@
 import { BASE_JPEG, BASE_RAW, prepare, type GeoView, type Recipe } from '@shotlab/grade'
-import { GradeGL, parseWorking, strokeMask, type Working } from '@shotlab/grade/gl'
+import { GradeGL, nrReach, parseWorking, strokeMask, type Working } from '@shotlab/grade/gl'
 import { shrinkLinear, toSdw1, WORK_EDGE, type Linear16 } from './decode'
 
 /**
@@ -37,8 +37,9 @@ export function gpuLimits(): GpuLimits {
   return limits
 }
 
-/** GPU bytes for a single-pass render: the RGB16F source, three full-size RGBA8 targets, the output canvas. */
-const passBytes = (sw: number, sh: number, ow: number, oh: number): number => sw * sh * (8 + 12) + ow * oh * 4
+/** GPU bytes for a single-pass render: the RGB16F source, three full-size RGBA8 targets, two RGBA16F noise-filter
+ *  targets, the output canvas. */
+const passBytes = (sw: number, sh: number, ow: number, oh: number): number => sw * sh * (8 + 12 + 16) + ow * oh * 4
 
 export function needsTiles(sw: number, sh: number, ow: number, oh: number, lim = gpuLimits()): boolean {
   return Math.max(sw, sh, ow, oh) > lim.maxSize || passBytes(sw, sh, ow, oh) > lim.budget
@@ -56,7 +57,7 @@ function crop(img: Linear16, x: number, y: number, w: number, h: number): Linear
 const toWorking = (img: Linear16): Working => parseWorking(toSdw1(img))
 
 /** Source pixels (x0, y0, x1, y1) one output tile reads, including the apron and any heal sources it needs. */
-function sourceRect(img: Linear16, geo: GeoView | null, recipe: Recipe, ox: number, oy: number, tw: number, th: number, ow: number, oh: number): [number, number, number, number] {
+function sourceRect(img: Linear16, geo: GeoView | null, recipe: Recipe, apron: number, ox: number, oy: number, tw: number, th: number, ow: number, oh: number): [number, number, number, number] {
   const W = img.width, H = img.height
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity
   for (const [cx, cy] of [[ox, oy], [ox + tw, oy], [ox, oy + th], [ox + tw, oy + th]] as const) {
@@ -70,10 +71,10 @@ function sourceRect(img: Linear16, geo: GeoView | null, recipe: Recipe, ox: numb
     x1 = Math.max(x1, u * W)
     y1 = Math.max(y1, v * H)
   }
-  x0 -= APRON
-  y0 -= APRON
-  x1 += APRON
-  y1 += APRON
+  x0 -= apron
+  y0 -= apron
+  x1 += apron
+  y1 += apron
   // Heal spots copy from elsewhere: include the source (or fill ring) of every spot that reaches this tile.
   const long = Math.max(W, H)
   for (const s of recipe.spots ?? []) {
@@ -82,10 +83,10 @@ function sourceRect(img: Linear16, geo: GeoView | null, recipe: Recipe, ox: numb
     const sx = s.x * W, sy = s.y * H
     if (sx + R < x0 || sx - R > x1 || sy + R < y0 || sy - R > y1) continue
     const [cx, cy] = s.mode === 'fill' ? [sx, sy] : [s.sx * W, s.sy * H]
-    x0 = Math.min(x0, cx - R - 2)
-    y0 = Math.min(y0, cy - R - 2)
-    x1 = Math.max(x1, cx + R + 2)
-    y1 = Math.max(y1, cy + R + 2)
+    x0 = Math.min(x0, cx - R - apron)
+    y0 = Math.min(y0, cy - R - apron)
+    x1 = Math.max(x1, cx + R + apron)
+    y1 = Math.max(y1, cy + R + apron)
   }
   return [Math.max(0, Math.floor(x0)), Math.max(0, Math.floor(y0)), Math.min(W, Math.ceil(x1)), Math.min(H, Math.ceil(y1))]
 }
@@ -97,14 +98,16 @@ function sourceRect(img: Linear16, geo: GeoView | null, recipe: Recipe, ox: numb
 export async function renderTiles(img: Linear16, recipe: Recipe, geo: GeoView | null, tile: number, onTile?: (done: number, total: number) => void): Promise<{ width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer>; tiles: number }> {
   const lim = gpuLimits()
   const ow = geo?.w ?? img.width, oh = geo?.h ?? img.height
+  const p = prepare(recipe, img.raw ? BASE_RAW : BASE_JPEG)
+  // The sharpen blur's reach plus the noise filter's (both read neighbouring source pixels).
+  const apron = APRON + nrReach(p.denoise, Math.max(img.width, img.height))
   // A rotated tile reads a larger, tilted area: keep its source inside the GPU's limit too.
-  const size = Math.max(256, Math.min(tile, Math.floor((lim.maxSize - 2 * APRON) / 1.45)))
+  const size = Math.max(256, Math.min(tile, Math.floor((lim.maxSize - 2 * apron) / 1.45)))
   const cols = Math.ceil(ow / size), rows = Math.ceil(oh / size)
   const rgba = new Uint8ClampedArray(ow * oh * 4)
   const canvas = document.createElement('canvas')
   const gl = new GradeGL(canvas)
   try {
-    const p = prepare(recipe, img.raw ? BASE_RAW : BASE_JPEG)
     gl.setMask(await strokeMask(recipe.strokes, img.width, img.height))
     if (p.detail) gl.captureWholeBlur(toWorking(shrinkLinear(img, WORK_EDGE)), p)
     let done = 0
@@ -112,7 +115,7 @@ export async function renderTiles(img: Linear16, recipe: Recipe, geo: GeoView | 
       for (let c = 0; c < cols; c++) {
         const ox = c * size, oy = r * size
         const tw = Math.min(size, ow - ox), th = Math.min(size, oh - oy)
-        const [sx0, sy0, sx1, sy1] = sourceRect(img, geo, recipe, ox, oy, tw, th, ow, oh)
+        const [sx0, sy0, sx1, sy1] = sourceRect(img, geo, recipe, apron, ox, oy, tw, th, ow, oh)
         const sw = sx1 - sx0, sh = sy1 - sy0
         if (sw <= 0 || sh <= 0) {
           done++
