@@ -3,13 +3,23 @@ import { idb } from './idb'
 /**
  * Recently opened folders and photos, for the home screen. Browsers that support the File System Access API
  * (Chrome, Edge, the desktop app) let a page keep a folder's or file's handle in IndexedDB and reopen it later with one
- * permission click; nothing is copied. Elsewhere (Safari, Firefox, phones) there are no handles, so nothing is kept.
+ * permission click; nothing is copied. Elsewhere (Safari, Firefox, phones) there are no handles, so local ones aren't kept.
+ * Google Drive entries keep the folder's path and Drive ids instead, so they work in every browser.
  */
+
+/** A Drive folder: its name path from My Drive and the Drive id of each folder along it. */
+export interface DriveRef {
+  path: string
+  ids: [string, string][]
+}
 export interface RecentFolder {
   kind: 'folder'
   id: string
   name: string
-  handle: FileSystemDirectoryHandle
+  /** A local folder (File System Access handle). */
+  handle?: FileSystemDirectoryHandle
+  /** A Google Drive folder. */
+  drive?: DriveRef
   at: number
 }
 
@@ -25,6 +35,8 @@ export interface RecentPhoto {
   dir?: string
   /** Opened as a single file. */
   file?: FileSystemFileHandle
+  /** Opened from Google Drive (`dir` is the folder's path). */
+  drive?: DriveRef
 }
 
 const KEY = 'recents'
@@ -55,7 +67,6 @@ const same = async (a: FileSystemHandle | undefined, b: FileSystemHandle | undef
 const uid = (): string => Math.random().toString(36).slice(2) + Date.now().toString(36)
 
 export async function list(): Promise<Store> {
-  if (!canRemember()) return { folders: [], photos: [] }
   return read()
 }
 
@@ -63,12 +74,24 @@ export async function addFolder(handle: FileSystemDirectoryHandle): Promise<void
   if (!canRemember()) return
   const s = await read()
   const keep: RecentFolder[] = []
-  for (const f of s.folders) if (!(await same(f.handle, handle))) keep.push(f)
+  for (const f of s.folders) if (!f.handle || !(await same(f.handle, handle))) keep.push(f)
   s.folders = [{ kind: 'folder' as const, id: uid(), name: handle.name, handle, at: Date.now() }, ...keep].slice(0, MAX_FOLDERS)
   await idb.set(KEY, s)
 }
 
+export async function addDriveFolder(drive: DriveRef): Promise<void> {
+  const s = await read()
+  const name = drive.path.split('/').pop() || 'My Drive'
+  s.folders = [{ kind: 'folder' as const, id: uid(), name, drive, at: Date.now() }, ...s.folders.filter((f) => f.drive?.path !== drive.path)].slice(0, MAX_FOLDERS)
+  await idb.set(KEY, s)
+}
+
 export async function addPhoto(p: Omit<RecentPhoto, 'kind' | 'id' | 'at'>): Promise<void> {
+  if (p.drive) {
+    const s = await read()
+    s.photos = [{ ...p, kind: 'photo' as const, id: uid(), at: Date.now() }, ...s.photos.filter((x) => !(x.drive && x.name === p.name && x.dir === p.dir))].slice(0, MAX_PHOTOS)
+    return idb.set(KEY, s)
+  }
   if (!canRemember() || (!p.folder && !p.file)) return
   const s = await read()
   const keep: RecentPhoto[] = []

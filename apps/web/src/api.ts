@@ -8,7 +8,7 @@ import type { Shot } from './shot'
 import * as edits from './lab/edits'
 import { aiWorkingImage, statsOf, toSdw1, workingImage } from './lab/decode'
 import { renderPhoto, type ExportFormat } from './lab/render'
-import { allIds, entry, source } from './lab/library'
+import { allIds, entry, maybeEntry, source } from './lab/library'
 import { idb } from './lab/idb'
 import { photoImage } from './useBlobUrl'
 
@@ -189,7 +189,7 @@ export const api = {
     }
     return toSdw1(img)
   },
-  thumbUrl: (s: Shot) => thumbs.get(s.id) ?? BLANK,
+  thumbUrl: (s: Shot) => thumbs.get(s.id) ?? (maybeEntry(s.id) ? source().thumbnailUrl?.(maybeEntry(s.id)!.photo, 1024) : null) ?? BLANK,
   /** ShotLab: the working image for AI Denoise at `amount` (0 = plain); null while the AI result isn't ready. */
   async workingFor(id: number, amount: number): Promise<ArrayBuffer | null> {
     const img = amount ? await aiWorkingImage(id, amount) : await workingImage(id)

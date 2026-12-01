@@ -35,13 +35,28 @@ export class GoogleDriveSource implements PhotoSource {
   /** folder id -> id of its `_edits` / `Edited` subfolder */
   private sub = new Map<string, string>()
 
+  /** `known`: name paths and their folder ids from an earlier visit (recents), so a deep folder opens directly. */
   constructor(
     readonly id: string,
     private token: (interactive?: boolean) => Promise<string>,
     rootId = 'root',
-    readonly label = 'Google Drive'
+    readonly label = 'Google Drive',
+    known: [string, string][] = []
   ) {
     this.folders.set('', rootId)
+    for (const [path, fid] of known) this.folders.set(path, fid)
+  }
+
+  /** The folder ids along `dir` (each ancestor's path and id), to reopen it later. */
+  chain(dir: string): [string, string][] {
+    const out: [string, string][] = []
+    const parts = dir.split('/').filter(Boolean)
+    for (let i = 1; i <= parts.length; i++) {
+      const p = parts.slice(0, i).join('/')
+      const fid = this.folders.get(p)
+      if (fid) out.push([p, fid])
+    }
+    return out
   }
 
   private async api(url: string, init: RequestInit = {}): Promise<Response> {
@@ -100,26 +115,36 @@ export class GoogleDriveSource implements PhotoSource {
     return { dir, folders: folders.sort(byName), photos: photos.sort(byName) }
   }
 
+  private downloading = new Map<string, Promise<Blob>>()
+
   async read(photo: PhotoEntry): Promise<Blob> {
     const hit = this.blobs.get(photo.id)
     if (hit) return hit
-    const blob = await (await this.api(`${API}/files/${photo.id}?alt=media&supportsAllDrives=true`)).blob()
-    this.blobs.set(photo.id, blob)
-    while (this.blobs.size > 3) this.blobs.delete(this.blobs.keys().next().value!)
-    return blob
+    // One download per original, however many parts of the app ask at once (editor, thumbnail, recents).
+    let p = this.downloading.get(photo.id)
+    if (!p) {
+      p = this.api(`${API}/files/${photo.id}?alt=media&supportsAllDrives=true`).then((r) => r.blob())
+      this.downloading.set(photo.id, p)
+      p.then(
+        (blob) => {
+          this.blobs.set(photo.id, blob)
+          while (this.blobs.size > 3) this.blobs.delete(this.blobs.keys().next().value!)
+        },
+        () => undefined
+      ).finally(() => this.downloading.delete(photo.id))
+    }
+    return p
   }
 
-  /** Drive's own thumbnail (made for most images and many RAWs), so the gallery doesn't download every original. */
-  async thumbnail(photo: PhotoEntry): Promise<Blob | null> {
+  /**
+   * Drive's own thumbnail (made for most images and RAWs, NEFs included), so the gallery doesn't download every
+   * original. Shown straight in an <img>: Google's thumbnail host doesn't allow pages to read the bytes (no CORS), so
+   * there is no `thumbnail()` blob version.
+   */
+  thumbnailUrl(photo: PhotoEntry, edge = 480): string | null {
     const link = this.files.get(photo.id)?.thumbnailLink
-    if (!link) return null
-    try {
-      // the link ends in a size (=s220): ask for a bigger one
-      const res = await fetch(link.replace(/=s\d+$/, '=s480'), { referrerPolicy: 'no-referrer' })
-      return res.ok ? await res.blob() : null
-    } catch {
-      return null // the thumbnail host refused this page (CORS): fall back to the original
-    }
+    // the link ends in a size (=s220): ask for the size wanted
+    return link ? link.replace(/=s\d+$/, `=s${edge}`) : null
   }
 
   /** The id of `name` (a folder) inside `parent`, made if missing when `create`. */
@@ -162,17 +187,38 @@ export class GoogleDriveSource implements PhotoSource {
     return this.files.get(photo.id)?.parent ?? this.folderId(photo.dir)
   }
 
+  /**
+   * A folder's sidecars, looked up once: its `_edits` subfolder and the files in it (name -> id), or null when there is
+   * none. Without this, checking which of a folder's photos are edited cost one Drive request per photo (192 for a
+   * shoot), and the editor's own requests queued behind them.
+   */
+  private editsIndex = new Map<string, Promise<Map<string, string> | null>>()
+  private sidecars(parent: string): Promise<Map<string, string> | null> {
+    let p = this.editsIndex.get(parent)
+    if (!p) {
+      p = (async () => {
+        const edits = await this.subfolder(parent, SIDECAR_DIR, false)
+        if (!edits) return null
+        return new Map((await this.children(edits, ` and mimeType != '${FOLDER}'`)).map((f) => [f.name, f.id] as [string, string]))
+      })()
+      this.editsIndex.set(parent, p)
+      p.catch(() => this.editsIndex.delete(parent))
+    }
+    return p
+  }
+
   async readSidecar(photo: PhotoEntry): Promise<Sidecar | null> {
-    const edits = await this.subfolder(this.parentOf(photo), SIDECAR_DIR, false)
-    if (!edits) return null
-    const f = await this.fileIn(edits, sidecarName(photo.name))
-    if (!f) return null
-    return parseSidecar(await (await this.api(`${API}/files/${f.id}?alt=media&supportsAllDrives=true`)).text())
+    const index = await this.sidecars(this.parentOf(photo))
+    const fid = index?.get(sidecarName(photo.name))
+    if (!fid) return null
+    return parseSidecar(await (await this.api(`${API}/files/${fid}?alt=media&supportsAllDrives=true`)).text())
   }
 
   async writeSidecar(photo: PhotoEntry, sidecar: Sidecar): Promise<void> {
-    const edits = (await this.subfolder(this.parentOf(photo), SIDECAR_DIR, true))!
+    const parent = this.parentOf(photo)
+    const edits = (await this.subfolder(parent, SIDECAR_DIR, true))!
     await this.put(edits, sidecarName(photo.name), new Blob([JSON.stringify(sidecar, null, 2)], { type: 'application/json' }))
+    this.editsIndex.delete(parent) // re-read on the next lookup (it may have just been created)
   }
 
   async saveCopy(photo: PhotoEntry, fileName: string, data: Blob): Promise<void> {

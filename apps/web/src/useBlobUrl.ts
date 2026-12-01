@@ -23,7 +23,14 @@ export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = tr
   const showable = photo.kind === 'raw' || browserCanShow(photo.name)
 
   useEffect(() => {
-    if (!enabled || !showable) return
+    if (!enabled) return
+    // A thumbnail the source can hand over as a URL (Google Drive's) is shown directly: nothing is downloaded.
+    const direct = source.thumbnailUrl?.(photo)
+    if (direct) {
+      setUrl(direct)
+      return () => setUrl(null)
+    }
+    if (!showable) return
     let live = true
     let made: string | null = null
     setFailed(false)

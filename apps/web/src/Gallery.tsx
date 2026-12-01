@@ -74,7 +74,7 @@ function Thumb({ source, photo, edited, onClick }: { source: PhotoSource; photo:
 
   return (
     <button ref={ref} className="sl-tile" onClick={onClick} title={photo.name}>
-      {url ? <img src={url} alt="" decoding="async" /> : <span className="sl-kind">{failed ? '!' : extensionOf(photo.name).toUpperCase() || photo.kind}</span>}
+      {url ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : <span className="sl-kind">{failed ? '!' : extensionOf(photo.name).toUpperCase() || photo.kind}</span>}
       {edited && <span className="sl-dot" aria-label="Edited" />}
       <span className="sl-name">{photo.name}</span>
     </button>

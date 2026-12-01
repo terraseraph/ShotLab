@@ -43,7 +43,28 @@ function loadGis(): Promise<void> {
   return script
 }
 
-let token: { value: string; expires: number } | null = null
+// The access token survives reloads until it expires (~1 h), so reloading doesn't mean signing in again. It's a
+// short-lived bearer token for Drive only (no refresh token, no password); it's dropped on sign-out or expiry.
+const KEY = 'shotlab.google.token'
+let token: { value: string; expires: number } | null = (() => {
+  try {
+    const t = JSON.parse(localStorage.getItem(KEY) ?? 'null') as { value: string; expires: number } | null
+    return t && t.expires > Date.now() + 60_000 ? t : null
+  } catch {
+    return null
+  }
+})()
+const remember = (t: typeof token): void => {
+  try {
+    if (t) localStorage.setItem(KEY, JSON.stringify(t))
+    else localStorage.removeItem(KEY)
+  } catch {
+    /* not remembered: sign in after a reload */
+  }
+}
+
+/** Whether a Drive token is at hand without a popup. */
+export const googleSignedIn = (): boolean => !!token && token.expires > Date.now() + 60_000
 
 /** A valid access token: the current one, else a sign-in popup (call from a click, or browsers block the popup). */
 export async function googleToken(interactive = true): Promise<string> {
@@ -58,15 +79,23 @@ export async function googleToken(interactive = true): Promise<string> {
       callback: (r) => {
         if (r.error || !r.access_token) return reject(new Error(r.error_description || r.error || 'Google sign-in failed'))
         token = { value: r.access_token, expires: Date.now() + (r.expires_in ?? 3600) * 1000 }
+        remember(token)
         resolve(r.access_token)
       },
       error_callback: (e) => reject(new Error(e.type === 'popup_closed' ? 'Google sign-in was closed.' : e.message || 'Google sign-in failed'))
     })
-    client.requestAccessToken({ prompt: token ? '' : 'select_account' })
+    // '' = only show Google's screens if needed (after the first consent it usually closes by itself)
+    client.requestAccessToken({ prompt: localStorage.getItem(KEY + '.used') ? '' : 'select_account' })
+    try {
+      localStorage.setItem(KEY + '.used', '1')
+    } catch {
+      /* fine */
+    }
   })
 }
 
 export function googleSignOut(): void {
   if (token && window.google) window.google.accounts.oauth2.revoke(token.value)
   token = null
+  remember(null)
 }

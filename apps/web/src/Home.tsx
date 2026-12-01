@@ -48,11 +48,17 @@ export function Home({ onPick, onFolder, onDrive, onOpen }: Props) {
                 {list!.folders.map((f) => (
                   <div key={f.id} className="sl-rec-folder">
                     <button onClick={() => onOpen(f)} title={`Open ${f.name}`}>
-                      <svg viewBox="0 0 24 24" aria-hidden="true">
-                        <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" />
-                      </svg>
+                      {f.drive ? (
+                        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.78A6 6 0 0 0 4.3 12.5 3.5 3.5 0 0 0 6.5 19z" />
+                        </svg>
+                      ) : (
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                          <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" />
+                        </svg>
+                      )}
                       <span className="sl-rec-name">{f.name}</span>
-                      <span className="sl-rec-when">{recents.ago(f.at)}</span>
+                      <span className="sl-rec-when">{f.drive ? `Google Drive${f.drive.path ? ' · ' + f.drive.path : ''} · ` : ''}{recents.ago(f.at)}</span>
                     </button>
                     <button className="sl-rec-x" onClick={() => void recents.remove(f.id).then(reload)} aria-label={`Remove ${f.name} from recents`} title="Remove from recents">
                       ×
@@ -98,7 +104,7 @@ function RecentTile({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: (
         <span className="sl-name">
           {photo.name}
           <br />
-          <span className="sl-rec-sub">{(photo.folder ? `${photo.folder.name}${photo.dir ? '/' + photo.dir : ''} · ` : '') + recents.ago(photo.at)}</span>
+          <span className="sl-rec-sub">{(photo.drive ? `Google Drive${photo.dir ? '/' + photo.dir : ''} · ` : photo.folder ? `${photo.folder.name}${photo.dir ? '/' + photo.dir : ''} · ` : '') + recents.ago(photo.at)}</span>
         </span>
       </button>
       <button className="sl-rec-x" onClick={onRemove} aria-label={`Remove ${photo.name} from recents`} title="Remove from recents">

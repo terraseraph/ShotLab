@@ -74,6 +74,8 @@ export function App() {
       edits.forget()
       void edits.edited(s.map((x) => x.id)).then((ids) => setEdited(new Set(ids)))
       if (src instanceof FolderSource && !dir) void recents.addFolder(src.handle)
+      // Drive: remember folders that hold photos (not every folder passed through on the way).
+      if (src instanceof GoogleDriveSource && l.photos.length) void recents.addDriveFolder({ path: dir, ids: src.chain(dir) })
       return s
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -139,11 +141,27 @@ export function App() {
   /** Reopen a recent folder or photo (asks the browser for access again, which needs this click). */
   const openRecent = useCallback(
     async (r: RecentFolder | RecentPhoto) => {
+      // Google Drive: sign in if the saved session has expired (this click allows the popup), then go straight there.
+      if (r.drive) {
+        try {
+          await googleToken(true)
+          const src = new GoogleDriveSource(newId('gdrive'), googleToken, 'root', 'Google Drive', r.drive.ids)
+          const list = await show(src, r.drive.path)
+          if (r.kind === 'photo') {
+            const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
+            if (hit) setEditing(hit.id)
+            else setError(`${r.name} is no longer in Google Drive/${r.drive.path}.`)
+          }
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e))
+        }
+        return
+      }
       const h = r.kind === 'folder' ? r.handle : (r.folder ?? r.file)
       if (!h || !(await recents.permit(h))) return setError(`No access to ${r.name}. Open it again with the picker.`)
       try {
         if (r.kind === 'folder') {
-          await show(FolderSource.fromHandle(newId('folder'), r.handle))
+          await show(FolderSource.fromHandle(newId('folder'), r.handle!))
           return
         }
         if (r.folder) {
@@ -170,8 +188,9 @@ export function App() {
     if (editing === null || !source) return
     const e = maybeEntry(editing)
     if (!e) return
-    let where: { folder: FileSystemDirectoryHandle; dir: string } | { file: FileSystemFileHandle } | null = null
+    let where: { folder: FileSystemDirectoryHandle; dir: string } | { file: FileSystemFileHandle } | { drive: recents.DriveRef; dir: string } | null = null
     if (source instanceof FolderSource) where = { folder: source.handle, dir: e.photo.dir }
+    else if (source instanceof GoogleDriveSource) where = { drive: { path: e.photo.dir, ids: source.chain(e.photo.dir) }, dir: e.photo.dir }
     else if (source instanceof PickedFilesSource) {
       const file = source.handleOf(e.photo)
       if (file) where = { file }
