@@ -20,9 +20,9 @@ import { Versions } from './edit/Versions'
 import { PinOverlay, type Pin } from './edit/PinOverlay'
 import { CropOverlay, CropPanel } from './edit/Crop'
 import { RenderTiles } from './edit/Tiles'
-import { AiDenoise, withAiDenoise, withoutAiDenoise } from './edit/AiDenoise'
-import { modelState as aiModelState, subscribe as aiSubscribe } from '../lab/ai/ai'
-import { aiSupported } from '../lab/decode'
+import { AiDenoise } from './edit/AiDenoise'
+import { modelState as aiModelState, stateOf as aiStateOf, subscribe as aiSubscribe } from '../lab/ai/ai'
+import { aiKey, aiSupported } from '../lab/decode'
 import { geoView, vignetteMap } from '@shotlab/grade/geometry'
 import './Edit.css'
 import './edit/Editor.css'
@@ -340,12 +340,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       live = false
     }
   }, [shotId])
-  /** The AI bar's Denoise switch: straight on/off once the model is here; the first time, Detail asks to download it. */
-  const toggleAiDenoise = (): void => {
-    if (aiAmount > 0) return update(withoutAiDenoise)
-    if (aiModelState().cached) return update(withAiDenoise)
-    setTool('detail')
-  }
+  /** The AI bar's Denoise button: busy while the model downloads or the photo is being denoised. */
+  const denoiseBusy = aiModelState().downloading !== null || (denoiseOk && shotId !== null && aiAmount > 0 && ['queued', 'running'].includes(aiStateOf(aiKey(shotId))?.phase ?? ''))
   useEffect(() => {
     aiShown.current = 0
   }, [shotId])
@@ -1720,7 +1716,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             setPins((l) => l.filter((_, j) => j !== i))
             setPinEdit(null)
           }}
-          denoise={denoiseOk ? { on: aiAmount > 0, title: aiAmount > 0 ? `AI Denoise is on (${aiAmount}). Click to turn it off; Amount is in Detail` : 'AI Denoise: removes noise with an AI model on this device (RAW photos)', onToggle: toggleAiDenoise } : undefined}
+          denoise={denoiseOk && shot ? { on: aiAmount > 0, busy: denoiseBusy, title: aiAmount > 0 ? `AI Denoise is on (${aiAmount})` : 'AI Denoise: removes noise with an AI model on this device (RAW photos)', panel: <AiDenoise shotId={shot.id} recipe={recipe} update={update} compact /> } : undefined}
           suggested={aiChips}
           suggesting={busy === 'suggest'}
           onSuggest={() => void runSuggest()}

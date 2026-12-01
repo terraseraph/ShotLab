@@ -11,6 +11,8 @@ interface Props {
   shotId: number
   recipe: Recipe
   update: (fn: (r: Recipe) => Recipe) => void
+  /** ShotLab: the AI bar's small popover: the download offered straight away, shorter notes. */
+  compact?: boolean
 }
 
 /** AI Denoise on (as Camera Raw does, it sets manual noise reduction to 0). */
@@ -26,7 +28,7 @@ export function withoutAiDenoise(r: Recipe): Recipe {
 
 const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s` : `${(ms / 1000).toFixed(1)} s`)
 
-export function AiDenoise({ shotId, recipe, update }: Props) {
+export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
   const [, bump] = useState(0)
   const [supported, setSupported] = useState<boolean | null>(null)
   const [asking, setAsking] = useState(false)
@@ -71,7 +73,7 @@ export function AiDenoise({ shotId, recipe, update }: Props) {
   }
 
   return (
-    <div className="ad-box">
+    <div className={`ad-box ${compact ? 'compact' : ''}`}>
       <label className="ad-head">
         <span className="ad-title">
           AI Denoise <span className="ad-tag">Beta</span>
@@ -81,19 +83,21 @@ export function AiDenoise({ shotId, recipe, update }: Props) {
 
       {supported === false && <p className="ad-note">Works on Bayer RAW files: not JPEGs, Fujifilm X-Trans, small RAWs or linear DNGs.</p>}
 
-      {asking && !on && (
+      {(asking || (compact && !model.cached && supported !== false)) && !on && (
         <div className="ad-ask">
           <p>
-            Downloads the RawNIND model once ({Math.round(MODEL.bytes / 1e6)} MB, from Hugging Face). It runs on this device; your photos aren't uploaded.
+            {compact ? 'One-time download of the model' : 'Downloads the RawNIND model once'} ({Math.round(MODEL.bytes / 1e6)} MB, from Hugging Face). It runs on this device; your photos aren't uploaded.
             {!model.webgpu && ' This browser has no WebGPU, so it would run on the CPU and take minutes per photo.'}
           </p>
           <div className="ad-row">
             <button className="tb primary" onClick={() => void download()} disabled={model.downloading !== null}>
               Download and turn on
             </button>
-            <button className="tb" onClick={() => setAsking(false)} disabled={model.downloading !== null}>
-              Cancel
-            </button>
+            {asking && (
+              <button className="tb" onClick={() => setAsking(false)} disabled={model.downloading !== null}>
+                Cancel
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -137,7 +141,7 @@ export function AiDenoise({ shotId, recipe, update }: Props) {
               <i style={{ width: `${(state.done / state.total) * 100}%` }} />
             </div>
           )}
-          <p className="ad-note">Manual noise reduction is set to 0 while this is on; the preview shows the AI result once it's ready.</p>
+          {!compact && <p className="ad-note">Manual noise reduction is set to 0 while this is on; the preview shows the AI result once it's ready.</p>}
         </>
       )}
 

@@ -31,7 +31,7 @@ interface Props {
   onPinEdit?: (i: number) => void
   onPinRemove?: (i: number) => void
   /** ShotLab: the AI Denoise switch, beside the other AI tools (absent when the photo can't use it). */
-  denoise?: { on: boolean; disabled?: boolean; title: string; onToggle: () => void }
+  denoise?: { on: boolean; busy?: boolean; title: string; panel: React.ReactNode }
   mobile: boolean
   toast: (t: string, tone?: 'error' | 'info') => void
 }
@@ -105,7 +105,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
   /** The user's own suggestions (saved on the ShotDrop computer), and the new-suggestion form. */
   const [mine, setMine] = useState<Chip[]>([])
   const [draft, setDraft] = useState<{ label: string; ask: string } | null>(null)
-  const [pop, setPop] = useState<'none' | 'suggest' | 'history' | 'settings'>('none')
+  const [pop, setPop] = useState<'none' | 'suggest' | 'history' | 'settings' | 'denoise'>('none')
   const [hideLast, setHideLast] = useState<number | null>(null)
   const [provider, setProvider] = useState<'anthropic' | 'nous'>('anthropic')
   const [key, setKey] = useState('')
@@ -216,7 +216,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
   return (
     <div className={`ab ${p.mobile ? 'mobile' : ''}`} ref={bar}>
       <AnimatePresence initial={false}>
-        {pop !== 'none' && (
+        {pop !== 'none' && pop !== 'denoise' && (
           <motion.div
             className="ab-pop"
             initial={{ opacity: 0, y: 6 }}
@@ -382,13 +382,35 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
         )}
       </AnimatePresence>
 
+      <AnimatePresence initial={false}>
+        {pop === 'denoise' && p.denoise && (
+          <motion.div className="ab-pop ab-pop-denoise" role="dialog" aria-label="AI Denoise" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.14 }}>
+            {p.denoise.panel}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       <form
-        className="ab-row"
+        className={`ab-row ${p.denoise ? 'has-denoise' : ''}`}
         onSubmit={(e) => {
           e.preventDefault()
           send(text)
         }}
       >
+        {/* ShotLab: AI Denoise sits apart from the chat (left of a divider) and opens its own small panel. */}
+        {p.denoise && (
+          <>
+            <button type="button" className={`ab-btn ab-denoise ${p.denoise.on ? 'on' : ''} ${pop === 'denoise' ? 'open' : ''}`} onClick={() => setPop((x) => (x === 'denoise' ? 'none' : 'denoise'))} title={p.denoise.title} aria-expanded={pop === 'denoise'} aria-haspopup="dialog">
+              <span className={`ab-dn-dot ${p.denoise.busy ? 'busy' : p.denoise.on ? 'on' : ''}`} aria-hidden />
+              {p.mobile ? (
+                <svg width="15" height="15" viewBox="0 0 16 16" aria-label="AI Denoise"><g fill="currentColor"><circle cx="3" cy="3" r="1.2" /><circle cx="8" cy="4" r="1.2" /><circle cx="13" cy="3" r="1.2" /><circle cx="5" cy="8" r="1.2" /><circle cx="11" cy="8.5" r="1.2" /><circle cx="3" cy="13" r="1.2" /><circle cx="8" cy="12" r="1.2" /><circle cx="13" cy="13" r="1.2" /></g></svg>
+              ) : (
+                <span>Denoise</span>
+              )}
+            </button>
+            <span className="ab-div" aria-hidden />
+          </>
+        )}
         <span className="ab-spark"><Sparkle /></span>
         <div className="ab-field">
           {p.pins?.map((pin, i) => (
@@ -426,11 +448,6 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
         {p.onPoint && (
           <button type="button" className={`ab-btn ab-point ${p.pointing ? 'on' : ''}`} disabled={!p.ready || p.busy || none} onClick={p.onPoint} title={p.pointing ? 'Click the photo to drop a pin (Esc when done)' : 'Point at places on the photo and say what to change there'} aria-pressed={!!p.pointing}>
             📍{!p.mobile && <span>{p.pointing ? 'Pointing…' : 'Point'}</span>}
-          </button>
-        )}
-        {p.denoise && (
-          <button type="button" className={`ab-btn ab-denoise ${p.denoise.on ? 'on' : ''}`} disabled={p.denoise.disabled} onClick={p.denoise.onToggle} title={p.denoise.title} aria-pressed={p.denoise.on}>
-            <Sparkle />{!p.mobile && <span>Denoise</span>}
           </button>
         )}
         {!p.mobile && (
