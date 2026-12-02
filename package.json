@@ -16,10 +16,12 @@
     "dist:desktop": "npm run dist -w @shotlab/desktop",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build:raw": "node scripts/build-raw.mjs",
-    "raw:check": "node scripts/raw-check.mjs"
+    "raw:check": "node scripts/raw-check.mjs",
+    "test": "vitest run"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "typescript": "5.9"
+    "typescript": "5.9",
+    "vitest": "^3.2.7"
   }
 }
