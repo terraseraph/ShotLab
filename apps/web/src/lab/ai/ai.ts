@@ -1,6 +1,7 @@
 import type { Linear16 } from '../decode'
 import type { AiMessage, AiRequest } from './denoise-worker'
 import { lowMemory } from '../device'
+import { getCached, putCached } from './cache' // ShotLab: OPFS persistence
 
 /**
  * AI Denoise, from the page's side: one worker, one job at a time; per-photo state the UI subscribes to; results kept
@@ -126,8 +127,17 @@ export function denoise(key: string, file: Blob): Promise<Linear16> {
   if (p) return p
   states.set(key, { phase: 'queued' })
   emit()
-  const job = (): Promise<Linear16> =>
-    new Promise((resolve, reject) =>
+  const job = async (): Promise<Linear16> => {
+    // ShotLab: a result kept in OPFS from an earlier session or photo skips the model
+    const stored = await getCached(key, file)
+    if (stored) {
+      results.set(key, stored)
+      while (results.size > KEEP) results.delete(results.keys().next().value!)
+      states.set(key, { phase: 'ready', backend: 'cache', ms: 0 })
+      emit()
+      return stored
+    }
+    return new Promise((resolve, reject) =>
       send({ op: 'run', key, file } as Omit<AiRequest, 'id'> & { op: 'run' }, (m) => {
         if (m.kind === 'progress' && m.stage === 'denoise') {
           states.set(key, { phase: 'running', done: m.done, total: m.total })
@@ -143,6 +153,7 @@ export function denoise(key: string, file: Blob): Promise<Linear16> {
           model.cached = true
           states.set(key, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0, peakMB: m.peakMB })
           emit()
+          void putCached(key, file, img)
           resolve(img)
         } else if (m.kind === 'error') {
           states.set(key, { phase: 'error', error: m.error })
@@ -151,7 +162,8 @@ export function denoise(key: string, file: Blob): Promise<Linear16> {
         }
       })
     )
-  p = queue.then(job, job)
+  }
+  p =queue.then(job, job)
   queue = p.catch(() => undefined)
   pending.set(key, p)
   p.finally(() => pending.delete(key)).catch(() => undefined)
