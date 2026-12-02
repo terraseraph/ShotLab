@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
+import { ACCEPT, DropboxSource, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
 import { RecentView } from './Recent'
 import { FullscreenButton } from './Fullscreen'
@@ -10,6 +10,7 @@ import { maybeEntry, register, setFlag, shotOf } from './lab/library'
 import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 import { Home } from './Home'
+import { dropboxConfigured, dropboxToken } from './lab/cloud/dropbox'
 import { driveMode, googleConfigured, googleToken, pickFromDrive } from './lab/cloud/google'
 import { photoImage } from './useBlobUrl'
 import * as edits from './lab/edits'
@@ -86,6 +87,8 @@ export function App() {
       if (src instanceof FolderSource && !dir) void recents.addFolder(src.handle)
       // Drive: remember folders that hold photos (not every folder passed through on the way).
       if (src instanceof GoogleDriveSource && !src.pickedFiles && l.photos.length) void recents.addDriveFolder(driveRef(src, dir))
+      // ShotLab: the same for Dropbox (its paths are real, so the ref is just the path)
+      if (src instanceof DropboxSource && l.photos.length) void recents.addDriveFolder({ path: dir, ids: [], provider: 'dropbox' })
       return s
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -123,6 +126,16 @@ export function App() {
         const list = await show(GoogleDriveSource.fromPicked(newId('gdrive'), googleToken, pick.files))
         if (list.length === 1) setEditing(list[0].id)
       }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    }
+  }, [show])
+
+  /** ShotLab: Dropbox: sign in (a popup, so this runs from a click), then browse the whole app folder / Dropbox. */
+  const openDropbox = useCallback(async () => {
+    try {
+      await dropboxToken(true)
+      await show(new DropboxSource(newId('dropbox'), dropboxToken))
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
@@ -172,6 +185,21 @@ export function App() {
   /** Reopen a recent folder or photo (asks the browser for access again, which needs this click). */
   const openRecent = useCallback(
     async (r: RecentFolder | RecentPhoto) => {
+      // ShotLab: Dropbox recents: the refresh token usually signs in silently; else this click allows the popup.
+      if (r.drive?.provider === 'dropbox') {
+        try {
+          await dropboxToken(true)
+          const list = await show(new DropboxSource(newId('dropbox'), dropboxToken), r.drive.path)
+          if (r.kind === 'photo') {
+            const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
+            if (hit) setEditing(hit.id)
+            else setError(`${r.name} is no longer in Dropbox${r.drive.path ? '/' + r.drive.path : ''}.`)
+          }
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e))
+        }
+        return
+      }
       // Google Drive: sign in if the saved session has expired (this click allows the popup), then go straight there.
       if (r.drive) {
         try {
@@ -228,6 +256,7 @@ export function App() {
       const file = source.pickedFiles?.find((f) => f.id === e.photo.id)
       where = { drive: file ? { path: '', ids: [], file } : driveRef(source, e.photo.dir), dir: e.photo.dir }
     }
+    else if (source instanceof DropboxSource) where = { drive: { path: e.photo.dir, ids: [], provider: 'dropbox' }, dir: e.photo.dir }
     else if (source instanceof PickedFilesSource) {
       const file = source.handleOf(e.photo)
       if (file) where = { file }
@@ -246,7 +275,7 @@ export function App() {
     ;(window as unknown as { __shotlab?: unknown }).__shotlab = {
       openHandle: (h: FileSystemDirectoryHandle) => show(FolderSource.fromHandle(newId('folder'), h)),
       openSource: (src: PhotoSource) => show(src),
-      sources: { GoogleDriveSource },
+      sources: { GoogleDriveSource, DropboxSource },
       // the app's own module instances (a dynamic import from the console can get a separate copy after hot reloads)
       lab: { decode: labDecode, tiles: labTiles, render: labRender, library: labLibrary, ai: labAi, assist: labAssist }
     }
@@ -385,6 +414,7 @@ export function App() {
             onPick={() => void pickPhotos()}
             onFolder={canOpenFolders() ? openFolder : undefined}
             onDrive={() => void openDrive()}
+            onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined}
             onOpenRecent={(r) => void openRecent(r)}
             onHome={goHome}
           />
@@ -392,7 +422,7 @@ export function App() {
           // Nothing open yet: the library with its sidebar (sources, recents) and the start screen in the middle.
           // On phones the sidebar is a drawer, from the ☰ in the top bar.
           <div className={`sl-lib sl-lib-home ${homeDrawer ? 'drawer' : ''}`}>
-            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
+            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
             {homeDrawer && <div className="sl-lib-scrim" onClick={() => setHomeDrawer(false)} />}
             {/* Once anything has been opened: the Recent view. Before that: the start screen. */}
             <RecentView
@@ -400,7 +430,7 @@ export function App() {
               onOpen={(r) => void openRecent(r)}
               fallback={
                 <section className="sl-lib-main sl-lib-start">
-                  <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+                  <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
                 </section>
               }
             />
