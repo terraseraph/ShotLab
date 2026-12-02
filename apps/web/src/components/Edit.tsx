@@ -20,13 +20,12 @@ import { Versions } from './edit/Versions'
 import { PinOverlay, type Pin } from './edit/PinOverlay'
 import { CropOverlay, CropPanel } from './edit/Crop'
 import { RenderTiles } from './edit/Tiles'
-import { AiDenoise } from './edit/AiDenoise'
+import { AiDenoise, useDenoiseChip } from './edit/AiDenoise'
 // ShotLab: phone adjustment area and touch gestures
 import { MobileAdjust, MobileLocal } from './edit/MobileTools'
 import { useTouchGestures } from './edit/Touch'
 import { FullscreenButton } from '../Fullscreen'
-import { modelState as aiModelState, stateOf as aiStateOf, subscribe as aiSubscribe } from '../lab/ai/ai'
-import { aiKey, aiSupported } from '../lab/decode'
+import { subscribe as aiSubscribe } from '../lab/ai/ai'
 import { setTiffBits, tiffBits } from '../lab/render'
 import { geoView, vignetteMap } from '@shotlab/grade/geometry'
 import './Edit.css'
@@ -347,19 +346,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   useEffect(() => aiSubscribe(() => setAiTick((n) => n + 1)), [])
   /** Amount the uploaded working image was made with (0 = plain). */
   const aiShown = useRef(0)
-  /** Whether this photo can use AI Denoise (a Bayer RAW), for the AI bar's switch. */
-  const [denoiseOk, setDenoiseOk] = useState(false)
-  useEffect(() => {
-    setDenoiseOk(false)
-    if (shotId === null) return
-    let live = true
-    void aiSupported(shotId).then((s) => live && setDenoiseOk(s), () => undefined)
-    return () => {
-      live = false
-    }
-  }, [shotId])
-  /** The AI bar's Denoise button: busy while the model downloads or the photo is being denoised. */
-  const denoiseBusy = aiModelState().downloading !== null || (denoiseOk && shotId !== null && aiAmount > 0 && ['queued', 'running'].includes(aiStateOf(aiKey(shotId))?.phase ?? ''))
   useEffect(() => {
     aiShown.current = 0
   }, [shotId])
@@ -474,6 +460,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     },
     [persist]
   )
+  /** ShotLab: the AI bar's Denoise chip (status, and a click that toggles it). */
+  const denoiseChip = useDenoiseChip(shotId, recipe, update)
   /** A recipe the server already saved (AI, Auto): one undo step. */
   const takeSaved = (rc: Recipe, m: RecipeMeta | null): void => {
     clearTimeout(saveTimer.current)
@@ -1814,7 +1802,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             setPins((l) => l.filter((_, j) => j !== i))
             setPinEdit(null)
           }}
-          denoise={shot && !isVideo ? { on: denoiseOk && aiAmount > 0, busy: denoiseBusy, title: !denoiseOk ? 'AI Denoise works on RAW photos' : aiAmount > 0 ? `AI Denoise is on (${aiAmount})` : 'AI Denoise: removes noise with an AI model on this device (RAW photos)', panel: <AiDenoise shotId={shot.id} recipe={recipe} update={update} compact /> } : undefined}
+          denoise={shot && !isVideo ? denoiseChip : undefined}
           suggested={aiChips}
           suggesting={busy === 'suggest'}
           onSuggest={() => void runSuggest()}

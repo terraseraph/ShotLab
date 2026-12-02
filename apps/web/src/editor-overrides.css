@@ -50,7 +50,9 @@
 .ab-dn-dot.on { background: var(--accent); border-color: var(--accent); }
 .ab-dn-dot.busy { border-color: var(--accent); border-top-color: transparent; width: 9px; height: 9px; animation: ab-spin 0.8s linear infinite; }
 @keyframes ab-spin { to { transform: rotate(360deg); } }
-.ab-pop.ab-pop-denoise { right: auto; width: min(320px, calc(100vw - 32px)); padding: 0; overflow: visible; max-height: none; }
+.ab-dn-s { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.ab-denoise.on .ab-dn-s { color: var(--accent); }
+.ab-pop.ab-pop-denoise { right: auto; width: min(280px, calc(100vw - 32px)); padding: 0; overflow: visible; max-height: none; }
 .ab-pop-denoise .ad-box.compact { margin: 0; border: 0; background: none; padding: 12px; gap: 8px; }
 .ad-box.compact .ad-ask p { font-size: 11.5px; }
 .ad-box.compact .ad-credit { font-size: 10.5px; margin: 0; }

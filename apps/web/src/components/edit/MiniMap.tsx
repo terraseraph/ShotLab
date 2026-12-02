@@ -29,7 +29,8 @@ export function MiniMap(p: Props) {
   const cv = useRef<HTMLCanvasElement>(null)
   const drag = useRef(false)
   const a = p.w / p.h
-  const mw = WIDTH, mh = Math.round(WIDTH / a)
+  // ShotLab: fit a 168×112 box, so a portrait photo doesn't make a tall map over the zoom bar on phones.
+  const mw = Math.round(Math.min(WIDTH, (WIDTH * 2 / 3) * a)), mh = Math.round(mw / a)
   const dw = p.stageW / p.stageH > a ? p.stageH * a : p.stageW, dh = dw / a
   const ox = (p.stageW - dw) / 2, oy = (p.stageH - dh) / 2
 

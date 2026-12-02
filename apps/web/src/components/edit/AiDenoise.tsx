@@ -26,6 +26,113 @@ export function withoutAiDenoise(r: Recipe): Recipe {
   return n
 }
 
+/** The AI bar's Denoise chip: a short status, and a click that just toggles. `panel` is set only when there's a choice to
+ * make first (the one-time download, a memory warning, an error), shown in a small popover. */
+export interface DenoiseChip {
+  on: boolean
+  busy: boolean
+  status: string
+  title: string
+  onToggle?: () => void
+  panel?: React.ReactNode
+}
+
+export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (fn: (r: Recipe) => Recipe) => void): DenoiseChip | undefined {
+  const [, bump] = useState(0)
+  const [supported, setSupported] = useState<boolean | null>(null)
+  const [fit, setFit] = useState<{ fits: boolean; needed: number; budget: number } | null>(null)
+  useEffect(() => ai.subscribe(() => bump((n) => n + 1)), [])
+  useEffect(() => {
+    setSupported(null)
+    setFit(null)
+    if (shotId === null) return
+    let live = true
+    void aiSupported(shotId).then((s) => {
+      if (!live) return
+      setSupported(s)
+      if (s) void aiFits(shotId).then((f) => live && setFit(f))
+    }, () => live && setSupported(false))
+    return () => {
+      live = false
+    }
+  }, [shotId])
+  if (shotId === null) return undefined
+
+  const model = ai.modelState()
+  const on = (recipe.denoise?.ai ?? 0) > 0
+  const state = on && supported ? ai.stateOf(aiKey(shotId)) : null
+  const tooBig = on && !!fit && !fit.fits && !ai.isAllowed(aiKey(shotId)) && (!state || state.phase === 'idle')
+  const enable = (): void => update(withAiDenoise)
+  const disable = (): void => update(withoutAiDenoise)
+  const mb = (b: number): string => `${Math.round(b / 1e6).toLocaleString()} MB`
+  const pct = model.downloading !== null ? Math.round(model.downloading * 100) : null
+
+  const status =
+    // Nothing for photos it can't use (a dim dot is enough; a tap says why), so the AI field keeps its room on phones.
+    !supported ? ''
+    : pct !== null ? `${pct}%`
+    : !on ? 'Off'
+    : tooBig ? 'Too big?'
+    : state?.phase === 'queued' ? 'Waiting'
+    : state?.phase === 'running' ? `${state.done}/${state.total}`
+    : state?.phase === 'error' ? 'Error'
+    : 'On'
+  const busy = pct !== null || state?.phase === 'queued' || state?.phase === 'running'
+  const title = !supported ? 'AI Denoise works on Bayer RAW photos' : on ? `AI Denoise is on (${recipe.denoise?.ai}). Click to turn off` : 'AI Denoise: removes noise with an AI model on this device'
+
+  const Row = ({ children }: { children: React.ReactNode }) => <div className="ad-row">{children}</div>
+  let panel: React.ReactNode
+  if (supported === false) panel = <p className="ad-note">Works on Bayer RAW photos: not JPEGs, Fujifilm X-Trans, small RAWs or linear DNGs.</p>
+  else if (!on && (!model.cached || model.error))
+    panel = (
+      <>
+        <p className="ad-note">
+          One-time download of the AI model ({Math.round(MODEL.bytes / 1e6)} MB). It runs on this device; your photos aren't uploaded.
+          {!model.webgpu && ' No WebGPU here, so it would take minutes per photo.'}
+        </p>
+        {model.error && <p className="ad-note bad">{model.error}</p>}
+        {pct !== null ? (
+          <div className="ad-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <i style={{ width: `${pct}%` }} />
+            <span>Downloading… {pct}%</span>
+          </div>
+        ) : (
+          <Row>
+            <button className="tb primary" onClick={() => void ai.downloadModel().then(enable, () => undefined)}>
+              Download and turn on
+            </button>
+          </Row>
+        )}
+        <p className="ad-credit">
+          RawNIND by Benoit Brummer,{' '}
+          <a href={CREDIT.license} target="_blank" rel="noreferrer">CC BY 4.0</a>
+        </p>
+      </>
+    )
+  else if (tooBig)
+    panel = (
+      <>
+        <p className="ad-note">This photo needs about {mb(fit!.needed)} of memory; this device may only have {mb(fit!.budget)}, so the browser could close the tab.</p>
+        <Row>
+          <button className="tb primary" onClick={() => ai.allowLarge(aiKey(shotId))}>Try anyway</button>
+          <button className="tb" onClick={disable}>Turn off</button>
+        </Row>
+      </>
+    )
+  else if (state?.phase === 'error')
+    panel = (
+      <>
+        <p className="ad-note bad">Couldn't denoise: {state.error}</p>
+        <Row>
+          <button className="tb" onClick={disable}>Turn off</button>
+        </Row>
+      </>
+    )
+
+  if (panel) panel = <div className="ad-box compact">{panel}</div>
+  return { on: on && !!supported, busy, status, title, panel, onToggle: panel ? undefined : on ? disable : enable }
+}
+
 const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s` : `${(ms / 1000).toFixed(1)} s`)
 
 export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {

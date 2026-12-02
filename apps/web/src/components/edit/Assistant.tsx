@@ -31,7 +31,8 @@ interface Props {
   onPinEdit?: (i: number) => void
   onPinRemove?: (i: number) => void
   /** ShotLab: the AI Denoise switch, beside the other AI tools (absent when the photo can't use it). */
-  denoise?: { on: boolean; busy?: boolean; title: string; panel: React.ReactNode }
+  /** ShotLab: the Denoise chip: a click toggles it, or opens `panel` when there's a choice to make first. */
+  denoise?: { on: boolean; busy?: boolean; status?: string; title: string; onToggle?: () => void; panel?: React.ReactNode }
   mobile: boolean
   toast: (t: string, tone?: 'error' | 'info') => void
 }
@@ -383,7 +384,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
       </AnimatePresence>
 
       <AnimatePresence initial={false}>
-        {pop === 'denoise' && p.denoise && (
+        {pop === 'denoise' && p.denoise?.panel && (
           <motion.div className="ab-pop ab-pop-denoise" role="dialog" aria-label="AI Denoise" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.14 }}>
             {p.denoise.panel}
           </motion.div>
@@ -400,13 +401,14 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
         {/* ShotLab: AI Denoise sits apart from the chat (left of a divider) and opens its own small panel. */}
         {p.denoise && (
           <>
-            <button type="button" className={`ab-btn ab-denoise ${p.denoise.on ? 'on' : ''} ${pop === 'denoise' ? 'open' : ''}`} onClick={() => setPop((x) => (x === 'denoise' ? 'none' : 'denoise'))} title={p.denoise.title} aria-expanded={pop === 'denoise'} aria-haspopup="dialog">
+            <button type="button" className={`ab-btn ab-denoise ${p.denoise.on ? 'on' : ''} ${pop === 'denoise' ? 'open' : ''}`} onClick={() => (p.denoise?.panel ? setPop((x) => (x === 'denoise' ? 'none' : 'denoise')) : (setPop('none'), p.denoise?.onToggle?.()))} title={p.denoise.title} aria-pressed={p.denoise.panel ? undefined : p.denoise.on} aria-expanded={p.denoise.panel ? pop === 'denoise' : undefined}>
               <span className={`ab-dn-dot ${p.denoise.busy ? 'busy' : p.denoise.on ? 'on' : ''}`} aria-hidden />
               {p.mobile ? (
                 <svg width="15" height="15" viewBox="0 0 16 16" aria-label="AI Denoise"><g fill="currentColor"><circle cx="3" cy="3" r="1.2" /><circle cx="8" cy="4" r="1.2" /><circle cx="13" cy="3" r="1.2" /><circle cx="5" cy="8" r="1.2" /><circle cx="11" cy="8.5" r="1.2" /><circle cx="3" cy="13" r="1.2" /><circle cx="8" cy="12" r="1.2" /><circle cx="13" cy="13" r="1.2" /></g></svg>
               ) : (
                 <span>Denoise</span>
               )}
+              {p.denoise.status && <span className="ab-dn-s">{p.denoise.status}</span>}
             </button>
             <span className="ab-div" aria-hidden />
           </>
