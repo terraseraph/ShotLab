@@ -184,15 +184,16 @@ function loadPicker(): Promise<PickerNs> {
 }
 
 /**
- * Google's Picker: choose a folder (ShotLab browses inside it and saves edits there) or one or more photos (read-only).
- * Null when cancelled. Picking is what grants ShotLab access under drive.file, so this is the only way in.
+ * Google's Picker: choose one or more photos (read-only). Null when cancelled. Picking is what grants ShotLab access under
+ * drive.file, so this is the only way in. Folders can be opened to find photos but not picked: under drive.file a picked
+ * folder grants writing into it, not reading the photos already there, so browsing it listed nothing (checked Dec 2026).
  */
 export async function pickFromDrive(): Promise<DrivePick> {
   const [t, P] = await Promise.all([googleToken(true), loadPicker()])
   return new Promise((resolve) => {
     const view = new P.DocsView(P.ViewId.DOCS)
     view.setIncludeFolders(true)
-    view.setSelectFolderEnabled(true)
+    view.setSelectFolderEnabled(false)
     view.setMode(P.DocsViewMode.GRID)
     const p = new P.PickerBuilder()
       .addView(view)
@@ -201,7 +202,7 @@ export async function pickFromDrive(): Promise<DrivePick> {
       .setOAuthToken(t)
       .setDeveloperKey(apiKey)
       .setAppId(appId)
-      .setTitle('Choose a folder or photos to edit')
+      .setTitle('Choose photos to edit: open folders to find them, Shift or Ctrl to select many')
       .setCallback((d) => {
         if (d.action === P.Action.CANCEL) {
           p.dispose()

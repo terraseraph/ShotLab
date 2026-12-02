@@ -40,15 +40,13 @@ Decided: the public site uses `drive.file` + Picker; full browsing stays for you
   granted for.
 - **Two modes** (`apps/web/src/lab/cloud/google.ts`):
   - **Picker** (`drive.file`, the public one): on when the build has `VITE_GOOGLE_API_KEY`. "Google Drive" opens
-    Google's Picker. Pick a **folder** and ShotLab browses inside it and saves `_edits/` and `Edited/` there; pick
-    **photos** and they open read-only (edits stay in this browser, copies download), since `drive.file` doesn't give
-    access to their folder. Recents remember picked folders and photos (access to picked items persists).
-  - **Full Drive** (`drive`, restricted): browse all of My Drive. On when the build has no API key, or with
-    `?drive=full` in the address (`?drive=picker` switches back; the choice is remembered). Only works for test users
-    of the Google app.
-- **To confirm on the live site:** whether picking a folder under `drive.file` lets ShotLab list the files already in it
-  and its subfolders. Google's docs suggest it does for files inside a picked folder; if a picked folder lists empty,
-  pick the photos themselves, or we change the Picker to multi-select files within a folder.
+    Google's Picker, where you open folders to find photos and pick one or many (Shift/Ctrl). Picked photos open
+    read-only (edits stay in this browser, copies download). Recents remember picked photos (access to picked items
+    persists). Folders can't be picked: tested 2 December 2026, a folder picked under `drive.file` grants writing into it
+    but not reading the photos and subfolders already there, so it listed empty or partial.
+  - **Full Drive** (`drive`, restricted): browse all of My Drive, folders and subfolders, with `_edits/` and `Edited/`
+    written back. On when the build has no API key, or with `?drive=full` in the address (`?drive=picker` switches
+    back; the choice is remembered). Only works for test users of the Google app until restricted-scope verification.
 - Gallery thumbnails use Drive's own `thumbnailLink` (no full downloads); an original is downloaded once when opened and
   the last three are kept for the editor and export. Sidecars and copies are created, or updated in place if present.
 - Code: `packages/sources/src/gdrive.ts` (source), `apps/web/src/lab/cloud/google.ts` (sign-in). Tested against a

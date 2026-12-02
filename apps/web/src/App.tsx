@@ -119,8 +119,7 @@ export function App() {
 
   /**
    * Google Drive: sign in (a Google popup, so this must run from a click). Full-Drive mode then browses My Drive like a
-   * folder; Picker mode (drive.file, the public one) opens Google's Picker: a picked folder is browsed and edits save
-   * into it, picked photos open read-only.
+   * folder; Picker mode (drive.file, the public one) opens Google's Picker, where photos are picked (read-only).
    */
   const openDrive = useCallback(async () => {
     try {
