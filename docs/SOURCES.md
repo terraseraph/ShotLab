@@ -10,7 +10,7 @@
 | FTP / FTPS / SFTP | ⚠️ only through a relay | ✅ | Node (`basic-ftp`, `ssh2-sftp-client`) |
 | rclone remotes | ❌ | ✅ | rclone, as ShotDrop does it |
 
-Firefox and Safari can't open folders for writing, so on those browsers picked files are read-only and copies download.
+Firefox, Safari and embedded browsers have no folder picker, so "Open a folder" uses `<input webkitdirectory>` (or a dropped folder via `webkitGetAsEntry`): the whole tree is browsable but read-only (`FileListFolderSource`). Edits are kept in this browser like picked files, sidecars already in the folder's `_edits/` are read (a newer copy saved here wins), and exports download. Not offered on phones, whose browsers ignore `webkitdirectory`.
 
 ## Google: sign-in and Drive
 
