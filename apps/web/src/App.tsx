@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
 import { RecentView } from './Recent'
 import { FullscreenButton } from './Fullscreen'
 import { Viewer } from './Viewer'
-import { EditorScreen } from './EditorScreen'
 import { desktop } from './desktop'
 import { maybeEntry, register, setFlag, shotOf } from './lab/library'
 import * as recents from './lab/recents'
@@ -17,9 +16,10 @@ import * as labDecode from './lab/decode'
 import * as labTiles from './lab/tiles'
 import * as labRender from './lab/render'
 import * as labLibrary from './lab/library'
-import * as labAi from './lab/ai/ai'
-import * as labAssist from './lab/assist/assist'
 import type { Shot, ShotPatch } from './shot'
+
+// The editor (and the AI assist code it pulls in) loads on first edit, not on the library screen.
+const EditorScreen = lazy(() => import('./EditorScreen').then((m) => ({ default: m.EditorScreen })))
 
 let nextId = 1
 const newId = (p: string) => `${p}-${nextId++}`
@@ -243,6 +243,7 @@ export function App() {
   // Dev only: lets automated checks open a folder handle (e.g. the origin-private file system) without a picker.
   useEffect(() => {
     if (!import.meta.env.DEV) return
+    void Promise.all([import('./lab/ai/ai'), import('./lab/assist/assist')]).then(([labAi, labAssist]) => {
     ;(window as unknown as { __shotlab?: unknown }).__shotlab = {
       openHandle: (h: FileSystemDirectoryHandle) => show(FolderSource.fromHandle(newId('folder'), h)),
       openSource: (src: PhotoSource) => show(src),
@@ -250,6 +251,7 @@ export function App() {
       // the app's own module instances (a dynamic import from the console can get a separate copy after hot reloads)
       lab: { decode: labDecode, tiles: labTiles, render: labRender, library: labLibrary, ai: labAi, assist: labAssist }
     }
+    })
   }, [show])
 
   const patch = useCallback((ids: number[], p: ShotPatch) => {
@@ -409,6 +411,7 @@ export function App() {
       </main>
 
       {source && editing !== null && (
+        <Suspense fallback={<div className="sl-editor" aria-busy="true" />}>
         <EditorScreen
           source={source}
           shots={shots}
@@ -421,6 +424,7 @@ export function App() {
           onPatch={patch}
           toast={toast}
         />
+        </Suspense>
       )}
 
       {source && viewing !== null && photos[viewing] && <Viewer source={source} photos={photos} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} onEdit={(i) => (setViewing(null), open(i))} />}

@@ -13,3 +13,8 @@ createRoot(document.getElementById('root')!).render(
     <App />
   </StrictMode>
 )
+
+// Offline shell: production web builds only (not the dev server, not Electron).
+if ('serviceWorker' in navigator && import.meta.env.PROD && !window.desktop) {
+  window.addEventListener('load', () => void navigator.serviceWorker.register(import.meta.env.BASE_URL + 'sw.js').catch(() => {}))
+}
