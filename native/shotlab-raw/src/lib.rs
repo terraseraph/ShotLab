@@ -6,6 +6,7 @@
 //!
 //! A plain C ABI (no wasm-bindgen) for apps/web/src/lab/raw-worker.ts. One file at a time:
 //!   alloc(len) -> ptr; write the file there; open(ptr, len) -> 0 ok
+//!   set_recover(on) highlight recovery (default on)
 //!   info() / preview() / develop(half) -> 0 ok, result in out_ptr()/out_len() (develop: u16 RGB, out_w() x out_h())
 //!   close() frees everything. On error (non-zero) err_ptr()/err_len() hold the message.
 use std::sync::Mutex;
@@ -142,6 +143,12 @@ pub extern "C" fn preview() -> i32 {
         Ok(_) => fail("the embedded preview is JPEG XL"),
         Err(e) => fail(format!("no embedded preview ({e:?})")),
     }
+}
+
+/// Highlight recovery for develop() and ai_finish(): 1 (default) neutralises blown channels, 0 clips like LibRaw `-H 0`.
+#[unsafe(no_mangle)]
+pub extern "C" fn set_recover(on: i32) {
+    develop::RECOVER.store(on != 0, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Develops the photo: `half` = 1 for a fast half-size (binned) image, 0 for full size. Output: linear sRGB u16 RGB.

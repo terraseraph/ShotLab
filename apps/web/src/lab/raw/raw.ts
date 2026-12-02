@@ -58,9 +58,9 @@ export async function rawPreview(key: string, file: Blob): Promise<Blob> {
   return new Blob([(await call({ op: 'preview', key, file })).jpeg!], { type: 'image/jpeg' })
 }
 
-/** Linear sRGB, 16-bit RGB: half size (binned, fast) or full size (demosaiced). */
-export async function rawDevelop(key: string, file: Blob, half: boolean): Promise<{ width: number; height: number; data: Uint16Array }> {
-  const r = await call({ op: 'develop', key, file, half })
+/** Linear sRGB, 16-bit RGB: half size (binned, fast) or full size (demosaiced). `recover` (default on) neutralises blown highlights; off clips like LibRaw -H 0. */
+export async function rawDevelop(key: string, file: Blob, half: boolean, recover = true): Promise<{ width: number; height: number; data: Uint16Array }> {
+  const r = await call({ op: 'develop', key, file, half, recover })
   if (!half) recycle()
   return { width: r.width!, height: r.height!, data: new Uint16Array(r.data!) }
 }

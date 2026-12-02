@@ -2,7 +2,7 @@
 // Runs native/shotlab-raw (RAWmakase's decoders + a linear develop, compiled to WebAssembly) off the main thread.
 // One file is kept open, so a half-size develop followed by a full-size one decodes the sensor data once.
 
-export type RawJob = { op: 'info'; key: string; file: Blob } | { op: 'preview'; key: string; file: Blob } | { op: 'develop'; key: string; file: Blob; half: boolean }
+export type RawJob = { op: 'info'; key: string; file: Blob } | { op: 'preview'; key: string; file: Blob } | { op: 'develop'; key: string; file: Blob; half: boolean; recover?: boolean }
 export type RawRequest = RawJob & { id: number }
 
 export interface RawInfo {
@@ -32,6 +32,7 @@ interface Exports {
   info(): number
   preview(): number
   develop(half: number): number
+  set_recover(on: number): void
   out_ptr(): number
   out_len(): number
   out_w(): number
@@ -80,6 +81,7 @@ self.onmessage = async (e: MessageEvent<RawRequest>) => {
       const jpeg = output(x)
       ;(self as unknown as Worker).postMessage({ id: req.id, ok: true, jpeg } satisfies RawResponse, [jpeg])
     } else if (req.op === 'develop') {
+      x.set_recover(req.recover === false ? 0 : 1)
       check(x, x.develop(req.half ? 1 : 0))
       const width = x.out_w(), height = x.out_h()
       const data = output(x)

@@ -6,6 +6,9 @@
 //! Malvar-He-Cutler (gradient-corrected bilinear) for Bayer, and a same-colour neighbourhood average for other CFAs.
 use rawmakase_raw::{RawInfo, Sensor, SensorData};
 
+/// Highlight recovery on (default) or off (`-H 0`: blown channels clip straight to white-balanced values).
+pub(crate) static RECOVER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 pub struct Image {
     pub width: u32,
     pub height: u32,
@@ -182,12 +185,14 @@ pub(crate) fn to_image(info: &RawInfo, w: usize, h: usize, rgb: &[f32]) -> Image
 /// orientation, so a full-size develop needs ~6 bytes a pixel instead of ~20 (what keeps phones from running out).
 pub(crate) fn to_image_with(info: &RawInfo, w: usize, h: usize, px: impl Fn(usize, usize) -> [f32; 3]) -> Image {
     let mx = matrix(info);
+    let recover = RECOVER.load(std::sync::atomic::Ordering::Relaxed);
     let flip = info.flip;
     let (ow, oh) = if matches!(flip, 5 | 6) { (h, w) } else { (w, h) };
     let mut out = vec![0u16; w * h * 3];
     for y in 0..h {
         for x in 0..w {
             let [r, g, b] = px(x, y);
+            let [r, g, b] = if recover { recover_px([r, g, b]) } else { [r, g, b] };
             // where (x, y) lands after the orientation (inverse of `orient`)
             let (dx, dy) = match flip {
                 3 => (w - 1 - x, h - 1 - y),
@@ -203,6 +208,29 @@ pub(crate) fn to_image_with(info: &RawInfo, w: usize, h: usize, px: impl Fn(usiz
         }
     }
     Image { width: ow as u32, height: oh as u32, data: out }
+}
+
+#[inline]
+fn smooth(a: f32, b: f32, v: f32) -> f32 {
+    let t = ((v - a) / (b - a)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// Highlight recovery for one white-balanced camera RGB pixel (0..1, clipped). A channel at white has lost its true
+/// value, so the matrix turns the pixel magenta/cyan/yellow. Pull the pixel toward neutral (its brightest channel):
+/// by how clipped it is (`t`, from 0.995 of white, so pixels below that are untouched) times how much of the rest is
+/// bright too (`s`, from the second-largest channel: one blown channel beside dark ones is real saturated colour and
+/// stays; two or three blown is a highlight and goes neutral).
+/// ponytail: no headroom above 1.0 in the 16-bit working image, so the highlight stays flat white rather than rolling off.
+#[inline]
+pub(crate) fn recover_px([r, g, b]: [f32; 3]) -> [f32; 3] {
+    let m = r.max(g).max(b);
+    if m < 0.995 {
+        return [r, g, b];
+    }
+    let second = (r + g + b - m - r.min(g).min(b)).max(0.);
+    let k = smooth(0.995, 1., m) * smooth(0.5, 1., second);
+    [r + (m - r) * k, g + (m - g) * k, b + (m - b) * k]
 }
 
 /// The RGGB grid's origin in the visible mosaic (other Bayer phases start a row or column in).
@@ -344,3 +372,18 @@ fn neighbours(m: &[f32], w: usize, h: usize, color: &dyn Fn(usize, usize) -> usi
     out
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::recover_px;
+
+    #[test]
+    fn recover_leaves_unclipped_and_neutralises_blown() {
+        assert_eq!(recover_px([0.9, 0.5, 0.2]), [0.9, 0.5, 0.2]); // no channel at white: identical
+        assert_eq!(recover_px([1., 0.3, 0.1]), [1., 0.3, 0.1]); // one blown, others dark: real colour kept
+        let [r, g, b] = recover_px([1., 1., 0.7]); // two blown (yellow cast): neutral
+        assert!(r == 1. && g == 1. && (b - 1.).abs() < 0.05, "{b}");
+        let [r, g, b] = recover_px([1., 0.9, 0.85]); // one blown over bright rest: mostly neutral
+        assert!(g > 0.97 && b > 0.95 && r == 1.);
+    }
+}
