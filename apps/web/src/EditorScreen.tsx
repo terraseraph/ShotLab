@@ -5,6 +5,8 @@ import { StripBar, type StripFilter } from './components/edit/StripBar'
 import type { Shot, ShotPatch } from './shot'
 import { usePhotoUrl } from './useBlobUrl'
 import { maybeEntry } from './lab/library'
+import { useCamera } from './lab/camera'
+import { cameraLine } from './lab/exif'
 
 interface Props {
   source: PhotoSource
@@ -40,6 +42,8 @@ export function EditorScreen(p: Props) {
   const shot = p.shots.find((s) => s.id === p.id) ?? null
   const visible = useMemo(() => p.shots.filter((s) => MATCH[filter](s, p.edited) || s.id === p.id), [p.shots, p.edited, filter, p.id])
   const index = visible.findIndex((s) => s.id === p.id)
+  const cam = useCamera(p.source, shot ? maybeEntry(shot.id)?.photo ?? null : null)
+  const camLine = cam ? cameraLine(cam) : ''
 
   // ← / → move through the filmstrip; P / X / U pick, reject, unflag (as in ShotDrop).
   const keys = useRef({ visible, index, p })
@@ -76,6 +80,7 @@ export function EditorScreen(p: Props) {
             <span className="muted">
               {index + 1} of {visible.length} · {p.source.capabilities.write ? `edits save to ${[p.source.label, shot ? maybeEntry(shot.id)?.photo.dir : ''].filter(Boolean).join('/')}/_edits` : 'edits are kept in this browser; exports download'}
             </span>
+            {camLine && <span className="muted">{camLine}</span>}
           </div>
         </header>
       )}
