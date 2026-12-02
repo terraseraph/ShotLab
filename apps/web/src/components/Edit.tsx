@@ -27,6 +27,7 @@ import { useTouchGestures } from './edit/Touch'
 import { FullscreenButton } from '../Fullscreen'
 import { modelState as aiModelState, stateOf as aiStateOf, subscribe as aiSubscribe } from '../lab/ai/ai'
 import { aiKey, aiSupported } from '../lab/decode'
+import { setTiffBits, tiffBits } from '../lab/render'
 import { geoView, vignetteMap } from '@shotlab/grade/geometry'
 import './Edit.css'
 import './edit/Editor.css'
@@ -175,6 +176,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [look, setLook] = useState(() => store.get(LOOK_KEY, DEFAULT_LOOK))
   const [consent, setConsent] = useState<null | { provider: string; resolve: (ok: boolean) => void }>(null)
   const [format, setFormat] = useState<'jpeg' | 'tiff'>('jpeg')
+  // ShotLab: TIFF bit depth (kept in lab/render, read when exporting)
+  const [bits, setBits] = useState<8 | 16>(tiffBits)
+  const bitsSeg = format === 'tiff' && (
+    <div className="seg" role="radiogroup" aria-label="TIFF bit depth">
+      {([8, 16] as const).map((b) => (
+        <button key={b} role="radio" aria-checked={bits === b} className={bits === b ? 'on' : ''} onClick={() => (setTiffBits(b), setBits(b))} title={b === 16 ? '16-bit: smoother gradients for further editing (larger file)' : '8-bit: smaller file'}>{b}-bit</button>
+      ))}
+    </div>
+  )
   /** The photo's versions (one implicit "Edit" until a second is added). */
   const [versions, setVersions] = useState<Version[]>([])
   const [versionBusy, setVersionBusy] = useState(false)
@@ -1400,8 +1410,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         <div className="ed-export-row">
           <div className="seg" role="radiogroup" aria-label="Export format">
             <button role="radio" aria-checked={format === 'jpeg'} className={format === 'jpeg' ? 'on' : ''} onClick={() => setFormat('jpeg')}>JPEG</button>
-            <button role="radio" aria-checked={format === 'tiff'} className={format === 'tiff' ? 'on' : ''} onClick={() => setFormat('tiff')} title="TIFF, uncompressed, for further editing (8-bit until RAW arrives)">TIFF</button>
+            <button role="radio" aria-checked={format === 'tiff'} className={format === 'tiff' ? 'on' : ''} onClick={() => setFormat('tiff')} title="TIFF, uncompressed, for further editing (8 or 16-bit)">TIFF</button>
           </div>
+          {bitsSeg}
           <button className="tb ep-saveas" disabled={!work || !!busy} onClick={() => void runSaveAs()} title={desktop ? 'Choose where to save this photo' : 'Download this photo'}>
             {busy === 'saveas' ? <span className="spin" /> : 'Save as…'}
           </button>
@@ -1531,8 +1542,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                   <motion.div className="ed-export-menu" role="menu" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}>
                     {!isVideo && <div className="seg ed-export-fmt" role="radiogroup" aria-label="Export format">
                       <button role="radio" aria-checked={format === 'jpeg'} className={format === 'jpeg' ? 'on' : ''} onClick={() => setFormat('jpeg')}>JPEG</button>
-                      <button role="radio" aria-checked={format === 'tiff'} className={format === 'tiff' ? 'on' : ''} onClick={() => setFormat('tiff')} title="TIFF, uncompressed, for further editing (8-bit until RAW arrives)">TIFF</button>
+                      <button role="radio" aria-checked={format === 'tiff'} className={format === 'tiff' ? 'on' : ''} onClick={() => setFormat('tiff')} title="TIFF, uncompressed, for further editing (8 or 16-bit)">TIFF</button>
                     </div>}
+                    {!isVideo && bitsSeg}
                     {!isVideo && (
                       <button role="menuitem" disabled={!work || !!busy} onClick={() => (setExportMenu(false), void runSaveAs())}>
                         {desktop ? 'Save as…' : 'Download'} <span className="ed-menu-note">{format === 'jpeg' ? 'JPEG' : 'TIFF'}, anywhere you choose</span>

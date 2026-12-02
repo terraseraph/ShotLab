@@ -412,6 +412,10 @@ export class GradeGL {
   private tileSrc: [number, number, number, number] = [0, 0, 1, 1]
   private tileOut: [number, number, number, number] = [0, 0, 1, 1]
   private blWhole: Target | null = null
+  /** ShotLab 16-bit export: when set before setImage, the passes render to half-float targets and the final pass to an
+   *  RGBA16F target read by readPixels16 (needs EXT_color_buffer_float; without it readPixels16 widens the 8-bit canvas). */
+  deep = false
+  private outT: Target | null = null
   /** "Show what this affects" mode for the preview (see uShow): [mode, hue]. */
   show: [number, number] = [0, 0]
 
@@ -526,13 +530,14 @@ export class GradeGL {
     // so clarity and glow look the same on a full-size export as on the 2048px preview (where this stays /4).
     this.qDiv = Math.max(4, Math.ceil((SIGMA_LARGE * Math.max(w.width, w.height)) / 5.3))
     const qw = Math.max(1, Math.round(w.width / this.qDiv)), qh = Math.max(1, Math.round(w.height / this.qDiv))
+    const f = this.deep && this.floatOK
     this.targets = {
-      d: this.target(w.width, w.height),
-      bsTmp: this.target(w.width, w.height),
-      bs: this.target(w.width, w.height),
-      q: this.target(qw, qh),
-      blTmp: this.target(qw, qh),
-      bl: this.target(qw, qh)
+      d: this.target(w.width, w.height, f),
+      bsTmp: this.target(w.width, w.height, f),
+      bs: this.target(w.width, w.height, f),
+      q: this.target(qw, qh, f),
+      blTmp: this.target(qw, qh, f),
+      bl: this.target(qw, qh, f)
     }
   }
 
@@ -650,7 +655,41 @@ export class GradeGL {
     gl.uniform1i(this.loc(f, 'uVigOn'), vig ? 1 : 0)
     if (vig) gl.uniformMatrix3fv(this.loc(f, 'uVigMap'), false, vig)
     this.shared(f, p)
-    this.pass(f, null, [t.d.tex, t.bs.tex, bl.tex], ['uD', 'uBs', 'uBl'])
+    let to: Target | null = null
+    if (this.deep && this.floatOK) {
+      if (this.outT && (this.outT.w !== ow || this.outT.h !== oh)) this.freeOut()
+      to = this.outT ??= this.target(ow, oh, true)
+    }
+    this.pass(f, to, [t.d.tex, t.bs.tex, bl.tex], ['uD', 'uBs', 'uBl'])
+  }
+
+  private freeOut(): void {
+    if (!this.outT) return
+    this.gl.deleteTexture(this.outT.tex)
+    this.gl.deleteFramebuffer(this.outT.fb)
+    this.outT = null
+  }
+
+  /** ShotLab: the drawn picture as 16-bit sRGB RGB (top row first), read in bands so the float copy stays small. */
+  readPixels16(): Uint16Array<ArrayBuffer> {
+    const w = this.canvas.width, h = this.canvas.height, out = new Uint16Array(w * h * 3)
+    if (!this.outT) {
+      const px = this.readPixels()
+      for (let i = 0, o = 0; i < px.length; i += 4, o += 3) out[o] = px[i]! * 257, out[o + 1] = px[i + 1]! * 257, out[o + 2] = px[i + 2]! * 257
+      return out
+    }
+    const gl = this.gl, band = Math.max(1, Math.min(h, Math.floor(4e6 / w)))
+    const buf = new Float32Array(w * band * 4)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.outT.fb)
+    for (let y0 = 0; y0 < h; y0 += band) {
+      const n = Math.min(band, h - y0)
+      gl.readPixels(0, y0, w, n, gl.RGBA, gl.FLOAT, buf) // GL rows run bottom-up
+      for (let r = 0; r < n; r++) {
+        let o = (h - 1 - (y0 + r)) * w * 3
+        for (let i = r * w * 4, e = i + w * 4; i < e; i += 4) for (let k = 0; k < 3; k++) out[o++] = Math.round(Math.min(1, Math.max(0, buf[i + k]!)) * 65535)
+      }
+    }
+    return out
   }
 
   /**
@@ -739,6 +778,7 @@ export class GradeGL {
    *  that's gone (unmounted, or an offscreen one) gives its context back: browsers only allow ~16 live contexts and
    *  drop the oldest past that, which blanks the preview. */
   dispose(): void {
+    this.freeOut()
     this.releaseWholeBlur()
     this.freeTargets()
     this.gl.deleteTexture(this.img)

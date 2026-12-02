@@ -1,14 +1,18 @@
-/** Minimal baseline TIFF writer: uncompressed 8-bit RGB, one strip, sRGB. Opens in Photoshop, Lightroom, Affinity. */
-export function encodeTiff(img: ImageData): Blob {
-  const { width: w, height: h, data } = img
-  const pixels = w * h * 3
+/**
+ * Minimal baseline TIFF writer: uncompressed RGB, one strip, little-endian, sRGB. Opens in Photoshop, Lightroom, Affinity.
+ * `px` is RGBA bytes (8-bit file) or RGB u16 (16-bit file); alpha is dropped.
+ */
+export function encodeTiff(w: number, h: number, px: Uint8ClampedArray<ArrayBuffer> | Uint16Array<ArrayBuffer>): Blob {
+  const deep = px instanceof Uint16Array
+  const bits = deep ? 16 : 8
+  const pixels = w * h * 3 * (bits / 8)
   const entries = 11
   const ifdSize = 2 + entries * 12 + 4
   const ifd = 8
   const bpsAt = ifd + ifdSize // BitsPerSample values (3 x u16)
   const resAt = bpsAt + 6 // X/Y resolution rationals (2 x 8 bytes)
   const dataAt = resAt + 16
-  const buf = new ArrayBuffer(dataAt + pixels)
+  const buf = new ArrayBuffer(dataAt)
   const dv = new DataView(buf)
   dv.setUint16(0, 0x4949) // "II": little-endian
   dv.setUint16(2, 42, true)
@@ -36,16 +40,17 @@ export function encodeTiff(img: ImageData): Blob {
   tag(282, RATIONAL, 1, resAt) // XResolution
   tag(283, RATIONAL, 1, resAt + 8) // YResolution
   dv.setUint32(p, 0, true) // no next IFD
-  for (let i = 0; i < 3; i++) dv.setUint16(bpsAt + i * 2, 8, true)
+  for (let i = 0; i < 3; i++) dv.setUint16(bpsAt + i * 2, bits, true)
   for (const at of [resAt, resAt + 8]) {
     dv.setUint32(at, 300, true)
     dv.setUint32(at + 4, 1, true)
   }
-  const out = new Uint8Array(buf, dataAt)
-  for (let i = 0, o = 0; i < data.length; i += 4, o += 3) {
-    out[o] = data[i]!
-    out[o + 1] = data[i + 1]!
-    out[o + 2] = data[i + 2]!
+  if (deep) return new Blob([buf, px], { type: 'image/tiff' })
+  const out = new Uint8Array(pixels)
+  for (let i = 0, o = 0; i < px.length; i += 4, o += 3) {
+    out[o] = px[i]!
+    out[o + 1] = px[i + 1]!
+    out[o + 2] = px[i + 2]!
   }
-  return new Blob([buf], { type: 'image/tiff' })
+  return new Blob([buf, out], { type: 'image/tiff' })
 }
