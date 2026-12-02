@@ -27,6 +27,8 @@ npm install
 npm run dev            # website at http://localhost:5180
 npm run dev:desktop    # the same app in Electron
 npm run typecheck
+npm test               # unit tests (Vitest)
+npm run lint           # ESLint
 npm run build          # static site in apps/web/dist
 npm run dist:desktop   # installers in apps/desktop/release
 npm run build:raw      # rebuild the RAW decoder (Rust → WebAssembly; needs `rustup target add wasm32-unknown-unknown`)

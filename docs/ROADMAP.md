@@ -51,7 +51,8 @@ files are marked `ShotLab`.
 Still open from phase 1:
 - [ ] "Changed elsewhere": re-read a sidecar when the window regains focus; if its `updatedAt` is newer, offer reload or keep
 - [x] Tiled export above the GPU's limits (done in phase 2)
-- [ ] Encode in a worker (export runs on the main thread: about 0.1–1.5 s for 2–12 MP)
+- [x] Encode in a worker (`lab/encode-worker.ts`, one shared worker; the GPU render stays on the main thread and hands the
+      pixels over). Falls back to the page if a module worker can't start
 - [ ] The Local tool shows the uncropped photo (its overlays work in the photo's own coordinates); split compare ignores the crop
 - [ ] Pick / reject flags are kept for the session only (XMP in phase 5)
 
@@ -96,7 +97,9 @@ build needs no Rust. `npm run raw:check -- <file> --ref <dcraw_emu>` compares a 
       `deviceMemory`) shows "Try anyway" instead of starting automatically on photos that may not fit
 
 Open for AI Denoise:
-- [ ] Results live in memory for the last 1–2 photos; persist them (OPFS) so reopening a photo doesn't recompute
+- [x] Results kept in OPFS (`lab/ai/cache.ts`), keyed by model, assembly format and the file itself, capped at 2 GB or a
+      quarter of the quota (oldest out first). Reopening a photo skips the model. Not yet in Safari without `createWritable`;
+      no "Clear AI cache" button yet (`clearAiCache()` is ready)
 - [ ] CPU (no WebGPU) path untested; expect minutes per photo
 - [ ] Bayer only: X-Trans (RAWmakase demosaics and re-samples it), small RAWs and linear DNGs aren't offered
 - [ ] Not yet run on a real phone (needs an https deployment: WebGPU, Cache Storage and SHA checks need a secure page)
@@ -108,10 +111,14 @@ Still open:
       identical. Results and method in [RAW-TESTS.md](RAW-TESTS.md)
 - [ ] Canon 6D CR2 sample (Monochrome picture style) comes out magenta at its recorded as-shot white balance; needs a
       colour 6D file to settle (see RAW-TESTS.md)
-- [ ] Highlight recovery (blown channels clip to white, like LibRaw's default) and a better X-Trans demosaic
-- [ ] 16-bit TIFF export (today 8-bit)
-- [ ] Camera/lens/exposure shown in the editor (the decoder reads them; not wired to the UI yet)
-- [ ] HEIC/HEIF decode (iPhone photos) outside Safari
+- [x] Highlight recovery, first step: clipped pixels go neutral instead of magenta/cyan (`set_recover`, on by default;
+      pixels with no clipped channel are unchanged). **Not yet checked on real RAWs** (`npm run raw:check` needs `.test-data/`)
+- [ ] Real highlight reconstruction (needs headroom above 1.0 in the working image) and a better X-Trans demosaic
+- [x] 16-bit TIFF export (8-bit / 16-bit choice under TIFF; half-float render targets, so about 11 bits near white)
+- [x] Camera, lens and exposure in the editor header and the library inspector (RAW from the decoder, JPEG from a small EXIF
+      reader). RAW capture date not shown: RAWmakase doesn't expose it
+- [x] HEIC/HEIF outside Safari: native decode first, else libheif-js (LGPL-3.0, WebAssembly, loaded only for HEIC) in a
+      worker. 8-bit SDR for now (HDR / gain maps flattened). Not yet tried with a real iPhone file
 - [ ] Threads: needs cross-origin isolation, which conflicts with sign-in popups (see ARCHITECTURE.md). Single-threaded works.
 
 ## Phase 3: sources
@@ -121,10 +128,15 @@ Browser (website and desktop):
 - [x] Drive tested with the real client; Drive folders and photos in recents; sign-in survives reloads
 - [x] Picker + `drive.file` mode for the public site (pick a folder to browse and save into, or photos read-only); full Drive kept for testers (`?drive=full`). Needs the Picker API key to test
 - [ ] Drive next: confirm folder access under `drive.file` on the live site; Shared drives and "Shared with me"; silent token refresh
-- [ ] **Dropbox:** same, using the existing Dropbox app key (PKCE, no secret)
-- [ ] **ShotDrop live:** connect to a running ShotDrop (pairing code, its HTTP API), see new frames arrive, edits sync both ways
+- [x] **Dropbox** (first cut): PKCE popup, refresh token in IndexedDB, browse, thumbnails, `_edits/` and `Edited/` written
+      back, recents. Shown only when `VITE_DROPBOX_APP_KEY` is set. Tested against a simulated API (`scripts/dropbox-check.mjs`);
+      needs a real app key to test, plus a sign-out button and 429 retries
+- [x] **ShotDrop live** (read-only first cut): address + PIN, sessions as folders, new frames picked up every 2.5 s.
+      Tested against a mock of ShotDrop's real endpoints
+- [ ] ShotDrop live: edits sync both ways. Needs ShotDrop to add sidecar routes that keep unknown fields, and
+      `Access-Control-Allow-Private-Network` for https → LAN (see SOURCES.md)
 - [x] Recent folders and photos on the home screen (handles + small thumbnails in IndexedDB; one click to reopen, a photo opens in the editor; Chrome, Edge and the desktop app. Safari, Firefox and phones give no handles, so no recents there yet). The logo goes home
-- [ ] Recent cloud folders (Drive, Dropbox) once those sources exist
+- [x] Recent cloud folders (Drive, Dropbox)
 - [ ] Settings and presets synced through Google Drive's hidden app-data folder, so no backend is needed
 
 Desktop only (Node, in the main process behind a narrow preload API):
@@ -168,10 +180,14 @@ Optional, website:
 
 ## Phase 8: ship
 
+- [x] Unit tests (Vitest, `npm test`, run in CI) and ESLint (`npm run lint`, run in CI)
+
 - [x] GitHub Actions: typecheck + build on every push to main; deploy `apps/web` to GitHub Pages at `shotlab.terraseraph.net` (`.github/workflows/pages.yml`)
 - [x] Privacy policy and terms (`apps/web/public/privacy.html`, `terms.html`), linked from the home page
 - [ ] nxs deployment (static files, plus proper COOP/COEP headers once threads are in)
-- [ ] Installable PWA, so the site works offline once loaded
+- [x] Installable PWA: hand-written service worker (`public/sw.js`): app shell precached, big wasm cached on first use,
+      cross-origin never cached. Registered in production builds only, not in Electron. **Offline not yet tested in a real browser**
+- [x] Editor and AI code load on demand (main chunk 699 KB → about 370 KB)
 - [ ] Electron releases: signed Windows installer + portable, macOS dmg (notarised), Linux AppImage; auto-update
 
 ## Not coming across from ShotDrop

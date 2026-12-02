@@ -49,7 +49,7 @@ export function Home({ onPick, onFolder, onDrive, onDropbox, onShotDrop, onOpen,
             </button>
           )}
         </div>
-        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive and Dropbox are read straight from there, and edits and copies are saved back. FTP is on the way.</p>
+        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive{onDropbox ? " and Dropbox" : ""} are read straight from there, and edits and copies are saved back. FTP is on the way.</p>
       </div>
 
       {any && (

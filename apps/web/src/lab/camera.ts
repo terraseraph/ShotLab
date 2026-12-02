@@ -30,6 +30,8 @@ export function useCamera(src: PhotoSource | null, photo: PhotoEntry | null): Ca
     return () => {
       live = false
     }
+    // Keyed by the file, not the objects: a re-listing makes new PhotoEntry objects for the same photo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key])
   return cam
 }
