@@ -2,7 +2,7 @@
 // listing with pagination, non-ASCII paths in Dropbox-API-Arg, downloads, batched thumbnails, sidecar and copy uploads.
 //   node scripts/dropbox-check.mjs
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'

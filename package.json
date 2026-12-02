@@ -17,11 +17,17 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build:raw": "node scripts/build-raw.mjs",
     "raw:check": "node scripts/raw-check.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "eslint ."
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@types/node": "^26.6.6",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
     "typescript": "5.9",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^3.2.7"
   }
 }

@@ -403,13 +403,6 @@ function tone(x: number, r: { contrast: number; highlights: number; shadows: num
   return clamp01(x)
 }
 
-function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2
-  if (mx - mn < 1e-6) return [0, 0, l]
-  const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn)
-  const h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
-  return [h * 60, s, l]
-}
 function hslToRgb(h: number, s: number, l: number): [number, number, number] {
   h = ((((h % 360) + 360) % 360) / 360)
   if (s <= 0) return [l, l, l]
