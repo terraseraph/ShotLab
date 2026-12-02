@@ -92,10 +92,11 @@ function sourceRect(img: Linear16, geo: GeoView | null, recipe: Recipe, apron: n
 }
 
 /**
- * Develops `img` in tiles of at most `tile` output pixels a side and returns the stitched RGBA (top row first).
+ * Develops `img` in tiles of at most `tile` output pixels a side and returns the stitched RGBA bytes (top row first), or
+ * RGB u16 when `deep` (16-bit TIFF).
  * `onTile` reports progress; tiles yield to the page between them so it stays responsive.
  */
-export async function renderTiles(img: Linear16, recipe: Recipe, geo: GeoView | null, tile: number, onTile?: (done: number, total: number) => void): Promise<{ width: number; height: number; rgba: Uint8ClampedArray<ArrayBuffer>; tiles: number }> {
+export async function renderTiles(img: Linear16, recipe: Recipe, geo: GeoView | null, tile: number, onTile?: (done: number, total: number) => void, deep = false): Promise<{ width: number; height: number; px: Uint8ClampedArray<ArrayBuffer> | Uint16Array<ArrayBuffer>; tiles: number }> {
   const lim = gpuLimits()
   const ow = geo?.w ?? img.width, oh = geo?.h ?? img.height
   const p = prepare(recipe, img.raw ? BASE_RAW : BASE_JPEG)
@@ -104,9 +105,10 @@ export async function renderTiles(img: Linear16, recipe: Recipe, geo: GeoView | 
   // A rotated tile reads a larger, tilted area: keep its source inside the GPU's limit too.
   const size = Math.max(256, Math.min(tile, Math.floor((lim.maxSize - 2 * apron) / 1.45)))
   const cols = Math.ceil(ow / size), rows = Math.ceil(oh / size)
-  const rgba = new Uint8ClampedArray(ow * oh * 4)
+  const px = deep ? new Uint16Array(ow * oh * 3) : new Uint8ClampedArray(ow * oh * 4)
   const canvas = document.createElement('canvas')
   const gl = new GradeGL(canvas)
+  gl.deep = deep
   try {
     gl.setMask(await strokeMask(recipe.strokes, img.width, img.height))
     if (p.detail) gl.captureWholeBlur(toWorking(shrinkLinear(img, WORK_EDGE)), p)
@@ -124,8 +126,13 @@ export async function renderTiles(img: Linear16, recipe: Recipe, geo: GeoView | 
         gl.setTile({ whole: { w: img.width, h: img.height }, src: [sx0 / img.width, sy0 / img.height, sw / img.width, sh / img.height], out: [ox / ow, oy / oh, tw / ow, th / oh] })
         gl.setImage(toWorking(crop(img, sx0, sy0, sw, sh)))
         gl.draw(p, geo, { w: tw, h: th })
-        const px = gl.readPixels()
-        for (let y = 0; y < th; y++) rgba.set(px.subarray(y * tw * 4, (y + 1) * tw * 4), ((oy + y) * ow + ox) * 4)
+        if (px instanceof Uint16Array) {
+          const t = gl.readPixels16()
+          for (let y = 0; y < th; y++) px.set(t.subarray(y * tw * 3, (y + 1) * tw * 3), ((oy + y) * ow + ox) * 3)
+        } else {
+          const t = gl.readPixels()
+          for (let y = 0; y < th; y++) px.set(t.subarray(y * tw * 4, (y + 1) * tw * 4), ((oy + y) * ow + ox) * 4)
+        }
         onTile?.(++done, rows * cols)
         await new Promise((res) => setTimeout(res, 0))
       }
@@ -134,5 +141,5 @@ export async function renderTiles(img: Linear16, recipe: Recipe, geo: GeoView | 
     gl.dispose()
     canvas.width = canvas.height = 0
   }
-  return { width: ow, height: oh, rgba, tiles: rows * cols }
+  return { width: ow, height: oh, px, tiles: rows * cols }
 }
