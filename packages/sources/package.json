@@ -1,6 +1,7 @@
 {
   "name": "@shotlab/sources",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "The PhotoSource interface, the sidecar format, and browser sources (picked files, local folders).",
   "type": "module",

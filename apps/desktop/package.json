@@ -1,6 +1,7 @@
 {
   "name": "@shotlab/desktop",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Electron shell around the web app. Adds what a browser cannot do: full disk paths, FTP/SFTP, rclone.",
   "main": "./dist/main.js",

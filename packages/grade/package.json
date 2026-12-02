@@ -1,6 +1,7 @@
 {
   "name": "@shotlab/grade",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "Recipe model, looks, CPU maths and the WebGL2 preview pipeline. Pure: no DOM-framework or Node imports.",
   "type": "module",

@@ -105,6 +105,7 @@ export function Home({ onPick, onFolder, onDrive, onDropbox, onShotDrop, onOpen,
         <span>ShotLab · a photo editor that runs in your browser</span>
         <a href="privacy.html">Privacy</a>
         <a href="terms.html">Terms</a>
+        <a href="credits.html">Credits</a>
         <a href="https://github.com/terraseraph/ShotLab" target="_blank" rel="noreferrer">Source</a>
       </footer>
     </div>

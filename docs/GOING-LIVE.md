@@ -73,8 +73,9 @@ Both are decided; the steps below follow from them.
 
 ## Claude: the repo (done, 2 December 2026)
 
-Everything below is in the repo. Terra still to check: the wording of the privacy policy and terms; a support email to
-add as their contact (they point to GitHub issues for now); and whether to add a licence file (the repo has none yet).
+Everything below is in the repo. Settled with Terra (2 December 2026): MIT licence (`LICENSE`), contact stays GitHub
+issues (no support email), Credits page and third-party notices added. The privacy policy and terms now cover
+Dropbox, ShotDrop live, the offline copy and the AI Denoise cache; Terra still to read the final wording.
 
 1. **Deploy workflow** `.github/workflows/pages.yml`: typecheck, build `apps/web` with the repo variables above, deploy
    to Pages; `CNAME` for the custom domain.

@@ -1,6 +1,7 @@
 {
   "name": "shotlab",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "description": "A standalone photo editor: local, cloud and remote folders, in the browser or as a desktop app.",
   "type": "module",
@@ -18,7 +19,8 @@
     "build:raw": "node scripts/build-raw.mjs",
     "raw:check": "node scripts/raw-check.mjs",
     "test": "vitest run",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "notices": "node scripts/notices.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

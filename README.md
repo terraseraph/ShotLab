@@ -47,6 +47,16 @@ Cloud sign-in needs client IDs: copy `.env.example` to `apps/web/.env.local`. Se
   ([arXiv:2501.08924](https://arxiv.org/abs/2501.08924)). Converted to ONNX (weights unchanged) and mirrored by RAWmakase;
   downloaded on first use, not bundled. Its tiling and assembly follow RAWmakase's AI Denoise.
 - Inference: [ONNX Runtime Web](https://onnxruntime.ai) (MIT).
+- HEIC: [libheif](https://github.com/strukturag/libheif) via [libheif-js](https://github.com/catdad-experiments/libheif-js)
+  (LGPL-3.0), loaded as a separate file only when a HEIC is opened.
+
+Full licence texts of everything the site ships: `apps/web/public/third-party-notices.txt` (served as
+`/third-party-notices.txt`, linked from the Credits page). Regenerate it with `npm run notices` after changing
+dependencies.
+
+## Licence
+
+[MIT](LICENSE). Third-party parts keep their own licences (see above).
 
 ## Layout
 
