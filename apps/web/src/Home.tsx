@@ -7,13 +7,15 @@ interface Props {
   onFolder?: () => void
   onDrive: () => void
   onShotDrop?: () => void
+  /** ShotLab: set when the build has a Dropbox app key. */
+  onDropbox?: () => void
   onOpen: (r: RecentFolder | RecentPhoto) => void
   /** Recent folders here too (off when the sidebar beside it already lists them). */
   showFolders?: boolean
 }
 
 /** The start screen: open something, or pick up where you left off. */
-export function Home({ onPick, onFolder, onDrive, onShotDrop, onOpen, showFolders = true }: Props) {
+export function Home({ onPick, onFolder, onDrive, onDropbox, onShotDrop, onOpen, showFolders = true }: Props) {
   const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
   const reload = (): void => void recents.list().then(setList)
   useEffect(reload, [])
@@ -36,13 +38,18 @@ export function Home({ onPick, onFolder, onDrive, onShotDrop, onOpen, showFolder
           <button className="sl-btn sl-ghost" onClick={onDrive}>
             Google Drive
           </button>
+          {onDropbox && (
+            <button className="sl-btn sl-ghost" onClick={onDropbox}>
+              Dropbox
+            </button>
+          )}
           {onShotDrop && (
             <button className="sl-btn sl-ghost" onClick={onShotDrop}>
               ShotDrop live
             </button>
           )}
         </div>
-        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive are read straight from Drive, and edits and copies are saved back there. Dropbox and FTP are on the way.</p>
+        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive and Dropbox are read straight from there, and edits and copies are saved back. FTP is on the way.</p>
       </div>
 
       {any && (
@@ -66,7 +73,7 @@ export function Home({ onPick, onFolder, onDrive, onShotDrop, onOpen, showFolder
                         </svg>
                       )}
                       <span className="sl-rec-name">{f.name}</span>
-                      <span className="sl-rec-when">{f.drive ? `Google Drive${driveWhere(f.drive) ? ' · ' + driveWhere(f.drive) : ''} · ` : ''}{recents.ago(f.at)}</span>
+                      <span className="sl-rec-when">{f.drive ? `${recents.cloudName(f.drive)}${driveWhere(f.drive) ? ' · ' + driveWhere(f.drive) : ''} · ` : ''}{recents.ago(f.at)}</span>
                     </button>
                     <button className="sl-rec-x" onClick={() => void recents.remove(f.id).then(reload)} aria-label={`Remove ${f.name} from recents`} title="Remove from recents">
                       ×
@@ -122,7 +129,7 @@ function RecentTile({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: (
         <span className="sl-name">
           {photo.name}
           <br />
-          <span className="sl-rec-sub">{(photo.drive ? `Google Drive${driveWhere(photo.drive) ? '/' + driveWhere(photo.drive) : ''} · ` : photo.folder ? `${photo.folder.name}${photo.dir ? '/' + photo.dir : ''} · ` : '') + recents.ago(photo.at)}</span>
+          <span className="sl-rec-sub">{(photo.drive ? `${recents.cloudName(photo.drive)}${driveWhere(photo.drive) ? '/' + driveWhere(photo.drive) : ''} · ` : photo.folder ? `${photo.folder.name}${photo.dir ? '/' + photo.dir : ''} · ` : '') + recents.ago(photo.at)}</span>
         </span>
       </button>
       <button className="sl-rec-x" onClick={onRemove} aria-label={`Remove ${photo.name} from recents`} title="Remove from recents">

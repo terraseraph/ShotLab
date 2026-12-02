@@ -16,9 +16,13 @@ export interface DriveRef {
   path: string
   ids: [string, string][]
   label?: string
+  /** ShotLab: Dropbox instead of Drive (its `path` is the real Dropbox path, `ids` is empty). */
+  provider?: 'dropbox'
   file?: { id: string; name: string; mimeType: string; size?: number; modified?: number }
 }
-const driveKey = (d: DriveRef): string => (d.file ? 'file:' + d.file.id : (d.ids.find(([p]) => p === '')?.[1] ?? 'root') + '/' + d.path)
+/** ShotLab: the cloud a DriveRef is in. */
+export const cloudName = (d: DriveRef): string => (d.provider === 'dropbox' ? 'Dropbox' : 'Google Drive')
+const driveKey = (d: DriveRef): string => (d.provider ?? '') + (d.file ? 'file:' + d.file.id : (d.ids.find(([p]) => p === '')?.[1] ?? 'root') + '/' + d.path)
 export interface RecentFolder {
   kind: 'folder'
   id: string
@@ -88,7 +92,7 @@ export async function addFolder(handle: FileSystemDirectoryHandle): Promise<void
 
 export async function addDriveFolder(drive: DriveRef): Promise<void> {
   const s = await read()
-  const name = drive.path.split('/').pop() || drive.label || 'My Drive'
+  const name = drive.path.split('/').pop() || drive.label || (drive.provider === 'dropbox' ? 'Dropbox' : 'My Drive')
   s.folders = [{ kind: 'folder' as const, id: uid(), name, drive, at: Date.now() }, ...s.folders.filter((f) => !f.drive || driveKey(f.drive) !== driveKey(drive))].slice(0, MAX_FOLDERS)
   await idb.set(KEY, s)
 }

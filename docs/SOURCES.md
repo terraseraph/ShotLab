@@ -81,15 +81,37 @@ While the app is in Testing, Google asks test users to approve access again abou
 
 ## Dropbox
 
-Yes, the existing Dropbox app can be reused. Use its **app key** only:
-- Use OAuth **PKCE** (built for browsers, no app secret). Never put the app secret in the web build.
-- In the Dropbox App Console add redirect URIs: `http://localhost:5180/auth/dropbox`, `https://<pages-origin>/auth/dropbox`,
-  `https://<nxs-origin>/auth/dropbox`, plus a loopback URI for the desktop app.
-- The access type is fixed per app ("App folder" or "Full Dropbox"). Reusing ShotDrop's app means the same access. Make a
-  second app if the editor needs different access or its own name on the consent screen.
+Yes, the existing Dropbox app can be reused. Use its **app key** only (PKCE, no app secret; never put the secret in the web build).
+
+### What's built
+
+- **Dropbox** button (header, home, sidebar), shown **only when the build has `VITE_DROPBOX_APP_KEY`**. Sign-in is OAuth 2
+  authorization code + PKCE in a popup (`apps/web/src/lab/cloud/dropbox.ts`) with `token_access_type=offline`: the refresh
+  token is kept in IndexedDB and access tokens are renewed silently, so sign-in is once per browser.
+- The popup returns to the app's own root URL, `origin + BASE_PATH` (the app picks up `?code=&state=`, passes them to the
+  opener over a BroadcastChannel and closes), so no server route is needed on a static host.
+- Browses folders (`files/list_folder` + `continue`), thumbnails with `files/get_thumbnail_batch` (25 per call; RAW has none
+  and falls back to its embedded preview), originals with `files/download` (once; the last three are kept), sidecars and
+  copies with `files/upload` (`mode: overwrite`, which also creates `_edits/` and `Edited/`). Same sidecar format as every
+  other source. Non-ASCII file names are escaped as `\uXXXX` in the `Dropbox-API-Arg` header.
+- Recent Dropbox folders and photos appear in recents beside Drive's. Uploads are single requests (Dropbox's 150 MB limit).
+- Code: `packages/sources/src/dropbox.ts` (source). Tested with `node scripts/dropbox-check.mjs` against a simulated
+  Dropbox API (listing and pagination, non-ASCII headers, downloads, batched thumbnails, sidecar overwrite, copies);
+  **not yet against real Dropbox**, which needs the app key below.
+
+### Set up the Dropbox app (about 5 minutes)
+
+1. <https://www.dropbox.com/developers/apps> -> **Create app** -> Scoped access -> **Full Dropbox** (browse any folder) or
+   **App folder** (only `Apps/ShotLab`). The access type is fixed per app; reusing ShotDrop's app means the same access.
+2. **Permissions** tab: tick `files.metadata.read`, `files.content.read`, `files.content.write`, then Submit.
+3. **Settings** tab, **Redirect URIs** (exactly the app's root URL, including the base path and trailing slash):
+   `http://localhost:5180/`, `http://localhost:5181/`, `https://<pages-origin>/<repo>/` (or `/`), `https://<nxs-origin>/`,
+   plus a loopback URI for the desktop app. Dropbox allows `http` only for `localhost`.
+4. Copy the **App key** into `apps/web/.env.local` as `VITE_DROPBOX_APP_KEY=...` and restart `npm run dev`.
+5. While the app is in Development status only up to 500 linked users (you) can connect; **Apply for production** for a
+   public launch.
 - Note: ShotDrop currently links Dropbox through rclone's built-in client unless a custom client ID is entered, so check
   which app's key you have before reusing it.
-- `VITE_DROPBOX_APP_KEY` in `apps/web/.env.local`.
 
 ## FTP / SFTP
 

@@ -33,7 +33,7 @@ function writePrefs(patch: { view?: 'icons' | 'details'; size?: number }): void 
 
 /** Where a recent photo lives, for its subtitle. */
 const placeOf = (p: RecentPhoto): string =>
-  p.drive ? ['Google Drive', p.drive.label, p.dir].filter(Boolean).join(' / ') : p.folder ? [p.folder.name, p.dir].filter(Boolean).join(' / ') : 'This device'
+  p.drive ? [recents.cloudName(p.drive), p.drive.label, p.dir].filter(Boolean).join(' / ') : p.folder ? [p.folder.name, p.dir].filter(Boolean).join(' / ') : 'This device'
 
 export function RecentView({ mobile, onOpen, onMenu, fallback }: Props) {
   const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
@@ -136,7 +136,7 @@ function RecentCard({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: (
         {url ? <img src={url} alt="" draggable={false} /> : <span className="sl-kind">{photo.name.split('.').pop()?.toUpperCase()}</span>}
         {photo.drive && (
           <span className="sl-badges tl">
-            <span className="sl-badge" title="Google Drive">
+            <span className="sl-badge" title={recents.cloudName(photo.drive)}>
               <svg className="sl-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.3 12.5 3.5 3.5 0 0 0 6.5 19z" /></svg>
             </span>
           </span>

@@ -26,6 +26,7 @@ interface Props {
   onFolder?: () => void
   onDrive: () => void
   onShotDrop?: () => void
+  onDropbox?: () => void
   onOpenRecent: (r: RecentFolder | RecentPhoto) => void
   /** Back to the Recent view (nothing open). */
   onHome?: () => void
@@ -359,6 +360,8 @@ interface SidebarProps {
   onFolder?: () => void
   onDrive: () => void
   onShotDrop?: () => void
+  /** ShotLab: shown only when the build has a Dropbox app key. */
+  onDropbox?: () => void
   onOpenRecent: (r: RecentFolder | RecentPhoto) => void
   /** The Recent view: shown, and how to get to it. */
   recentActive?: boolean
@@ -393,7 +396,7 @@ export function Sidebar(p: SidebarProps) {
   const groups = useMemo(() => {
     const g = new Map<string, RecentFolder[]>()
     for (const f of list?.folders ?? []) {
-      const key = f.drive ? (f.drive.label ? `Google Drive · ${f.drive.label}` : 'Google Drive') : 'This device'
+      const key = f.drive ? (f.drive.label ? `${recents.cloudName(f.drive)} · ${f.drive.label}` : recents.cloudName(f.drive)) : 'This device'
       g.set(key, [...(g.get(key) ?? []), f])
     }
     return [...g.entries()].sort(([a], [b]) => (a === 'This device' ? -1 : b === 'This device' ? 1 : a.localeCompare(b)))
@@ -463,8 +466,13 @@ export function Sidebar(p: SidebarProps) {
       <button className={`sl-src ${kind === 'shotdrop' ? 'on' : ''}`} onClick={() => (p.onShotDrop?.(), p.close())}>
         <Svg d="M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" /> ShotDrop live
       </button>
+      {p.onDropbox ? (
+        <button className={`sl-src ${kind === 'dropbox' ? 'on' : ''}`} onClick={() => (p.onDropbox!(), p.close())}>
+          <Svg d="M12 3l5 3-5 3-5-3zM7 12l5 3 5-3M7 17l5 3 5-3" /> Dropbox
+        </button>
+      ) : null}
       <button className="sl-src" disabled title="Coming soon">
-        <Svg d="M12 3l5 3-5 3-5-3zM7 12l5 3 5-3M7 17l5 3 5-3" /> Dropbox · FTP <em>soon</em>
+        <Svg d="M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.01M7 15.5h.01" /> FTP <em>soon</em>
       </button>
 
       {p.source?.capabilities.browse && (
