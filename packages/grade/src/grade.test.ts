@@ -1,0 +1,279 @@
+import { describe, expect, it } from 'vitest'
+import {
+  BASE_JPEG, BASE_RAW, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, autoSource, colourOnly, curveLut, denoiseOf, gainsToTempTint, linearToSrgb, lookOf, prepare, render,
+  sanitize, sanitizeGeometry, scaleLook, srgbToLinear, summarize, wbGains, withLook, type Recipe
+} from './grade'
+import { LOOKS, LOOK_GROUPS, withPop } from './looks'
+import { nrReach, nrSigmas } from './gl'
+
+describe('sanitize', () => {
+  it('returns {} for junk', () => {
+    for (const j of [undefined, null, 5, 'x', [], {}]) expect(sanitize(j)).toEqual({})
+  })
+
+  it('clamps sliders and drops neutral values and unknown fields', () => {
+    const r = sanitize({ exposure: 9, contrast: -500, shadows: 0, vibrance: NaN, saturation: '10', bogus: 1 })
+    expect(r).toEqual({ exposure: 4, contrast: -100 })
+  })
+
+  it('wraps wheel hue into 0..360 and drops zero-saturation wheels', () => {
+    const r = sanitize({ grade: { shadows: { hue: -30, sat: 50 }, midtones: { hue: 10, sat: 0 }, highlights: { hue: 365, sat: 200 }, balance: 0 } })
+    expect(r.grade).toEqual({ shadows: { hue: 330, sat: 50 }, highlights: { hue: 5, sat: 100 } })
+  })
+
+  it('keeps only non-zero HSL fields', () => {
+    expect(sanitize({ hsl: { red: { h: 0, s: 20, l: 0 }, blue: { h: 0 }, nope: { s: 5 } } }).hsl).toEqual({ red: { s: 20 } })
+  })
+
+  it('drops an identity curve, sorts and caps the points', () => {
+    expect(sanitize({ curve: [[0, 0], [1, 1]] }).curve).toBeUndefined()
+    expect(sanitize({ curve: [[1, 1]] }).curve).toBeUndefined()
+    expect(sanitize({ curve: [[1, 1], [0, 0.2], [0.5, 0.4]] }).curve).toEqual([[0, 0.2], [0.5, 0.4], [1, 1]])
+    const many = Array.from({ length: 30 }, (_, i) => [i / 29, (i / 29) ** 2])
+    expect(sanitize({ curve: many }).curve).toHaveLength(16)
+  })
+
+  it('caps radials, spots and strokes and gives spots a heal source', () => {
+    expect(sanitize({ local: Array.from({ length: 30 }, () => ({ exposure: 1 })) }).local).toHaveLength(MAX_LOCAL)
+    expect(sanitize({ spots: Array.from({ length: 50 }, () => ({ x: 0.2, y: 0.5 })) }).spots).toHaveLength(MAX_SPOTS)
+    const strokes = Array.from({ length: 60 }, () => ({ pts: [[0.1, 0.1]], amount: 30 }))
+    expect(sanitize({ strokes }).strokes).toHaveLength(MAX_STROKES)
+    const s = sanitize({ spots: [{ x: 0.2, y: 0.5, r: 0.02 }] }).spots![0]!
+    expect(s.sx).toBeCloseTo(0.2 + 0.02 * 2.4, 9)
+    expect(s.sy).toBe(0.5)
+  })
+
+  it('drops strokes with no points or no amount, and clamps coordinates', () => {
+    const r = sanitize({ strokes: [{ pts: [], amount: 50 }, { pts: [[0, 0]], amount: 0 }, { pts: [[2, -1]], amount: 500, r: 5 }] })
+    expect(r.strokes).toEqual([{ pts: [[1, 0]], r: 0.2, amount: 100, soft: 60 }])
+  })
+
+  it('keeps a radial colour hue only with colour, and trims labels', () => {
+    const r = sanitize({ local: [{ colour: 40, hue: 400, label: '  hi  ' }, { hue: 100, exposure: 1 }] }).local!
+    expect(r[0]).toMatchObject({ colour: 40, hue: 40, label: 'hi' })
+    expect(r[1]!.hue).toBeUndefined()
+  })
+
+  it('keeps denoise 0 (it overrides the RAW default) but not ai 0', () => {
+    expect(sanitize({ denoise: { luma: 0, color: 0, ai: 0 } }).denoise).toEqual({ luma: 0, color: 0 })
+    expect(sanitize({ denoise: { luma: 150.6 } }).denoise).toEqual({ luma: 100 })
+    expect(sanitize({ denoise: {} }).denoise).toBeUndefined()
+  })
+
+  it('trims and caps the reason', () => {
+    expect(sanitize({ reason: '  warm  ' }).reason).toBe('warm')
+    expect(sanitize({ reason: 'x'.repeat(1000) }).reason).toHaveLength(400)
+    expect(sanitize({ reason: '   ' }).reason).toBeUndefined()
+  })
+
+  it('is idempotent', () => {
+    const once = sanitize({ exposure: 1.5, hsl: { red: { s: 20 } }, curve: [[0.2, 0.1], [0.8, 0.9]], local: [{ x: 0.3, exposure: 1 }], vignette: { amount: -30 }, geometry: { rot: 1, angle: 3.337 } })
+    expect(sanitize(once)).toEqual(once)
+  })
+})
+
+describe('sanitizeGeometry', () => {
+  it('is null when nothing changes', () => {
+    expect(sanitizeGeometry(null)).toBeNull()
+    expect(sanitizeGeometry({})).toBeNull()
+    expect(sanitizeGeometry({ rot: 0, angle: 0, crop: { x: 0, y: 0, w: 1, h: 1 } })).toBeNull()
+  })
+  it('accepts only 1-3 quarter turns and boolean flips', () => {
+    expect(sanitizeGeometry({ rot: 4, flipH: 1 })).toBeNull()
+    expect(sanitizeGeometry({ rot: 3, flipV: true })).toEqual({ rot: 3, flipV: true })
+  })
+  it('clamps and rounds the angle', () => {
+    expect(sanitizeGeometry({ angle: 99 })).toEqual({ angle: 45 })
+    expect(sanitizeGeometry({ angle: 1.23456 })).toEqual({ angle: 1.23 })
+  })
+  it('keeps a crop inside the frame', () => {
+    expect(sanitizeGeometry({ crop: { x: 0.8, y: 0.1, w: 0.9, h: 0.5 } })!.crop).toEqual({ x: 0.8, y: 0.1, w: 0.2, h: 0.5 })
+    expect(sanitizeGeometry({ crop: { x: 5, y: 0, w: 0, h: 1 } })!.crop).toEqual({ x: 0.98, y: 0, w: 0.02, h: 1 })
+  })
+})
+
+describe('looks', () => {
+  const edit: Recipe = { exposure: 0.7, temp: 12, tint: -4, contrast: 5, geometry: { rot: 1 }, denoise: { luma: 10 }, local: [{ x: 0.5, y: 0.5, r: 0.2, exposure: 1 }] }
+
+  it('lookOf drops per-photo corrections and retouching', () => {
+    expect(lookOf({ ...edit, saturation: 10, reason: 'r' })).toEqual({ contrast: 5, saturation: 10 })
+  })
+
+  it('withLook keeps the photo corrections and adds the look colour shift to its white balance', () => {
+    const r = withLook(edit, { temp: 8, tint: 2, saturation: -20 })
+    expect(r).toMatchObject({ exposure: 0.7, temp: 20, tint: -2, saturation: -20, geometry: { rot: 1 }, denoise: { luma: 10 } })
+    expect(r.local).toHaveLength(1)
+    expect(r.contrast).toBeUndefined() // the old look's settings are replaced
+  })
+
+  it('switching looks does not stack colour shifts when the pre-look white balance is passed', () => {
+    const wb = { temp: 10, tint: 0 }
+    const a = withLook({ ...edit, temp: 99 }, { temp: 8 }, wb)
+    expect(a.temp).toBe(18)
+  })
+
+  it('scaleLook scales toward neutral and returns the same look at full strength', () => {
+    const look: Recipe = { contrast: 40, hsl: { red: { s: 20 } }, grade: { shadows: { hue: 200, sat: 40 }, balance: 10 }, vignette: { amount: -50 }, curve: [[0, 0.1], [1, 1]] }
+    expect(scaleLook(look, 1)).toBe(look)
+    const half = scaleLook(look, 0.5)
+    expect(half.contrast).toBe(20)
+    expect(half.hsl!.red!.s).toBe(10)
+    expect(half.grade!.shadows).toEqual({ hue: 200, sat: 20 })
+    expect(half.vignette!.amount).toBe(-25)
+    expect(half.curve![0]).toEqual([0, 0.05])
+    expect(scaleLook(look, 0).contrast).toBe(0)
+  })
+
+  it('withPop leaves mono, very desaturated and very saturated looks alone and adds colour to others', () => {
+    const r: Recipe = { contrast: 5 }
+    expect(withPop(r, 'mono')).toBe(r)
+    expect(withPop({ saturation: -60 }, 'cinema')).toEqual({ saturation: -60 })
+    expect(withPop({ saturation: 25 })).toEqual({ saturation: 25 })
+    expect(withPop(r, 'mood', 0)).toBe(r)
+    expect(withPop(r, 'mood').hsl!.red).toEqual({ s: 35 })
+    expect(withPop({ hsl: { red: { s: 90 } } }, 'mood').hsl!.red!.s).toBe(100)
+  })
+
+  it('every built-in look has a unique id, a known group and a recipe that survives sanitize', () => {
+    const groups = new Set(LOOK_GROUPS.map((g) => g.id))
+    expect(new Set(LOOKS.map((l) => l.id)).size).toBe(LOOKS.length)
+    for (const l of LOOKS) {
+      expect(groups.has(l.group), l.id).toBe(true)
+      expect(sanitize(l.recipe), l.id).toEqual(l.recipe)
+    }
+  })
+
+  it('summarize and colourOnly do not throw on a heavy recipe', () => {
+    const r = LOOKS[0]!.recipe
+    expect(Array.isArray(summarize(r))).toBe(true)
+    expect(colourOnly({ ...r, sharpen: 40, vignette: { amount: 30 } }).sharpen).toBeUndefined()
+  })
+})
+
+describe('colour helpers', () => {
+  it('sRGB transfer functions are inverses', () => {
+    for (const v of [0, 0.001, 0.04, 0.2, 0.5, 1]) expect(linearToSrgb(srgbToLinear(v))).toBeCloseTo(v, 6)
+    expect(srgbToLinear(0.5)).toBeCloseTo(0.2140, 3)
+  })
+
+  it('wbGains is neutral at 0, warm raises red and lowers blue, and preserves luminance', () => {
+    const [r0, g0, b0] = wbGains()
+    expect([r0, g0, b0].map((x) => +x.toFixed(6))).toEqual([1, 1, 1])
+    const [r, g, b] = wbGains(60, 0)
+    expect(r).toBeGreaterThan(1)
+    expect(b).toBeLessThan(1)
+    expect(0.2126 * r + 0.7152 * g + 0.0722 * b).toBeCloseTo(1, 1)
+  })
+
+  it('gainsToTempTint roughly inverts wbGains', () => {
+    for (const [t, n] of [[0, 0], [40, 0], [-30, 20], [60, -40]] as const) {
+      const [r, g, b] = wbGains(t, n)
+      const back = gainsToTempTint(r, g, b)
+      expect(Math.abs(back.temp - t)).toBeLessThanOrEqual(2)
+      expect(Math.abs(back.tint - n)).toBeLessThanOrEqual(2)
+    }
+  })
+
+  it('autoSource moves toward the frame centre and stays inside', () => {
+    expect(autoSource({ x: 0.1, y: 0.4, r: 0.05 }).sx).toBeCloseTo(0.22, 9)
+    expect(autoSource({ x: 0.9, y: 0.4, r: 0.05 }).sx).toBeCloseTo(0.78, 9)
+    expect(autoSource({ x: 0.5, y: 0.4, r: 0.5 }).sx).toBeCloseTo(0, 9) // x == 0.5 goes left, clamped
+  })
+})
+
+describe('curveLut', () => {
+  it('is the identity without points', () => {
+    const l = curveLut(undefined, 5)
+    expect([...l]).toEqual([0, 0.25, 0.5, 0.75, 1])
+  })
+  it('passes through its points, stays in 0..1 and never goes backwards for monotone input', () => {
+    const pts: [number, number][] = [[0, 0], [0.25, 0.1], [0.5, 0.5], [0.75, 0.95], [1, 1]]
+    const l = curveLut(pts, 1025)
+    expect(l[256]).toBeCloseTo(0.1, 3)
+    expect(l[512]).toBeCloseTo(0.5, 3)
+    for (let i = 1; i < l.length; i++) {
+      expect(l[i]!).toBeGreaterThanOrEqual(l[i - 1]! - 1e-6)
+      expect(l[i]!).toBeLessThanOrEqual(1)
+      expect(l[i]!).toBeGreaterThanOrEqual(0)
+    }
+  })
+  it('does not overshoot on a sharp knee (monotone cubic)', () => {
+    const l = curveLut([[0, 0], [0.4, 0.05], [0.6, 0.95], [1, 1]], 512)
+    for (let i = 0; i < l.length; i++) expect(l[i]!).toBeLessThanOrEqual(1 + 1e-6)
+  })
+  it('extends from a first point after 0 and a last point before 1', () => {
+    const l = curveLut([[0.5, 0.3], [0.8, 0.6]], 11)
+    expect(l[0]).toBeCloseTo(0.3, 6)
+    expect(l[10]).toBeCloseTo(0.6, 6)
+  })
+})
+
+describe('prepare / render', () => {
+  it('counts only non-neutral HSL bands, with their centres', () => {
+    const p = prepare({ hsl: { red: { s: 10 }, green: {}, blue: { l: -5 } } })
+    expect(p.bandCount).toBe(2)
+    expect([...p.bands.subarray(0, 8)]).toEqual([0, 0, 10, 0, 225, 0, 0, -5])
+  })
+
+  it('skips disabled radials and spots', () => {
+    const p = prepare({ local: [{ x: 0.5, y: 0.5, r: 0.2, exposure: 1, off: true }, { x: 0.5, y: 0.5, r: 0.2, exposure: 1 }], spots: [{ x: 0.1, y: 0.1, r: 0.01, sx: 0.2, sy: 0.1, off: true }] })
+    expect(p.localCount).toBe(1)
+    expect(p.spotCount).toBe(0)
+  })
+
+  it('flags detail passes only when something needs neighbouring pixels', () => {
+    expect(prepare({ contrast: 10 }).detail).toBe(false)
+    expect(prepare({ sharpen: 10 }).detail).toBe(true)
+    expect(prepare({ local: [{ x: 0.5, y: 0.5, r: 0.2, blur: 20 }] }).detail).toBe(true)
+  })
+
+  it('denoise: the RAW base default applies unless the recipe sets it, and 0 overrides it', () => {
+    expect(denoiseOf({}, BASE_JPEG)).toEqual({ luma: 0, color: 0 })
+    expect(denoiseOf({}, BASE_RAW)).toEqual({ luma: 0, color: 25 })
+    expect(denoiseOf({ denoise: { color: 0 } }, BASE_RAW).color).toBe(0)
+    expect(denoiseOf({ denoise: { luma: 40 } }, BASE_RAW)).toEqual({ luma: 40, color: 25 })
+  })
+
+  const px = Float32Array.from([0.2, 0.2, 0.2, 0.6, 0.2, 0.2])
+  it('more exposure is brighter, and a neutral recipe keeps grey grey', () => {
+    const a = render(px, {}), b = render(px, { exposure: 1 })
+    expect(b[0]!).toBeGreaterThan(a[0]!)
+    expect(a[0]).toBeCloseTo(a[1]!, 5)
+    expect(a[0]).toBeCloseTo(a[2]!, 5)
+    for (const v of render(px, { exposure: 4, contrast: 100 })) expect(v).toBeLessThanOrEqual(1)
+  })
+
+  it('an HSL band only moves colours near its centre', () => {
+    const red = Float32Array.from([0.6, 0.15, 0.15]), blue = Float32Array.from([0.15, 0.15, 0.6])
+    const sat = (c: Float32Array) => Math.max(...c) - Math.min(...c)
+    const r: Recipe = { hsl: { red: { s: -100 } } }
+    expect(sat(render(red, r))).toBeLessThan(sat(render(red, {})) * 0.5)
+    expect(sat(render(blue, r))).toBeCloseTo(sat(render(blue, {})), 4)
+  })
+
+  it('the red band wraps around hue 0 (a magenta-leaning red is still caught)', () => {
+    const c = Float32Array.from([0.6, 0.15, 0.2]) // hue ~ 350
+    const sat = (v: Float32Array) => Math.max(...v) - Math.min(...v)
+    expect(sat(render(c, { hsl: { red: { s: -100 } } }))).toBeLessThan(sat(render(c, {})) * 0.8)
+  })
+})
+
+describe('noise filter reach', () => {
+  it('scales with the photo size and has a floor', () => {
+    expect(nrSigmas(0, 0, 100)).toEqual({ luma: 0.7 * 0.6, color: 1.5 })
+    const a = nrSigmas(0.5, 0.5, 8000), b = nrSigmas(0.5, 0.5, 24000)
+    expect(b.luma).toBeCloseTo(a.luma * 3, 9)
+    expect(b.color).toBeCloseTo(a.color * 3, 9)
+  })
+  it('stronger settings reach further', () => {
+    expect(nrSigmas(1, 1, 4000).luma).toBeGreaterThan(nrSigmas(0, 1, 4000).luma)
+    expect(nrSigmas(1, 1, 4000).color).toBeGreaterThan(nrSigmas(1, 0, 4000).color)
+  })
+  it('reaches only as far as the passes that are on', () => {
+    expect(nrReach([0, 0], 4000)).toBe(2)
+    const both = nrReach([0.5, 0.5], 4000)
+    expect(nrReach([0.5, 0], 4000)).toBeLessThan(both)
+    expect(nrReach([0, 0.5], 4000)).toBeLessThan(both)
+    expect(nrReach([0.5, 0.5], 8000)).toBeGreaterThan(both)
+  })
+})
