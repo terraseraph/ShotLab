@@ -90,6 +90,15 @@ export function parseConnect(x: unknown): ConnectRequest {
   return { profile: parseProfile(o.profile), save: o.save === true }
 }
 
+export const MAX_RANGE = 16 << 20
+
+/** A byte range of a file: integers, a bounded length. */
+export function parseRange(offset: unknown, length: unknown): { offset: number; length: number } {
+  if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) bad('offset')
+  if (typeof length !== 'number' || !Number.isInteger(length) || length < 1 || length > MAX_RANGE) bad('length')
+  return { offset: offset as number, length: length as number }
+}
+
 export function parseBytes(v: unknown): Buffer {
   const b = v instanceof ArrayBuffer ? Buffer.from(v) : ArrayBuffer.isView(v) ? Buffer.from(v.buffer, v.byteOffset, v.byteLength) : bad('data')
   if ((b as Buffer).length > MAX_WRITE) bad('data (too large)')

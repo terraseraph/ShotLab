@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Connection } from './drivers'
 import type { Driver, RemoteEntry } from './types'
-import { cleanRoot, joinUnder, parseId } from './validate'
+import { cleanRoot, joinUnder, parseId, parseRange } from './validate'
 
 interface Session {
   driver: Driver
@@ -63,6 +63,14 @@ export class Sessions {
     const path = joinUnder(s.root, file)
     if (path === s.root) throw new Error('Invalid path')
     return this.run(s, () => s.driver.read(path))
+  }
+
+  readRange(id: unknown, file: unknown, offset: unknown, length: unknown): Promise<Buffer | null> {
+    const s = this.get(id)
+    const path = joinUnder(s.root, file)
+    if (path === s.root) throw new Error('Invalid path')
+    const r = parseRange(offset, length)
+    return this.run(s, () => s.driver.readRange(path, r.offset, r.length))
   }
 
   write(id: unknown, file: unknown, data: Buffer): Promise<void> {

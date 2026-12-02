@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Sessions } from './remote'
 import { KnownHosts, ProfileStore, type SecretBox } from './store'
 import type { Driver } from './types'
-import { cleanRel, cleanRoot, joinUnder, parseBytes, parseConnect, parseProfile, safeName } from './validate'
+import { cleanRel, cleanRoot, joinUnder, parseBytes, parseConnect, parseProfile, parseRange, safeName } from './validate'
 
 describe('path validation', () => {
   it('cleans relative paths', () => {
@@ -33,6 +33,17 @@ describe('path validation', () => {
   })
   it('filters unsafe names from a listing', () => {
     expect(['a.jpg', '..', '.', 'x/y', 'x\\y', '', 'ok name.NEF'].filter(safeName)).toEqual(['a.jpg', 'ok name.NEF'])
+  })
+})
+
+describe('range validation', () => {
+  it('accepts whole-number offsets and bounded lengths', () => {
+    expect(parseRange(0, 1)).toEqual({ offset: 0, length: 1 })
+    expect(parseRange(5e9, 16 << 20)).toEqual({ offset: 5e9, length: 16 << 20 })
+  })
+  it('rejects the rest', () => {
+    for (const [o, l] of [[-1, 10], [1.5, 10], [0, 0], [0, -5], [0, (16 << 20) + 1], [0, 2.5], ['0', 10], [0, '10'], [NaN, 1], [0, Infinity], [2 ** 60, 1], [undefined, 1], [0, null]])
+      expect(() => parseRange(o, l), `${o} ${l}`).toThrow()
   })
 })
 
@@ -73,6 +84,7 @@ function fake(): Driver & { calls: string[] } {
     home: async () => '/home/me',
     list: async (p) => (calls.push('list ' + p), p.startsWith('/home/me') || p.startsWith('/photos') ? [] : null),
     read: async (p) => (calls.push('read ' + p), Buffer.from('x')),
+    readRange: async (p, o, l) => (calls.push(`range ${p} ${o} ${l}`), Buffer.alloc(l)),
     write: async (p) => void calls.push('write ' + p),
     close: async () => void calls.push('close')
   }
@@ -94,6 +106,16 @@ describe('Sessions', () => {
       await expect(async () => s.write(sessionId, bad, Buffer.alloc(1))).rejects.toThrow()
     }
     expect(d.calls).toHaveLength(4) // nothing reached the driver
+  })
+  it('checks ranged reads like reads', async () => {
+    const d = fake()
+    const s = new Sessions(async () => d)
+    const { sessionId } = await s.connect(conn)
+    expect((await s.readRange(sessionId, 'a/b.nef', 100, 50))?.length).toBe(50)
+    expect(d.calls.at(-1)).toBe('range /photos/a/b.nef 100 50')
+    const n = d.calls.length
+    for (const [f, o, l] of [['../x', 0, 1], ['', 0, 1], ['a.nef', -1, 1], ['a.nef', 0, 1e9], ['a.nef', 0.5, 1]] as const) await expect(async () => s.readRange(sessionId, f, o, l)).rejects.toThrow()
+    expect(d.calls).toHaveLength(n)
   })
   it('cannot read or write the root itself as a file', async () => {
     const s = new Sessions(async () => fake())

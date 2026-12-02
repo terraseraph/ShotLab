@@ -24,6 +24,10 @@ function fake(files: Record<string, Uint8Array | string>) {
       calls.push('read ' + path)
       return store.get(path) ?? null
     },
+    async readRange(path, offset, length) {
+      calls.push(`range ${path} ${offset} ${length}`)
+      return store.get(path)?.slice(offset, offset + length) ?? null
+    },
     async write(path, bytes) {
       calls.push('write ' + path)
       store.set(path, bytes)
@@ -100,5 +104,56 @@ describe('RemoteSource', () => {
     expect(s.profileId).toBe('prof1')
     s.close()
     expect(f.calls).toContain('close')
+  })
+})
+
+describe('RemoteSource.rawPreview', () => {
+  // A minimal little-endian TIFF: IFD0 at 8 with a 640x424 JPEGInterchangeFormat at the end of a 5 MB file.
+  const jpg = new Uint8Array(4000).fill(1)
+  jpg[0] = 0xff
+  jpg[1] = 0xd8
+  const raw = new Uint8Array(5_000_000)
+  const dv = new DataView(raw.buffer)
+  raw.set([0x49, 0x49, 42, 0])
+  dv.setUint32(4, 8, true)
+  const ents: [number, number][] = [[0x100, 640], [0x101, 424], [0x201, raw.length - jpg.length], [0x202, jpg.length]]
+  dv.setUint16(8, ents.length, true)
+  ents.forEach(([tag, val], i) => (dv.setUint16(10 + i * 12, tag, true), dv.setUint16(12 + i * 12, 4, true), dv.setUint32(14 + i * 12, 1, true), dv.setUint32(18 + i * 12, val, true)))
+  raw.set(jpg, raw.length - jpg.length)
+
+  it('reads the embedded JPEG by ranges and never downloads the file', async () => {
+    const f = fake({ 'a.nef': raw })
+    const s = src(f)
+    const photo = (await s.list('')).photos[0]!
+    const p = await s.rawPreview(photo)
+    expect(new Uint8Array(await p!.jpeg.arrayBuffer())).toEqual(jpg)
+    expect(p!.orientation).toBe(1)
+    expect(f.calls.some((c) => c.startsWith('read '))).toBe(false)
+    const n = f.calls.length
+    await s.rawPreview(photo)
+    expect(f.calls).toHaveLength(n) // the second ask was cached
+  })
+  it('does nothing for non-RAWs, and without readRange', async () => {
+    const f = fake({ 'a.jpg': 'x', 'b.nef': raw })
+    const s = src(f)
+    const [a, b] = (await s.list('')).photos
+    expect(await s.rawPreview(a!)).toBeNull()
+    delete f.client.readRange
+    expect(await s.rawPreview(b!)).toBeNull()
+  })
+  it('runs at most two reads at once', async () => {
+    const f = fake({ 'a.nef': raw, 'b.nef': raw, 'c.nef': raw, 'd.nef': raw })
+    let now = 0
+    let peak = 0
+    const inner = f.client.readRange!
+    f.client.readRange = async (...a) => {
+      peak = Math.max(peak, ++now)
+      await new Promise((r) => setTimeout(r, 5))
+      now--
+      return inner(...a)
+    }
+    const s = src(f)
+    await Promise.all((await s.list('')).photos.map((p) => s.rawPreview(p)))
+    expect(peak).toBe(2)
   })
 })

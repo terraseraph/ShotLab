@@ -7,6 +7,7 @@ function client(sessionId: string): RemoteClient {
   return {
     list: (dir) => d.list(sessionId, dir),
     read: (path) => d.read(sessionId, path),
+    readRange: (path, offset, length) => d.readRange(sessionId, path, offset, length),
     write: (path, bytes) => d.write(sessionId, path, bytes),
     close: () => void d.close(sessionId).catch(() => undefined)
   }

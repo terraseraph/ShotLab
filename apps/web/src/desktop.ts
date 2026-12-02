@@ -13,6 +13,8 @@ export interface DesktopBridge {
     list(sessionId: string, dir: string): Promise<RemoteEntry[] | null>
     /** null when the file doesn't exist. */
     read(sessionId: string, path: string): Promise<ArrayBuffer | null>
+    /** `length` bytes from `offset` (fewer at the end of the file); null when the file doesn't exist. */
+    readRange(sessionId: string, path: string, offset: number, length: number): Promise<ArrayBuffer | null>
     write(sessionId: string, path: string, bytes: ArrayBuffer | Uint8Array): Promise<void>
     close(sessionId: string): Promise<void>
     /** A native file dialog for an SFTP private key; the chosen path, or null. */

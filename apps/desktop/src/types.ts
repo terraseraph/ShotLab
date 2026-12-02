@@ -48,6 +48,8 @@ export interface Driver {
   list(path: string): Promise<RemoteEntry[] | null>
   /** null when the file doesn't exist. */
   read(path: string): Promise<Buffer | null>
+  /** `length` bytes from `offset` (fewer at the end of the file); null when the file doesn't exist. */
+  readRange(path: string, offset: number, length: number): Promise<Buffer | null>
   /** Creates missing parent folders. */
   write(path: string, data: Buffer): Promise<void>
   close(): Promise<void>
