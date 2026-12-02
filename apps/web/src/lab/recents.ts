@@ -3,7 +3,8 @@ import { idb } from './idb'
 /**
  * Recently opened folders and photos, for the home screen. Browsers that support the File System Access API
  * (Chrome, Edge, the desktop app) let a page keep a folder's or file's handle in IndexedDB and reopen it later with one
- * permission click; nothing is copied. Elsewhere (Safari, Firefox, phones) there are no handles, so local ones aren't kept.
+ * permission click; nothing is copied. Elsewhere (Safari, Firefox, phones) there are no handles, so a photo opened in the
+ * editor is kept as a copy in IndexedDB instead (`copy`), within COPY_BUDGET, so it can still be reopened.
  * Google Drive entries keep the folder's path and Drive ids instead, so they work in every browser.
  */
 
@@ -48,11 +49,17 @@ export interface RecentPhoto {
   file?: FileSystemFileHandle
   /** Opened from Google Drive (`dir` is the folder's path). */
   drive?: DriveRef
+  /** No handle in this browser: a copy of the file is kept under copyKey(id). */
+  copy?: { size: number; modified: number }
 }
 
 const KEY = 'recents'
 const MAX_FOLDERS = 8
 const MAX_PHOTOS = 24
+/** Copies kept for browsers without file handles: the newest ones up to this many bytes, and none bigger than COPY_MAX. */
+const COPY_BUDGET = 1 << 30
+const COPY_MAX = 200 << 20
+const copyKey = (id: string): string => 'recent-copy:' + id
 
 interface Store {
   folders: RecentFolder[]
@@ -100,8 +107,10 @@ export async function addDriveFolder(drive: DriveRef): Promise<void> {
 export async function addPhoto(p: Omit<RecentPhoto, 'kind' | 'id' | 'at'>): Promise<void> {
   if (p.drive) {
     const s = await read()
-    s.photos = [{ ...p, kind: 'photo' as const, id: uid(), at: Date.now() }, ...s.photos.filter((x) => !(x.drive && x.name === p.name && driveKey(x.drive) === driveKey(p.drive!)))].slice(0, MAX_PHOTOS)
-    return idb.set(KEY, s)
+    const all = [{ ...p, kind: 'photo' as const, id: uid(), at: Date.now() }, ...s.photos.filter((x) => !(x.drive && x.name === p.name && driveKey(x.drive) === driveKey(p.drive!)))]
+    s.photos = all.slice(0, MAX_PHOTOS)
+    await idb.set(KEY, s)
+    return dropCopies(s.photos, all)
   }
   if (!canRemember() || (!p.folder && !p.file)) return
   const s = await read()
@@ -110,17 +119,51 @@ export async function addPhoto(p: Omit<RecentPhoto, 'kind' | 'id' | 'at'>): Prom
     const dup = p.file ? await same(x.file, p.file) : x.name === p.name && x.dir === p.dir && (await same(x.folder, p.folder))
     if (!dup) keep.push(x)
   }
-  s.photos = [{ ...p, kind: 'photo' as const, id: uid(), at: Date.now() }, ...keep].slice(0, MAX_PHOTOS)
+  const all = [{ ...p, kind: 'photo' as const, id: uid(), at: Date.now() }, ...keep]
+  s.photos = all.slice(0, MAX_PHOTOS)
   await idb.set(KEY, s)
+  await dropCopies(s.photos, all)
+}
+
+/** Keep a copy of a photo that has no handle (opened from the file input or dropped, in a browser without handles). */
+export async function addCopy(file: File, thumb?: Blob): Promise<void> {
+  if (file.size > COPY_MAX) return
+  const s = await read()
+  const dup = (x: RecentPhoto): boolean => !!x.copy && x.name === file.name && x.copy.size === file.size && x.copy.modified === file.lastModified
+  const entry: RecentPhoto = { kind: 'photo', id: uid(), name: file.name, at: Date.now(), thumb, copy: { size: file.size, modified: file.lastModified } }
+  const old = s.photos.find(dup)
+  if (old) entry.id = old.id // same file again: keep its copy, just move it to the top
+  else await idb.set(copyKey(entry.id), file)
+  if (!old && !(await idb.get(copyKey(entry.id)))) return // storage full or unavailable
+  const all = [entry, ...s.photos.filter((x) => !dup(x))]
+  let bytes = 0
+  s.photos = all.slice(0, MAX_PHOTOS).filter((x) => !x.copy || (bytes += x.copy.size) <= COPY_BUDGET)
+  await idb.set(KEY, s)
+  await dropCopies(s.photos, all)
+}
+
+/** The kept copy of a recent photo, with its original name and date (so its saved edits are found again). */
+export async function readCopy(p: RecentPhoto): Promise<File | undefined> {
+  const b = await idb.get<Blob>(copyKey(p.id))
+  return b && p.copy ? new File([b], p.name, { type: b.type, lastModified: p.copy.modified }) : undefined
+}
+
+async function dropCopies(kept: RecentPhoto[], all: RecentPhoto[]): Promise<void> {
+  const ids = new Set(kept.map((p) => p.id))
+  for (const p of all) if (p.copy && !ids.has(p.id)) await idb.del(copyKey(p.id))
 }
 
 export async function remove(id: string): Promise<void> {
   const s = await read()
-  await idb.set(KEY, { folders: s.folders.filter((f) => f.id !== id), photos: s.photos.filter((p) => p.id !== id) })
+  const photos = s.photos.filter((p) => p.id !== id)
+  await idb.set(KEY, { folders: s.folders.filter((f) => f.id !== id), photos })
+  await dropCopies(photos, s.photos)
 }
 
 export async function clear(): Promise<void> {
+  const s = await read()
   await idb.set(KEY, { folders: [], photos: [] })
+  await dropCopies([], s.photos)
 }
 
 /** Ask again for access (needs a click); true if granted. Read-write, so edits and exports can be saved there. */

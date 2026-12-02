@@ -135,7 +135,7 @@ Browser (website and desktop):
       Tested against a mock of ShotDrop's real endpoints
 - [ ] ShotDrop live: edits sync both ways. Needs ShotDrop to add sidecar routes that keep unknown fields, and
       `Access-Control-Allow-Private-Network` for https → LAN (see SOURCES.md)
-- [x] Recent folders and photos on the home screen (handles + small thumbnails in IndexedDB; one click to reopen, a photo opens in the editor; Chrome, Edge and the desktop app. Safari, Firefox and phones give no handles, so no recents there yet). The logo goes home
+- [x] Recent folders and photos on the home screen (handles + small thumbnails in IndexedDB; one click to reopen, a photo opens in the editor; Chrome, Edge and the desktop app. Safari, Firefox and phones give no handles, so there a photo opened in the editor is kept as a copy in IndexedDB, newest first up to 1 GB, and reopens from Recently edited with its edits). The logo goes home
 - [x] Recent cloud folders (Drive, Dropbox)
 - [ ] Settings and presets synced through Google Drive's hidden app-data folder, so no backend is needed
 

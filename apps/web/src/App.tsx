@@ -242,6 +242,16 @@ export function App() {
         }
         return
       }
+      // A copy kept by a browser without file handles: open it as a picked file (its saved edits are found by name and date).
+      if (r.kind === 'photo' && r.copy) {
+        const f = await recents.readCopy(r)
+        if (!f) return setError(`${r.name} is no longer kept in this browser. Open it again from your files.`)
+        const src = new PickedFilesSource(newId('picked'))
+        src.add([f])
+        const list = await show(src)
+        if (list[0]) setEditing(list[0].id)
+        return
+      }
       const h = r.kind === 'folder' ? r.handle : (r.folder ?? r.file)
       if (!h || !(await recents.permit(h))) return setError(`No access to ${r.name}. Open it again with the picker.`)
       try {
@@ -283,6 +293,15 @@ export function App() {
     else if (source instanceof PickedFilesSource) {
       const file = source.handleOf(e.photo)
       if (file) where = { file }
+      // No handle (file input or drop without File System Access): keep a copy instead, so it can be reopened.
+      else
+        void source
+          .read(e.photo)
+          .then(async (b) => {
+            const thumb = await photoImage(source, e.photo).then((i) => (i ? recents.smallThumb(i) : undefined)).catch(() => undefined)
+            await recents.addCopy(new File([b], e.photo.name, { type: b.type, lastModified: e.photo.modified }), thumb)
+          })
+          .catch(() => undefined)
     }
     if (!where) return
     const at = where
