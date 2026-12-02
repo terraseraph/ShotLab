@@ -12,6 +12,7 @@
   "dependencies": {
     "@shotlab/grade": "*",
     "@shotlab/sources": "*",
+    "libheif-js": "^1.23.5",
     "motion": "^14.14.0",
     "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",

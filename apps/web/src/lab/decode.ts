@@ -3,6 +3,7 @@ import { browserCanShow } from '@shotlab/sources'
 import { entry, fileKey, source } from './library'
 import { rawDevelop, rawInfo } from './raw/raw'
 import * as ai from './ai/ai'
+import { heicToJpeg, isHeic } from './heic'
 import { aiMemoryNeeded, memoryBudget } from './device'
 
 /** Long edge of the working image graded live (matches ShotDrop's WORK_EDGE). */
@@ -22,6 +23,7 @@ export interface Linear16 {
 async function bitmap(id: number): Promise<ImageBitmap> {
   const { photo } = entry(id)
   if (photo.kind === 'video') throw new Error('Video editing comes in a later phase.')
+  if (isHeic(photo.name)) return createImageBitmap(await heicToJpeg(await source().read(photo)), { imageOrientation: 'from-image' })
   if (!browserCanShow(photo.name)) throw new Error(`This browser can't decode ${photo.name.split('.').pop()?.toUpperCase()} yet.`)
   const blob = await source().read(photo)
   return createImageBitmap(blob, { imageOrientation: 'from-image' })
