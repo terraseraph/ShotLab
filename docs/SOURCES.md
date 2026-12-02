@@ -131,10 +131,17 @@ Sources > **FTP / SFTP** (or the home screen button), desktop app only. Code: `a
   Plain FTP shows a warning. FTPS is explicit TLS; "Accept a self-signed certificate" is off by default and FTPS-only.
 - **Layout on the server:** like every writable source: `<dir>/_edits/<photo>.json` sidecars and `<dir>/Edited/<photo>.jpg` copies,
   originals never touched. Missing folders are created. Nothing above the start folder is reachable.
-- **Thumbnails:** FTP/SFTP have no server thumbnails, so the gallery falls back to the file itself (JPEG) or a RAW's embedded
-  preview. That downloads the whole file, but only for photos scrolled into view; the last four downloads are kept, so opening a photo
-  in the editor right after doesn't fetch it again. Over a slow link a folder of RAWs will be slow to fill in. (A later improvement:
-  read only the first part of a RAW, where the embedded preview usually is, with a ranged read.)
+- **Thumbnails:** FTP/SFTP have no server thumbnails. A RAW's gallery thumbnail is its embedded JPEG preview, fetched with
+  ranged reads (`remote.readRange`; FTP `REST` + stop after N bytes, SFTP a read stream with start/end) and found by
+  `packages/sources/src/rawpreview.ts`: TIFF RAWs (NEF, NRW, CR2, ARW, SR2, DNG, ORF, RW2, PEF, ERF, 3FR, IIQ, SRW, MEF, MOS, KDC: IFD0,
+  its chain, SubIFDs, EXIF IFD), Fujifilm RAF and Canon CR3 (PRVW). It picks the smallest preview of at least 320 px, reads the first
+  256 KB plus the JPEG itself (about 0.4 MB in `npm run remote:check` for an 8 MB file; header reads are capped at 1 MB), and turns it by
+  the RAW's orientation. Not covered by the ranged path (they download the file, as before): JPEG/PNG/HEIC thumbnails, RAWs whose only
+  preview is in a maker note, and servers that refuse `REST`. At most two thumbnail reads run per connection at a time, so a screenful of
+  thumbnails never queues more than two small reads in front of an open or a save. Thumbnails are cached in memory.
+  Opening a photo downloads the whole file; the last four downloads are kept, so opening one twice doesn't fetch it again.
+- **An aborted FTP range drops the control connection** (a server may still owe a 426 reply that would be read as the next command's);
+  the next operation logs in again. The cost is one login per ranged read that stops early, which is small next to a RAW download.
 - **One FTP connection does one transfer at a time**, so main queues requests per session; SFTP requests overlap.
 - **Recents:** folders and photos opened from a *saved* connection are remembered as profile id + path (never secrets). An unsaved
   connection is not added to recents.

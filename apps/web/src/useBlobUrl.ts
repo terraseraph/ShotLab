@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { browserCanShow, type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { fileKey } from './lab/library'
-import { rawFull, rawThumb } from './lab/raw/raw'
+import { rawFull, rawThumb, rawThumbFromJpeg } from './lab/raw/raw'
 import { heicToJpeg, isHeic } from './lab/heic'
 
 /** What to show for a photo: the file itself, or for a RAW a small thumbnail from its embedded JPEG. */
@@ -9,6 +9,11 @@ export async function photoImage(source: PhotoSource, photo: PhotoEntry): Promis
   // A thumbnail the source makes cheaply (Google Drive's) beats downloading a whole RAW for its preview.
   const quick = await source.thumbnail?.(photo).catch(() => null)
   if (quick) return quick
+  // A RAW's embedded preview fetched on its own (FTP/SFTP ranged reads) beats downloading the whole file.
+  if (photo.kind === 'raw' && source.rawPreview) {
+    const p = await source.rawPreview(photo).catch(() => null)
+    if (p) return rawThumbFromJpeg(fileKey(source, photo), p.jpeg, p.orientation)
+  }
   if (photo.kind === 'raw') return rawThumb(fileKey(source, photo), await source.read(photo))
   if (isHeic(photo.name)) return heicToJpeg(await source.read(photo))
   if (!browserCanShow(photo.name)) return null

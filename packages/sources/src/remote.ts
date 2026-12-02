@@ -1,3 +1,4 @@
+import { readRawPreview } from './rawpreview'
 import { byName, joinPath, kindOf } from './files'
 import { EDITED_DIR, SIDECAR_DIR, parseSidecar, sidecarName, type Sidecar } from './sidecar'
 import type { FolderEntry, Listing, PhotoEntry, PhotoSource } from './types'
@@ -19,6 +20,8 @@ export interface RemoteClient {
   list(dir: string): Promise<RemoteEntry[] | null>
   /** null when the file doesn't exist. */
   read(path: string): Promise<ArrayBuffer | Uint8Array | null>
+  /** `length` bytes from `offset` (fewer at the end of the file); null when the file doesn't exist. Optional: without it RAW thumbnails download the file. */
+  readRange?(path: string, offset: number, length: number): Promise<ArrayBuffer | Uint8Array | null>
   /** Creates missing parent folders. */
   write(path: string, bytes: Uint8Array): Promise<void>
   close?(): void | Promise<void>
@@ -29,9 +32,10 @@ const KEEP = 4
 
 /**
  * A folder on an FTP, FTPS or SFTP server, through a RemoteClient. Browses like a local folder; writes sidecars to
- * `_edits/` and copies to `Edited/` beside the originals. These servers have no thumbnails, so none are offered: the
- * gallery then falls back to the file itself (a JPEG) or a RAW's embedded preview, which downloads the file, but only for
- * photos scrolled into view, and the last few downloads are kept so opening one in the editor doesn't fetch it again.
+ * `_edits/` and copies to `Edited/` beside the originals. These servers have no thumbnails: a RAW's gallery thumbnail is its
+ * embedded JPEG preview, found and fetched with a few ranged reads (rawPreview; a few hundred KB, not the whole file), and
+ * other photos fall back to the file itself, downloaded only when scrolled into view. The last few full downloads are kept
+ * so opening one in the editor doesn't fetch it again.
  */
 export class RemoteSource implements PhotoSource {
   readonly capabilities = { browse: true, write: true }
@@ -86,6 +90,47 @@ export class RemoteSource implements PhotoSource {
     return p
   }
 
+  private previews = new Map<string, Promise<{ jpeg: Blob; orientation: number } | null>>()
+  private busy = 0
+  private waiting: (() => void)[] = []
+
+  /**
+   * Thumbnails run at most 2 at a time. An FTP connection does one transfer at a time (the main process queues them), so
+   * without a limit a screenful of thumbnails would sit in front of the user's own open/save; with it, those wait for at most
+   * two small reads. One connection is kept (a second login per session would trip per-user limits on many servers).
+   */
+  private async slot<T>(fn: () => Promise<T>): Promise<T> {
+    while (this.busy >= 2) await new Promise<void>((r) => this.waiting.push(r))
+    this.busy++
+    try {
+      return await fn()
+    } finally {
+      this.busy--
+      this.waiting.shift()?.()
+    }
+  }
+
+  rawPreview(photo: PhotoEntry): Promise<{ jpeg: Blob; orientation: number } | null> {
+    const readRange = this.client.readRange?.bind(this.client)
+    if (photo.kind !== 'raw' || !photo.size || !readRange) return Promise.resolve(null)
+    let p = this.previews.get(photo.id)
+    if (!p) {
+      p = this.slot(async () => {
+        const r = await readRawPreview(async (o, l) => {
+          const b = await readRange(photo.id, o, l)
+          if (!b) throw new Error('gone')
+          return b instanceof Uint8Array ? b : new Uint8Array(b)
+        }, photo.size!)
+        return r && { jpeg: new Blob([r.jpeg as BlobPart], { type: 'image/jpeg' }), orientation: r.orientation }
+      })
+      this.previews.set(photo.id, p)
+      p.catch(() => this.previews.delete(photo.id))
+      // Only the in-flight and recent ones: the gallery keeps the finished thumbnails itself.
+      while (this.previews.size > 50) this.previews.delete(this.previews.keys().next().value!)
+    }
+    return p
+  }
+
   /** A folder's sidecar names, listed once (one round trip instead of one per photo); null when it has no `_edits`. */
   private editsIndex = new Map<string, Promise<Set<string> | null>>()
   private sidecars(dir: string): Promise<Set<string> | null> {
@@ -116,6 +161,7 @@ export class RemoteSource implements PhotoSource {
 
   close(): void {
     this.blobs.clear()
+    this.previews.clear()
     void this.client.close?.()
   }
 }

@@ -59,6 +59,37 @@ export async function openFtp(c: Connection): Promise<Driver> {
       }
       return Buffer.concat(chunks)
     },
+    async readRange(path, offset, length) {
+      await ready()
+      const chunks: Buffer[] = []
+      let got = 0
+      let stopped = false
+      try {
+        // REST <offset> then RETR; the destination refuses more once it has enough, which drops the data connection.
+        await client.downloadTo(
+          new Writable({
+            write: (chunk: Buffer, _enc, cb) => {
+              chunks.push(chunk)
+              got += chunk.length
+              if (got < length) return cb()
+              stopped = true
+              cb(new Error('range complete'))
+            }
+          }),
+          path,
+          offset
+        )
+      } catch (e) {
+        if (!stopped) {
+          if (missing(e)) return null
+          throw e
+        }
+        // The server may still owe a 426 on the control connection, which would be read as the next command's reply:
+        // start over with a fresh login (the next call's ready()) instead of trusting the half-finished transfer.
+        client.close()
+      }
+      return Buffer.concat(chunks).subarray(0, length)
+    },
     async write(path, data) {
       await ready()
       await client.ensureDir(posix.dirname(path))
@@ -125,6 +156,15 @@ export async function openSftp(c: Connection, hosts: KnownHosts): Promise<Driver
     async read(path) {
       try {
         return (await sftp.get(path)) as Buffer
+      } catch (e) {
+        if (await notFound(path)) return null
+        throw e
+      }
+    },
+    async readRange(path, offset, length) {
+      try {
+        // `end` is inclusive.
+        return (await sftp.get(path, undefined, { readStreamOptions: { start: offset, end: offset + length - 1 } })) as Buffer
       } catch (e) {
         if (await notFound(path)) return null
         throw e

@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('desktop', {
     connect: (req: unknown) => call('remote:connect', req),
     list: (sessionId: string, dir: string) => call('remote:list', sessionId, dir),
     read: (sessionId: string, path: string) => call('remote:read', sessionId, path),
+    readRange: (sessionId: string, path: string, offset: number, length: number) => call('remote:readRange', sessionId, path, offset, length),
     write: (sessionId: string, path: string, bytes: ArrayBuffer | Uint8Array) => call('remote:write', sessionId, path, bytes),
     close: (sessionId: string) => call('remote:close', sessionId),
     pickKeyFile: () => call('remote:pickKeyFile'),

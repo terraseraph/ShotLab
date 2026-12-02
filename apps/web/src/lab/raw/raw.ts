@@ -83,11 +83,34 @@ export function rawFull(key: string, file: Blob): Promise<Blob> {
   return orientedPreview(key, file, Infinity, 0.92)
 }
 
+/**
+ * A thumbnail from a preview JPEG fetched on its own (a remote RAW, see PhotoSource.rawPreview), turned like rawThumb's:
+ * `orientation` is the RAW's EXIF orientation. There is no decoder info here, so a landscape preview of a RAW that is
+ * stored sideways (6 or 8) is turned; one that already carries its own orientation arrives upright and is left alone.
+ */
+export function rawThumbFromJpeg(key: string, jpeg: Blob, orientation: number, edge = 480): Promise<Blob> {
+  let p = thumbs.get(key)
+  if (!p) {
+    p = shrinkTurned(jpeg, edge, 0.82, (bmp) => (bmp.width > bmp.height ? (orientation === 6 ? 6 : orientation === 8 ? 5 : 0) : 0))
+    thumbs.set(key, p)
+    p.catch(() => thumbs.delete(key))
+    while (thumbs.size > 400) thumbs.delete(thumbs.keys().next().value!)
+  }
+  return p
+}
+
 function orientedPreview(key: string, file: Blob, edge: number, quality = 0.82): Promise<Blob> {
-    return Promise.all([rawPreview(key, file), rawInfo(key, file)]).then(async ([jpeg, info]) => {
+  return Promise.all([rawPreview(key, file), rawInfo(key, file)]).then(([jpeg, info]) =>
+    // Embedded previews often carry no orientation of their own: turn them to match the RAW's when the shapes disagree.
+    shrinkTurned(jpeg, edge, quality, (bmp) => ((bmp.width > bmp.height) !== (info.width > info.height) && (info.flip === 5 || info.flip === 6) ? info.flip : 0))
+  )
+}
+
+/** `turnFor` gives 0 (none), 6 (90 degrees clockwise) or 5 (counter-clockwise) for the decoded preview. */
+function shrinkTurned(jpeg: Blob, edge: number, quality: number, turnFor: (bmp: ImageBitmap) => number): Promise<Blob> {
+    return Promise.resolve(jpeg).then(async (jpeg) => {
       const bmp = await createImageBitmap(jpeg, { imageOrientation: 'from-image' })
-      // Embedded previews often carry no orientation of their own: turn them to match the RAW's when the shapes disagree.
-      const turn = (bmp.width > bmp.height) !== (info.width > info.height) && (info.flip === 5 || info.flip === 6) ? info.flip : 0
+      const turn = turnFor(bmp)
       const k = Math.min(1, edge / Math.max(bmp.width, bmp.height))
       const bw = Math.max(1, Math.round(bmp.width * k)), bh = Math.max(1, Math.round(bmp.height * k))
       const c = turn ? new OffscreenCanvas(bh, bw) : new OffscreenCanvas(bw, bh)

@@ -63,6 +63,9 @@ export interface PhotoSource {
   read(photo: PhotoEntry): Promise<Blob>
   /** A small preview if the backend has one cheaply (Drive thumbnails, embedded RAW previews); null to fall back. */
   thumbnail?(photo: PhotoEntry): Promise<Blob | null>
+  /** A RAW's embedded JPEG preview, fetched without downloading the whole file, with the RAW's EXIF orientation (1-8);
+   *  null to fall back to `read`. */
+  rawPreview?(photo: PhotoEntry): Promise<{ jpeg: Blob; orientation: number } | null>
   /** A preview URL to show directly in an <img> (no fetch, so it works where the host doesn't allow reading the
    *  image's bytes, as with Google Drive's thumbnails); null to fall back. */
   thumbnailUrl?(photo: PhotoEntry, edge?: number): string | null

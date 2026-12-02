@@ -75,6 +75,10 @@ export function registerRemoteIpc(isTrusted: (url: string) => boolean): Sessions
     const b = await sessions.read(id, file)
     return b && b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)
   })
+  handle('remote:readRange', async (_e, id: unknown, file: unknown, offset: unknown, length: unknown) => {
+    const b = await sessions.readRange(id, file, offset, length)
+    return b && b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)
+  })
   handle('remote:write', (_e, id: unknown, file: unknown, bytes: unknown) => sessions.write(id, file, parseBytes(bytes)))
   handle('remote:close', (_e, id: unknown) => sessions.close(id))
   handle('remote:pickKeyFile', async (e) => {

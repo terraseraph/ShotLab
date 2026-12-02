@@ -1,14 +1,17 @@
 // Runs the desktop app's FTP and SFTP code (apps/desktop/dist, from `npm run compile -w @shotlab/desktop`) against real
 // local servers: ftp-srv for FTP, and an SFTP server built on ssh2's Server class, both serving a temp folder.
+// Also checks ranged reads (FTP stays usable after an aborted transfer) and that a RAW thumbnail (the pure parser in
+// packages/sources/src/rawpreview.ts, bundled here with esbuild) moves only a few hundred KB of a multi-MB file.
 // Checks list, read, writing a sidecar and an Edited/ copy, missing files, path escapes, and SFTP host-key trust.
 // Not covered: FTPS (ftp-srv's TLS needs a certificate; see docs/SOURCES.md), key-file login, real-world servers.
 // Usage: npm run compile -w @shotlab/desktop && node scripts/remote-check.mjs
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, openSync, closeSync, readSync, writeSync, fstatSync, statSync, readdirSync } from 'node:fs'
+import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, posix } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const require = createRequire(import.meta.url)
 const dist = join(fileURLToPath(new URL('..', import.meta.url)), 'apps/desktop/dist')
@@ -19,11 +22,46 @@ const { KnownHosts } = require(join(dist, 'store.js'))
 const FtpSrv = require('ftp-srv')
 const ssh2 = require('ssh2')
 
+// Every client-side socket (FTP control + data, SSH), so the bytes that really crossed the wire can be counted.
+const socks = []
+const connect = net.Socket.prototype.connect
+net.Socket.prototype.connect = function (...a) {
+  socks.push(this)
+  return connect.apply(this, a)
+}
+const wire = () => socks.reduce((n, s) => n + s.bytesRead, 0)
+
+const repo = fileURLToPath(new URL('..', import.meta.url))
+const tool = mkdtempSync(join(tmpdir(), 'shotlab-rawpreview-'))
+require('esbuild').buildSync({ entryPoints: [join(repo, 'packages/sources/src/rawpreview.ts')], bundle: true, format: 'esm', outfile: join(tool, 'rawpreview.mjs'), logLevel: 'silent' })
+const { readRawPreview } = await import(pathToFileURL(join(tool, 'rawpreview.mjs')).href)
+
 const root = mkdtempSync(join(tmpdir(), 'shotlab-remote-'))
 mkdirSync(join(root, 'photos/trip'), { recursive: true })
 const jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9])
 writeFileSync(join(root, 'photos/a.jpg'), jpg)
 writeFileSync(join(root, 'photos/trip/b.nef'), Buffer.alloc(300_000, 7))
+// A TIFF-style RAW: 8 MB, IFD0 with a 640x424 JPEG preview (150 KB) near the end, and orientation 6.
+const PREVIEW = Buffer.alloc(150_000, 0x5a)
+PREVIEW[0] = 0xff
+PREVIEW[1] = 0xd8
+const RAW_SIZE = 8_000_000
+const raw = Buffer.alloc(RAW_SIZE, 3)
+raw.write('II', 0, 'latin1')
+raw.writeUInt16LE(42, 2)
+raw.writeUInt32LE(8, 4)
+const ents = [[0x100, 3, 640], [0x101, 3, 424], [0x112, 3, 6], [0x201, 4, RAW_SIZE - PREVIEW.length - 1000], [0x202, 4, PREVIEW.length]]
+raw.writeUInt16LE(ents.length, 8)
+ents.forEach(([tag, type, val], i) => {
+  const e = 10 + i * 12
+  raw.writeUInt16LE(tag, e)
+  raw.writeUInt16LE(type, e + 2)
+  raw.writeUInt32LE(1, e + 4)
+  type === 3 ? raw.writeUInt16LE(val, e + 8) : raw.writeUInt32LE(val, e + 8)
+})
+raw.writeUInt32LE(0, 10 + ents.length * 12)
+PREVIEW.copy(raw, RAW_SIZE - PREVIEW.length - 1000)
+writeFileSync(join(root, 'photos/trip/c.nef'), raw)
 writeFileSync(join(root, 'secret.txt'), 'outside the start folder')
 
 let failed = 0
@@ -44,10 +82,39 @@ async function suite(label, s, id) {
     assert.deepEqual(l.map((e) => [e.name, e.isDir]).sort(), [['a.jpg', false], ['trip', true]])
     assert.equal(l.find((e) => e.name === 'a.jpg').size, jpg.length)
   })
-  await check(`${label}: list subfolder`, async () => assert.deepEqual((await s.list(id, 'trip')).map((e) => e.name), ['b.nef']))
+  await check(`${label}: list subfolder`, async () => assert.deepEqual((await s.list(id, 'trip')).map((e) => e.name).sort(), ['b.nef', 'c.nef']))
   await check(`${label}: read small and large files`, async () => {
     assert.deepEqual(await s.read(id, 'a.jpg'), jpg)
     assert.equal((await s.read(id, 'trip/b.nef')).length, 300_000)
+  })
+  await check(`${label}: ranged reads, and the connection stays usable after them`, async () => {
+    assert.deepEqual(await s.readRange(id, 'a.jpg', 2, 3), jpg.subarray(2, 5))
+    assert.deepEqual(await s.readRange(id, 'trip/c.nef', 8, 4), raw.subarray(8, 12))
+    assert.deepEqual(await s.readRange(id, 'trip/c.nef', 4_000_000, 1000), raw.subarray(4_000_000, 4_001_000)) // aborts an FTP transfer mid-file
+    assert.deepEqual(await s.readRange(id, 'trip/c.nef', RAW_SIZE - 10, 100), raw.subarray(RAW_SIZE - 10)) // past the end: what exists
+    assert.equal((await s.list(id, 'trip')).length, 2)
+    assert.deepEqual(await s.read(id, 'a.jpg'), jpg)
+    assert.deepEqual(await s.readRange(id, 'trip/c.nef', 100, 600_000), raw.subarray(100, 600_100)) // a longer one
+    assert.equal(await s.readRange(id, 'nope.nef', 0, 10), null)
+    for (const [o, l] of [[-1, 5], [0, 0], [0, 17 << 20], [1.5, 2]]) await assert.rejects(async () => s.readRange(id, 'a.jpg', o, l), /Invalid/)
+    await assert.rejects(async () => s.readRange(id, '../secret.txt', 0, 10), /Invalid path/)
+    assert.equal((await s.read(id, 'trip/c.nef')).length, RAW_SIZE) // and a whole read still works
+  })
+  await check(`${label}: a RAW thumbnail reads only a few hundred KB`, async () => {
+    const before = wire()
+    let asked = 0
+    const p = await readRawPreview(async (o, l) => {
+      asked += l
+      const b = await s.readRange(id, 'trip/c.nef', o, l)
+      return new Uint8Array(b)
+    }, RAW_SIZE)
+    const moved = wire() - before
+    assert.deepEqual(Buffer.from(p.jpeg), PREVIEW)
+    assert.equal(p.orientation, 6)
+    console.log(`      ${label}: asked for ${asked} bytes, ${moved} crossed the wire (file is ${RAW_SIZE})`)
+    assert.ok(asked <= 256 * 1024 + PREVIEW.length, `asked for ${asked}`)
+    assert.ok(moved < 1_000_000, `${moved} bytes crossed the wire`)
+    assert.ok((await s.list(id, 'trip')).length === 2) // still usable
   })
   await check(`${label}: missing file and folder give null`, async () => {
     assert.equal(await s.read(id, '_edits/a.jpg.json'), null)
@@ -219,5 +286,6 @@ function sftpServer(hostKey) {
 }
 
 rmSync(root, { recursive: true, force: true })
+rmSync(tool, { recursive: true, force: true })
 console.log(failed ? `\n${failed} check(s) failed` : '\nall remote checks passed')
 process.exit(failed ? 1 : 0)
