@@ -117,9 +117,53 @@ Yes, the existing Dropbox app can be reused. Use its **app key** only (PKCE, no 
 
 Browsers can't open raw TCP connections, so the website can't speak FTP or SFTP itself. That's a browser security rule,
 not an FTP limitation. Two ways round it:
-- **Desktop app** (recommended): direct connection from Node.
-- **Relay on nxs** for the website: WebSocket ↔ TCP. Needs user auth, an allowlist of destination hosts and rate limits.
+- **Desktop app** (built, below): direct connection from Node.
+- **Relay on nxs** for the website (not built): WebSocket ↔ TCP. Needs user auth, an allowlist of destination hosts and rate limits.
   It sees credentials in transit, so be clear about that in the UI and prefer FTPS/SFTP over plain FTP.
+
+On the website the sidebar's "FTP / SFTP" entry stays disabled and says "desktop app".
+
+### Desktop app: FTP, FTPS and SFTP
+
+Sources > **FTP / SFTP** (or the home screen button), desktop app only. Code: `apps/desktop/src/` (main process),
+`packages/sources/src/remote.ts` (`RemoteSource`), `apps/web/src/RemoteDialog.tsx`, `apps/web/src/remote.ts`.
+
+- **Dialog:** protocol (FTP, FTPS, SFTP), host, port (21 / 21 / 22), user, password or (SFTP) a private key file with its passphrase,
+  start folder, "Save this connection". Saved connections are listed with one-click reconnect, Edit and Remove.
+  Plain FTP shows a warning. FTPS is explicit TLS; "Accept a self-signed certificate" is off by default and FTPS-only.
+- **Layout on the server:** like every writable source: `<dir>/_edits/<photo>.json` sidecars and `<dir>/Edited/<photo>.jpg` copies,
+  originals never touched. Missing folders are created. Nothing above the start folder is reachable.
+- **Thumbnails:** FTP/SFTP have no server thumbnails, so the gallery falls back to the file itself (JPEG) or a RAW's embedded
+  preview. That downloads the whole file, but only for photos scrolled into view; the last four downloads are kept, so opening a photo
+  in the editor right after doesn't fetch it again. Over a slow link a folder of RAWs will be slow to fill in. (A later improvement:
+  read only the first part of a RAW, where the embedded preview usually is, with a ranged read.)
+- **One FTP connection does one transfer at a time**, so main queues requests per session; SFTP requests overlap.
+- **Recents:** folders and photos opened from a *saved* connection are remembered as profile id + path (never secrets). An unsaved
+  connection is not added to recents.
+
+How it is wired (the security model):
+- Only the main process opens connections (`basic-ftp`, `ssh2-sftp-client`). The page gets `window.desktop.remote.*` and
+  `window.desktop.profiles.*` from the preload bridge (contextIsolation and sandbox unchanged) and a session id, never a socket.
+- Every IPC argument is validated in main (`validate.ts`): types and lengths, host and port, session id must exist, paths are
+  normalised and refused if they contain `..`, a backslash or control characters, so nothing outside the profile's start folder
+  is reachable. Only the app's own page (top frame, the built renderer or the dev server) may call the handlers.
+- **Credentials:** passwords and key passphrases are encrypted with Electron `safeStorage` and kept in `remote-profiles.json` in the
+  app's user-data folder. They are never returned to the page (it sees `hasPassword`/`hasPassphrase`); a blank field on an edited
+  profile keeps the saved secret. If `safeStorage` isn't available (on Linux, also when it would only use plain text) secrets are not
+  saved and the dialog asks each time. A key file can only be one the user chose in the native dialog (or already saved), so the page
+  can't make main read other files.
+- **SFTP host keys:** on first connect a native dialog shows the SHA256 fingerprint; if trusted, it's remembered in `known-hosts.json`
+  (host:port). A different key later is refused with "HOST KEY CHANGED"; "Forget saved key" asks again in a native dialog.
+- Known limits: a symlink on the server inside the start folder can lead outside it (the client can't tell); FTP has no host
+  verification besides TLS (FTPS verifies the certificate unless self-signed is allowed); SFTP keyboard-interactive login isn't
+  supported; large files are read into memory (writes are capped at 256 MB); a failed first listing of a recent leaves its session
+  open until the app closes (at most 8 sessions).
+- **Tested:** `npm test` (path and argument validation, session scoping, profile store and known-hosts with a fake keychain,
+  `RemoteSource` against a fake client) and `npm run remote:check` (`scripts/remote-check.mjs`): the real main-process FTP and SFTP
+  code against a local `ftp-srv` server and an in-process `ssh2` SFTP server: list, read, write sidecar and `Edited/` copy,
+  missing files, path escapes, wrong password, host key trust, change and refusal.
+  **Not tested:** FTPS (no local TLS server in the check), key-file login, `safeStorage` itself and the dialogs and the UI (they need
+  a running Electron), and real-world servers (NAS, IIS, vsftpd quirks: LIST formats, passive mode behind NAT).
 
 ## ShotDrop live
 

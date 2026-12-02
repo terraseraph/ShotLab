@@ -1,10 +1,16 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { registerRemoteIpc } from './ipc'
 
-// The desktop app is the web app plus Node. Today it adds real file paths for dropped files; FTP/SFTP and rclone
-// sources go here next (see docs/ROADMAP.md, phase 3), exposed to the renderer through a narrow preload API.
+// The desktop app is the web app plus Node. It adds real file paths for dropped files and FTP/FTPS/SFTP sources
+// (remote*.ts, ipc.ts: only this process opens connections), exposed to the renderer through a narrow preload API.
+// rclone sources go here next (see docs/ROADMAP.md, phase 3).
 
 const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
+const rendererUrl = pathToFileURL(join(__dirname, '../renderer/')).href
+/** Only our own page may call the remote handlers: the built renderer from disk, or the dev server. */
+const trusted = (url: string): boolean => url.startsWith(rendererUrl) || (!!devUrl && url.startsWith(devUrl))
 
 function createWindow(): void {
   const win = new BrowserWindow({
@@ -43,6 +49,8 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  const sessions = registerRemoteIpc(trusted)
+  app.on('before-quit', () => void sessions.closeAll())
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

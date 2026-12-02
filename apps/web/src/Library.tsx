@@ -27,6 +27,8 @@ interface Props {
   onDrive: () => void
   onShotDrop?: () => void
   onDropbox?: () => void
+  /** ShotLab: set in the desktop app only (browsers can't open FTP/SFTP connections). */
+  onRemote?: () => void
   onOpenRecent: (r: RecentFolder | RecentPhoto) => void
   /** Back to the Recent view (nothing open). */
   onHome?: () => void
@@ -362,6 +364,8 @@ interface SidebarProps {
   onShotDrop?: () => void
   /** ShotLab: shown only when the build has a Dropbox app key. */
   onDropbox?: () => void
+  /** ShotLab: set in the desktop app only. */
+  onRemote?: () => void
   onOpenRecent: (r: RecentFolder | RecentPhoto) => void
   /** The Recent view: shown, and how to get to it. */
   recentActive?: boolean
@@ -471,9 +475,16 @@ export function Sidebar(p: SidebarProps) {
           <Svg d="M12 3l5 3-5 3-5-3zM7 12l5 3 5-3M7 17l5 3 5-3" /> Dropbox
         </button>
       ) : null}
-      <button className="sl-src" disabled title="Coming soon">
-        <Svg d="M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.01M7 15.5h.01" /> FTP <em>soon</em>
-      </button>
+      {/* ShotLab: FTP / FTPS / SFTP need raw TCP, so they work in the desktop app only */}
+      {p.onRemote ? (
+        <button className={`sl-src ${kind === 'ftp' || kind === 'sftp' ? 'on' : ''}`} onClick={() => (p.onRemote!(), p.close())}>
+          <Svg d="M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.01M7 15.5h.01" /> FTP / SFTP
+        </button>
+      ) : (
+        <button className="sl-src" disabled title="FTP and SFTP need the ShotLab desktop app: browsers can't open those connections">
+          <Svg d="M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.01M7 15.5h.01" /> FTP / SFTP <em>desktop app</em>
+        </button>
+      )}
 
       {p.source?.capabilities.browse && (
         <>

@@ -140,9 +140,11 @@ Browser (website and desktop):
 - [ ] Settings and presets synced through Google Drive's hidden app-data folder, so no backend is needed
 
 Desktop only (Node, in the main process behind a narrow preload API):
-- [ ] **FTP / FTPS** (`basic-ftp`) and **SFTP** (`ssh2-sftp-client`)
+- [x] **FTP / FTPS** (`basic-ftp`) and **SFTP** (`ssh2-sftp-client`): connect dialog, saved connections, host-key trust,
+      `_edits/` and `Edited/` written back, recents. Tested against local FTP and SFTP servers (`npm run remote:check`);
+      FTPS, key-file login, the Electron dialogs and real servers are untested. No server thumbnails (downloads visible photos), see SOURCES.md
 - [ ] **rclone** remotes (reuse ShotDrop's rclone approach)
-- [ ] Credentials in the OS keychain via Electron `safeStorage`
+- [x] Credentials in the OS keychain via Electron `safeStorage` (FTP/SFTP passwords and key passphrases; not saved when unavailable)
 - [ ] Save copies next to dropped files using their real path
 
 Optional, website:

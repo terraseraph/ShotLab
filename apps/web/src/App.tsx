@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { ACCEPT, DropboxSource, FolderSource, GoogleDriveSource, PickedFilesSource, ShotDropSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
+import { ACCEPT, DropboxSource, FolderSource, GoogleDriveSource, PickedFilesSource, RemoteSource, ShotDropSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
 import { RecentView } from './Recent'
 import { FullscreenButton } from './Fullscreen'
@@ -10,6 +10,9 @@ import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 import { Home } from './Home'
 import { ShotDropDialog } from './ShotDropDialog'
+import { RemoteDialog } from './RemoteDialog'
+import { connectRemote } from './remote'
+import type { RemoteConnectRequest } from './desktop'
 import { dropboxConfigured, dropboxToken } from './lab/cloud/dropbox'
 import { driveMode, googleToken, pickFromDrive } from './lab/cloud/google'
 import { photoImage } from './useBlobUrl'
@@ -60,6 +63,7 @@ export function App() {
   /** Phones: the sidebar drawer on the start screen (in a folder, the library has its own). */
   const [homeDrawer, setHomeDrawer] = useState(false)
   const [sdOpen, setSdOpen] = useState(false)
+  const [remoteOpen, setRemoteOpen] = useState(false)
   const listingRef = useRef(listing)
   listingRef.current = listing
   const [toasts, setToasts] = useState<Toast[]>([])
@@ -93,6 +97,8 @@ export function App() {
       if (src instanceof GoogleDriveSource && !src.pickedFiles && l.photos.length) void recents.addDriveFolder(driveRef(src, dir))
       // ShotLab: the same for Dropbox (its paths are real, so the ref is just the path)
       if (src instanceof DropboxSource && l.photos.length) void recents.addDriveFolder({ path: dir, ids: [], provider: 'dropbox' })
+      // ShotLab: FTP/SFTP folders of a saved connection (the profile id and path only; the password stays in the main process)
+      if (src instanceof RemoteSource && src.profileId && l.photos.length) void recents.addDriveFolder({ path: dir, ids: [], provider: 'remote', profileId: src.profileId, label: src.label })
       return s
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -154,6 +160,21 @@ export function App() {
       }, () => undefined)
     })
   }, [source])
+  /** ShotLab: FTP / FTPS / SFTP (desktop app): the main process connects; a bad start folder or password fails inside the dialog. */
+  const openRemote = useCallback(
+    async (req: RemoteConnectRequest) => {
+      const src = await connectRemote(newId('remote'), req)
+      try {
+        await src.list('')
+      } catch (e) {
+        src.close()
+        throw e
+      }
+      setRemoteOpen(false)
+      await show(src)
+    },
+    [show]
+  )
   /** ShotLab: Dropbox: sign in (a popup, so this runs from a click), then browse the whole app folder / Dropbox. */
   const openDropbox = useCallback(async () => {
     try {
@@ -208,6 +229,24 @@ export function App() {
   /** Reopen a recent folder or photo (asks the browser for access again, which needs this click). */
   const openRecent = useCallback(
     async (r: RecentFolder | RecentPhoto) => {
+      // ShotLab: a saved FTP/SFTP connection: reconnect with what the app kept; if no password is kept, ask for it in the dialog.
+      if (r.drive?.provider === 'remote') {
+        try {
+          const prof = (await desktop?.profiles.list())?.find((p) => p.id === r.drive!.profileId)
+          if (!prof) return setError(`The saved connection for ${r.name} was removed.`)
+          if (!prof.hasPassword && !prof.keyPath) return setRemoteOpen(true)
+          const src = await connectRemote(newId('remote'), { profileId: prof.id })
+          const list = await show(src, r.drive.path)
+          if (r.kind === 'photo') {
+            const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
+            if (hit) setEditing(hit.id)
+            else setError(`${r.name} is no longer on ${src.label}${r.drive.path ? '/' + r.drive.path : ''}.`)
+          }
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e))
+        }
+        return
+      }
       // ShotLab: Dropbox recents: the refresh token usually signs in silently; else this click allows the popup.
       if (r.drive?.provider === 'dropbox') {
         try {
@@ -290,6 +329,10 @@ export function App() {
       where = { drive: file ? { path: '', ids: [], file } : driveRef(source, e.photo.dir), dir: e.photo.dir }
     }
     else if (source instanceof DropboxSource) where = { drive: { path: e.photo.dir, ids: [], provider: 'dropbox' }, dir: e.photo.dir }
+    // ShotLab: only a saved connection can be reopened later
+    else if (source instanceof RemoteSource) {
+      if (source.profileId) where = { drive: { path: e.photo.dir, ids: [], provider: 'remote', profileId: source.profileId, label: source.label }, dir: e.photo.dir }
+    }
     else if (source instanceof PickedFilesSource) {
       const file = source.handleOf(e.photo)
       if (file) where = { file }
@@ -460,6 +503,7 @@ export function App() {
             onDrive={() => void openDrive()}
             onShotDrop={() => setSdOpen(true)}
             onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined}
+            onRemote={desktop ? () => setRemoteOpen(true) : undefined}
             onOpenRecent={(r) => void openRecent(r)}
             onHome={goHome}
           />
@@ -467,7 +511,7 @@ export function App() {
           // Nothing open yet: the library with its sidebar (sources, recents) and the start screen in the middle.
           // On phones the sidebar is a drawer, from the ☰ in the top bar.
           <div className={`sl-lib sl-lib-home ${homeDrawer ? 'drawer' : ''}`}>
-            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onShotDrop={() => setSdOpen(true)} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
+            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
             {homeDrawer && <div className="sl-lib-scrim" onClick={() => setHomeDrawer(false)} />}
             {/* Once anything has been opened: the Recent view. Before that: the start screen. */}
             <RecentView
@@ -475,7 +519,7 @@ export function App() {
               onOpen={(r) => void openRecent(r)}
               fallback={
                 <section className="sl-lib-main sl-lib-start">
-                  <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+                  <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
                 </section>
               }
             />
@@ -483,6 +527,7 @@ export function App() {
         )}
       </main>
 
+      {remoteOpen && desktop && <RemoteDialog onConnect={openRemote} onClose={() => setRemoteOpen(false)} />}
       {sdOpen && <ShotDropDialog onConnect={connectShotDrop} onClose={() => setSdOpen(false)} />}
 
       {source && editing !== null && (

@@ -9,13 +9,15 @@ interface Props {
   onShotDrop?: () => void
   /** ShotLab: set when the build has a Dropbox app key. */
   onDropbox?: () => void
+  /** ShotLab: set in the desktop app only. */
+  onRemote?: () => void
   onOpen: (r: RecentFolder | RecentPhoto) => void
   /** Recent folders here too (off when the sidebar beside it already lists them). */
   showFolders?: boolean
 }
 
 /** The start screen: open something, or pick up where you left off. */
-export function Home({ onPick, onFolder, onDrive, onDropbox, onShotDrop, onOpen, showFolders = true }: Props) {
+export function Home({ onPick, onFolder, onDrive, onDropbox, onRemote, onShotDrop, onOpen, showFolders = true }: Props) {
   const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
   const reload = (): void => void recents.list().then(setList)
   useEffect(reload, [])
@@ -43,13 +45,18 @@ export function Home({ onPick, onFolder, onDrive, onDropbox, onShotDrop, onOpen,
               Dropbox
             </button>
           )}
+          {onRemote && (
+            <button className="sl-btn sl-ghost" onClick={onRemote}>
+              FTP / SFTP
+            </button>
+          )}
           {onShotDrop && (
             <button className="sl-btn sl-ghost" onClick={onShotDrop}>
               ShotDrop live
             </button>
           )}
         </div>
-        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive{onDropbox ? " and Dropbox" : ""} are read straight from there, and edits and copies are saved back. FTP is on the way.</p>
+        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive{onDropbox ? " and Dropbox" : ""} are read straight from there, and edits and copies are saved back.{onRemote ? ' FTP, FTPS and SFTP servers work the same way.' : ' FTP and SFTP need the desktop app.'}</p>
       </div>
 
       {any && (

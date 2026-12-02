@@ -5,7 +5,7 @@ this device, a local folder, Google Drive, Dropbox, FTP or a live ShotDrop, edit
 
 - **Website:** static files (GitHub Pages or nxs). All decoding, editing and exporting runs in the user's browser, on their GPU.
   Nothing is uploaded.
-- **Desktop:** an Electron build of the same app, adding FTP/SFTP, rclone and real file paths.
+- **Desktop:** an Electron build of the same app, adding FTP/FTPS/SFTP sources (rclone and real file paths next).
 
 Originals are never modified. Edits are saved as `_edits/<photo>.json` beside them and copies go to `Edited/`, a format
 ShotDrop will share.

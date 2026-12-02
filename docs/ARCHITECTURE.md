@@ -96,7 +96,7 @@ A 45MP RAW as linear RGBA float32 is about 720MB. To keep tabs (and phones) aliv
 
 - Drive / Dropbox: short-lived access tokens (+ Dropbox refresh token) in IndexedDB, scoped as narrowly as possible. No passwords.
 - AI keys: IndexedDB, used only for direct calls to the provider.
-- FTP/SFTP passwords: desktop only, encrypted with Electron `safeStorage`.
+- FTP/SFTP passwords: desktop only, encrypted with Electron `safeStorage`, kept in the main process and never sent to the page (see SOURCES.md).
 - Because XSS could read browser storage: no third-party scripts beyond the sign-in SDKs, a strict Content-Security-Policy,
   and no rendering of HTML from photo metadata or sidecars (they come from shared folders, so treat them as untrusted).
 

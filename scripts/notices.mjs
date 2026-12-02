@@ -1,5 +1,6 @@
 // Writes apps/web/public/third-party-notices.txt: the licence text of every third-party package the site ships
-// (npm runtime dependencies of apps/web, and the Rust crates compiled into the RAW decoder's WebAssembly).
+// (npm runtime dependencies of apps/web, and the Rust crates compiled into the RAW decoder's WebAssembly), plus the npm
+// runtime dependencies of the desktop app (apps/desktop), which only the desktop installer ships, labelled "desktop app".
 // Run after changing dependencies: `npm run notices`. Needs `cargo` for the Rust part.
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
@@ -19,6 +20,7 @@ const licenceText = (dir) => {
 
 // npm: walk apps/web's runtime dependencies (workspace packages are ShotLab's own code).
 const npm = new Map()
+const desktopNpm = new Map()
 const findPkg = (name, from) => {
   for (let d = from; ; d = dirname(d)) {
     const p = join(d, 'node_modules', name)
@@ -26,18 +28,20 @@ const findPkg = (name, from) => {
     if (dirname(d) === d) return null
   }
 }
-const walk = (name, from) => {
+const walk = (name, from, into = npm) => {
   if (name.startsWith('@shotlab/')) return
   const dir = findPkg(name, from)
   if (!dir) return // optional dependency not installed on this platform
   const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   const id = `${pkg.name}@${pkg.version}`
-  if (npm.has(id)) return
-  npm.set(id, { name: pkg.name, version: pkg.version, licence: pkg.license ?? '?', text: licenceText(dir) })
-  for (const dep of Object.keys(pkg.dependencies ?? {})) walk(dep, dir)
+  if (into.has(id) || npm.has(id)) return
+  into.set(id, { name: pkg.name, version: pkg.version, licence: pkg.license ?? pkg.licenses?.[0]?.type ?? '?', text: licenceText(dir) })
+  for (const dep of Object.keys(pkg.dependencies ?? {})) walk(dep, dir, into)
 }
 const web = JSON.parse(readFileSync(join(root, 'apps/web/package.json'), 'utf8'))
 for (const dep of Object.keys(web.dependencies)) walk(dep, join(root, 'apps/web'))
+const desktop = JSON.parse(readFileSync(join(root, 'apps/desktop/package.json'), 'utf8'))
+for (const dep of Object.keys(desktop.dependencies ?? {})) walk(dep, join(root, 'apps/desktop'), desktopNpm)
 
 // Rust: normal dependencies of shotlab-raw for the wasm target, skipping proc-macros (they run at build time only).
 const meta = JSON.parse(
@@ -109,5 +113,8 @@ for (const p of [...crates.values()].sort((a, b) => a.name.localeCompare(b.name)
 for (const p of [...npm.values()].sort((a, b) => a.name.localeCompare(b.name))) {
   parts.push(rule, `${p.name} ${p.version} (npm) — ${p.licence}`, '', textOr(p.name, p.text))
 }
+for (const p of [...desktopNpm.values()].sort((a, b) => a.name.localeCompare(b.name))) {
+  parts.push(rule, `${p.name} ${p.version} (npm, desktop app only) — ${p.licence}`, '', textOr(p.name, p.text))
+}
 writeFileSync(out, parts.join('\n') + '\n')
-console.log(`notices: ${crates.size - 1} crates, ${npm.size} npm packages -> ${out}`)
+console.log(`notices: ${crates.size - 1} crates, ${npm.size} npm packages, ${desktopNpm.size} desktop-app packages -> ${out}`)

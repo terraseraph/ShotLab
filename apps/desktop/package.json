@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "MIT",
   "private": true,
-  "description": "Electron shell around the web app. Adds what a browser cannot do: full disk paths, FTP/SFTP, rclone.",
+  "description": "Electron shell around the web app. Adds what a browser cannot do: FTP/FTPS/SFTP sources (rclone and full disk paths to come).",
   "main": "./dist/main.js",
   "scripts": {
     "compile": "tsc -p .",
@@ -43,10 +43,15 @@
     }
   },
   "devDependencies": {
+    "@types/ssh2-sftp-client": "^9.0.6",
     "concurrently": "^10.0.7",
     "cross-env": "^10.1.0",
     "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "wait-on": "^9.5.1"
+  },
+  "dependencies": {
+    "basic-ftp": "^6.2.6",
+    "ssh2-sftp-client": "^13.0.1"
   }
 }

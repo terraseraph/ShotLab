@@ -17,13 +17,15 @@ export interface DriveRef {
   path: string
   ids: [string, string][]
   label?: string
-  /** ShotLab: Dropbox instead of Drive (its `path` is the real Dropbox path, `ids` is empty). */
-  provider?: 'dropbox'
+  /** ShotLab: Dropbox instead of Drive (its `path` is the real Dropbox path, `ids` is empty), or a saved FTP/SFTP connection
+   *  (desktop app: `profileId` names it, `label` is its name; passwords are never stored here). */
+  provider?: 'dropbox' | 'remote'
+  profileId?: string
   file?: { id: string; name: string; mimeType: string; size?: number; modified?: number }
 }
 /** ShotLab: the cloud a DriveRef is in. */
-export const cloudName = (d: DriveRef): string => (d.provider === 'dropbox' ? 'Dropbox' : 'Google Drive')
-const driveKey = (d: DriveRef): string => (d.provider ?? '') + (d.file ? 'file:' + d.file.id : (d.ids.find(([p]) => p === '')?.[1] ?? 'root') + '/' + d.path)
+export const cloudName = (d: DriveRef): string => (d.provider === 'dropbox' ? 'Dropbox' : d.provider === 'remote' ? 'FTP / SFTP' : 'Google Drive')
+const driveKey = (d: DriveRef): string => (d.provider ?? '') + (d.profileId ?? '') + (d.file ? 'file:' + d.file.id : (d.ids.find(([p]) => p === '')?.[1] ?? 'root') + '/' + d.path)
 export interface RecentFolder {
   kind: 'folder'
   id: string
