@@ -19,7 +19,7 @@ export function canOpenFolders(): boolean {
 }
 
 /** Folders the gallery never shows: our own output and the usual system clutter. */
-const HIDDEN = new Set([SIDECAR_DIR, '.git', 'node_modules', '$RECYCLE.BIN', 'System Volume Information'])
+export const HIDDEN = new Set([SIDECAR_DIR, '.git', 'node_modules', '$RECYCLE.BIN', 'System Volume Information'])
 
 /**
  * A local folder opened with the File System Access API. Reads the tree, writes sidecars to `_edits/` and copies to

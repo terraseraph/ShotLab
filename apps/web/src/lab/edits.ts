@@ -40,7 +40,11 @@ export async function load(id: number): Promise<Sidecar> {
   const src = source()
   const { photo } = entry(id)
   let sc = await src.readSidecar(photo).catch(() => null)
-  if (!sc && !src.capabilities.write) sc = (await idb.get<Sidecar>(localKey(id))) ?? null
+  if (!src.capabilities.write) {
+    // ShotLab: a read-only source may carry a sidecar of its own (a folder's _edits); a newer copy kept here wins
+    const mine = (await idb.get<Sidecar>(localKey(id))) ?? null
+    if (mine && (!sc || mine.updatedAt >= sc.updatedAt)) sc = mine
+  }
   // A sidecar must name a version that exists; repair rather than fail on a hand-edited file.
   if (sc && !sc.versions.some((v) => v.id === sc!.active)) sc = { ...sc, active: sc.versions[0]?.id ?? '0' }
   if (sc && !sc.versions.length) sc = null

@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { ACCEPT, DropboxSource, FolderSource, GoogleDriveSource, PickedFilesSource, RemoteSource, ShotDropSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
+import { ACCEPT, DropboxSource, FileListFolderSource, FolderSource, canPickFolderInput, pathsOfEntry, pathsOfFileList, GoogleDriveSource, PickedFilesSource, RemoteSource, ShotDropSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
 import { RecentView } from './Recent'
 import { FullscreenButton } from './Fullscreen'
@@ -69,6 +69,9 @@ export function App() {
   const [toasts, setToasts] = useState<Toast[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
   const mobile = useMobile()
+  const folderInput = useRef<HTMLInputElement>(null)
+  // ShotLab: where there's no folder picker, a webkitdirectory input opens a folder read-only
+  const folderOk = canOpenFolders() || canPickFolderInput()
 
   const toast = useCallback((text: string, tone: 'error' | 'info' = 'info') => {
     const id = Date.now() + Math.random()
@@ -185,7 +188,18 @@ export function App() {
     }
   }, [show])
 
+  /** A folder from the input or a drop, as a read-only source. */
+  const openFileList = useCallback(
+    (entries: [string, File][]) => {
+      const src = new FileListFolderSource(newId('folder'), entries)
+      if (!src.size) return setError('No photos or videos in that folder.')
+      void show(src)
+    },
+    [show]
+  )
+
   const openFolder = useCallback(async () => {
+    if (!canOpenFolders()) return folderInput.current?.click()
     try {
       const t0 = performance.now()
       const src = await FolderSource.pick(newId('folder'))
@@ -333,8 +347,8 @@ export function App() {
     else if (source instanceof RemoteSource) {
       if (source.profileId) where = { drive: { path: e.photo.dir, ids: [], provider: 'remote', profileId: source.profileId, label: source.label }, dir: e.photo.dir }
     }
-    else if (source instanceof PickedFilesSource) {
-      const file = source.handleOf(e.photo)
+    else if (source instanceof PickedFilesSource || source instanceof FileListFolderSource) {
+      const file = source instanceof PickedFilesSource ? source.handleOf(e.photo) : undefined
       if (file) where = { file }
       // No handle (file input or drop without File System Access): keep a copy instead, so it can be reopened.
       else
@@ -409,10 +423,20 @@ export function App() {
       const files = [...e.dataTransfer.files]
       // getAsFileSystemHandle has to be called synchronously inside the drop event, for every item, before any await.
       const handles = items.map((i) => (i as DataTransferItem & { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> }).getAsFileSystemHandle?.())
+      // Firefox/Safari: no handles, but webkitGetAsEntry walks a dropped folder (also sync, inside the event).
+      const entries = items.map((i) => i.webkitGetAsEntry?.() ?? null)
       void (async () => {
         const resolved = await Promise.all(handles.map((h) => h?.catch(() => null) ?? null))
         const dir = resolved.find((h): h is FileSystemDirectoryHandle => h?.kind === 'directory')
         if (dir) return void show(FolderSource.fromHandle(newId('folder'), dir))
+        const folder = entries.find((x) => x?.isDirectory)
+        if (folder) {
+          try {
+            return openFileList(await pathsOfEntry(folder))
+          } catch (err) {
+            return setError(err instanceof Error ? err.message : String(err))
+          }
+        }
         // Dropped files with handles (Chromium) can be reopened from recents later.
         const fh = resolved.filter((h): h is FileSystemFileHandle => h?.kind === 'file')
         if (fh.length && fh.length === files.length) {
@@ -433,7 +457,7 @@ export function App() {
       window.removeEventListener('dragleave', leave)
       window.removeEventListener('drop', drop)
     }
-  }, [addFiles, show])
+  }, [addFiles, show, openFileList])
 
   const photos = listing?.photos ?? []
   const open = (i: number) => {
@@ -475,6 +499,18 @@ export function App() {
             e.target.value = ''
           }}
         />
+        {/* ShotLab: folder fallback for browsers without showDirectoryPicker (read-only) */}
+        <input
+          ref={folderInput}
+          type="file"
+          multiple
+          hidden
+          {...{ webkitdirectory: '' }}
+          onChange={(e) => {
+            if (e.target.files?.length) openFileList(pathsOfFileList(e.target.files))
+            e.target.value = ''
+          }}
+        />
       </header>
 
       {error && (
@@ -499,7 +535,7 @@ export function App() {
             onView={(id) => setViewing(shots.findIndex((s) => s.id === id))}
             onPatch={patch}
             onPick={() => void pickPhotos()}
-            onFolder={canOpenFolders() ? openFolder : undefined}
+            onFolder={folderOk ? openFolder : undefined}
             onDrive={() => void openDrive()}
             onShotDrop={() => setSdOpen(true)}
             onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined}
@@ -511,7 +547,7 @@ export function App() {
           // Nothing open yet: the library with its sidebar (sources, recents) and the start screen in the middle.
           // On phones the sidebar is a drawer, from the ☰ in the top bar.
           <div className={`sl-lib sl-lib-home ${homeDrawer ? 'drawer' : ''}`}>
-            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
+            <Sidebar onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
             {homeDrawer && <div className="sl-lib-scrim" onClick={() => setHomeDrawer(false)} />}
             {/* Once anything has been opened: the Recent view. Before that: the start screen. */}
             <RecentView
@@ -519,7 +555,7 @@ export function App() {
               onOpen={(r) => void openRecent(r)}
               fallback={
                 <section className="sl-lib-main sl-lib-start">
-                  <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+                  <Home onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
                 </section>
               }
             />
