@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
+import { ACCEPT, FolderSource, GoogleDriveSource, PickedFilesSource, ShotDropSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
 import { RecentView } from './Recent'
 import { FullscreenButton } from './Fullscreen'
@@ -9,6 +9,7 @@ import { maybeEntry, register, setFlag, shotOf } from './lab/library'
 import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 import { Home } from './Home'
+import { ShotDropDialog } from './ShotDropDialog'
 import { driveMode, googleConfigured, googleToken, pickFromDrive } from './lab/cloud/google'
 import { photoImage } from './useBlobUrl'
 import * as edits from './lab/edits'
@@ -57,6 +58,9 @@ export function App() {
   const [dragging, setDragging] = useState(false)
   /** Phones: the sidebar drawer on the start screen (in a folder, the library has its own). */
   const [homeDrawer, setHomeDrawer] = useState(false)
+  const [sdOpen, setSdOpen] = useState(false)
+  const listingRef = useRef(listing)
+  listingRef.current = listing
   const [toasts, setToasts] = useState<Toast[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
   const mobile = useMobile()
@@ -127,6 +131,26 @@ export function App() {
       setError(e instanceof Error ? e.message : String(e))
     }
   }, [show])
+
+  // ShotLab: ShotDrop live. Connect by address (+ PIN), then new frames are picked up as ShotDrop reports them.
+  const connectShotDrop = useCallback(
+    async (address: string, pin: string) => {
+      const src = await ShotDropSource.connect(newId('shotdrop'), address, pin)
+      setSdOpen(false)
+      await show(src)
+    },
+    [show]
+  )
+  useEffect(() => {
+    if (!(source instanceof ShotDropSource)) return
+    return source.watch(() => {
+      const dir = listingRef.current?.dir ?? ''
+      void source.list(dir).then((l) => {
+        setShots(register(source, l.photos))
+        setListing(l)
+      }, () => undefined)
+    })
+  }, [source])
 
   const openFolder = useCallback(async () => {
     try {
@@ -387,6 +411,7 @@ export function App() {
             onPick={() => void pickPhotos()}
             onFolder={canOpenFolders() ? openFolder : undefined}
             onDrive={() => void openDrive()}
+            onShotDrop={() => setSdOpen(true)}
             onOpenRecent={(r) => void openRecent(r)}
             onHome={goHome}
           />
@@ -394,7 +419,7 @@ export function App() {
           // Nothing open yet: the library with its sidebar (sources, recents) and the start screen in the middle.
           // On phones the sidebar is a drawer, from the ☰ in the top bar.
           <div className={`sl-lib sl-lib-home ${homeDrawer ? 'drawer' : ''}`}>
-            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
+            <Sidebar onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onShotDrop={() => setSdOpen(true)} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
             {homeDrawer && <div className="sl-lib-scrim" onClick={() => setHomeDrawer(false)} />}
             {/* Once anything has been opened: the Recent view. Before that: the start screen. */}
             <RecentView
@@ -402,13 +427,15 @@ export function App() {
               onOpen={(r) => void openRecent(r)}
               fallback={
                 <section className="sl-lib-main sl-lib-start">
-                  <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+                  <Home onPick={() => void pickPhotos()} onFolder={canOpenFolders() ? openFolder : undefined} onDrive={() => void openDrive()} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
                 </section>
               }
             />
           </div>
         )}
       </main>
+
+      {sdOpen && <ShotDropDialog onConnect={connectShotDrop} onClose={() => setSdOpen(false)} />}
 
       {source && editing !== null && (
         <Suspense fallback={<div className="sl-editor" aria-busy="true" />}>

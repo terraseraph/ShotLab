@@ -25,6 +25,7 @@ interface Props {
   onPick: () => void
   onFolder?: () => void
   onDrive: () => void
+  onShotDrop?: () => void
   onOpenRecent: (r: RecentFolder | RecentPhoto) => void
   /** Back to the Recent view (nothing open). */
   onHome?: () => void
@@ -357,6 +358,7 @@ interface SidebarProps {
   onPick: () => void
   onFolder?: () => void
   onDrive: () => void
+  onShotDrop?: () => void
   onOpenRecent: (r: RecentFolder | RecentPhoto) => void
   /** The Recent view: shown, and how to get to it. */
   recentActive?: boolean
@@ -458,8 +460,8 @@ export function Sidebar(p: SidebarProps) {
       <button className={`sl-src ${kind === 'gdrive' ? 'on' : ''}`} onClick={() => (p.onDrive(), p.close())}>
         <Svg d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.3 12.5 3.5 3.5 0 0 0 6.5 19z" /> Google Drive
       </button>
-      <button className="sl-src" disabled title="Coming soon">
-        <Svg d="M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" /> ShotDrop live <em>soon</em>
+      <button className={`sl-src ${kind === 'shotdrop' ? 'on' : ''}`} onClick={() => (p.onShotDrop?.(), p.close())}>
+        <Svg d="M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" /> ShotDrop live
       </button>
       <button className="sl-src" disabled title="Coming soon">
         <Svg d="M12 3l5 3-5 3-5-3zM7 12l5 3 5-3M7 17l5 3 5-3" /> Dropbox · FTP <em>soon</em>

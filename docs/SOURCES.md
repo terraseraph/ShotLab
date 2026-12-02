@@ -101,8 +101,17 @@ not an FTP limitation. Two ways round it:
 
 ## ShotDrop live
 
-- The editor pairs with ShotDrop (a short code shown in ShotDrop) and keeps a token.
-- ShotDrop allows the editor's origins through CORS.
-- `http://localhost` is allowed from an https page; a LAN IP over plain http is blocked as mixed content, so remote use goes
-  through ShotDrop's https tunnel.
-- Edits are written as sidecars, so ShotDrop shows them, and ShotDrop's edits show up in the editor.
+Built (first cut): Sources > **ShotDrop live**, or the home screen button. Code: `packages/sources/src/shotdrop.ts`, `apps/web/src/ShotDropDialog.tsx`.
+
+- Address (`192.168.1.20`, `pc.local:8787`, or an `https://` tunnel address; bare LAN hosts get `http://` and ShotDrop's default port 8787)
+  plus ShotDrop's **PIN** (Settings > Remote access), sent as `x-shotdrop-key` (`?key=` for thumbnails). Not needed on the ShotDrop computer.
+- Sessions are folders (`/api/sessions`), shots are photos (`/api/shots?session=`); a RAW+JPEG frame opens its RAW. Thumbnails
+  from `/api/shots/:id/thumb`, originals from `/api/shots/:id/original?file=`.
+- New frames: the source polls `/api/changes?after=<seq>` every 2.5 s (works through tunnels, unlike SSE) and the gallery refreshes in place.
+- An https page can't call a plain-http LAN address (mixed content): the dialog says so up front. Works from `http://localhost`,
+  the desktop app, or ShotDrop's https tunnel.
+- **Edits are not synced yet**: ShotDrop has no recipe endpoint, so the source is read-only (edits stay in this browser, copies
+  download). Needed in ShotDrop: sidecar read/write routes (`GET/PUT /api/shots/:id/sidecar`, stored as `_edits/<name>.json`, keeping
+  unknown fields such as `geometry`), then `readSidecar`/`writeSidecar` here call them and `write` becomes true.
+- Chrome's Private Network Access: an https ShotLab calling `localhost`/LAN may need ShotDrop to answer preflights with
+  `Access-Control-Allow-Private-Network: true`.

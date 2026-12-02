@@ -6,13 +6,14 @@ interface Props {
   onPick: () => void
   onFolder?: () => void
   onDrive: () => void
+  onShotDrop?: () => void
   onOpen: (r: RecentFolder | RecentPhoto) => void
   /** Recent folders here too (off when the sidebar beside it already lists them). */
   showFolders?: boolean
 }
 
 /** The start screen: open something, or pick up where you left off. */
-export function Home({ onPick, onFolder, onDrive, onOpen, showFolders = true }: Props) {
+export function Home({ onPick, onFolder, onDrive, onShotDrop, onOpen, showFolders = true }: Props) {
   const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
   const reload = (): void => void recents.list().then(setList)
   useEffect(reload, [])
@@ -35,8 +36,13 @@ export function Home({ onPick, onFolder, onDrive, onOpen, showFolders = true }: 
           <button className="sl-btn sl-ghost" onClick={onDrive}>
             Google Drive
           </button>
+          {onShotDrop && (
+            <button className="sl-btn sl-ghost" onClick={onShotDrop}>
+              ShotDrop live
+            </button>
+          )}
         </div>
-        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive are read straight from Drive, and edits and copies are saved back there. Dropbox, FTP and a live ShotDrop are on the way.</p>
+        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive are read straight from Drive, and edits and copies are saved back there. Dropbox and FTP are on the way.</p>
       </div>
 
       {any && (
