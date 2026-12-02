@@ -13,3 +13,5 @@ apps/desktop/renderer/
 target/
 # Local setup notes (may hold account details)
 GOOGLE_OAUTH_FOR_CLAUDE.md
+
+.claude/worktrees/

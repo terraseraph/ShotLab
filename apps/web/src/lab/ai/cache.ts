@@ -6,7 +6,7 @@ import { cacheName, evictFor, type CacheIndex } from './lru'
 
 const DIR = 'shotlab-ai-v1'
 /** Bump when the assembly in native/shotlab-raw/src/ai.rs changes the output. */
-const FORMAT = 1
+const FORMAT = 2 // 2: highlight recovery in the assembly
 const MAX = 2e9
 const EDGE = 65536
 
