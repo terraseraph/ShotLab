@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { browserCanShow, type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { fileKey } from './lab/library'
 import { rawFull, rawThumb } from './lab/raw/raw'
+import { heicToJpeg, isHeic } from './lab/heic'
 
 /** What to show for a photo: the file itself, or for a RAW a small thumbnail from its embedded JPEG. */
 export async function photoImage(source: PhotoSource, photo: PhotoEntry): Promise<Blob | null> {
@@ -9,18 +10,19 @@ export async function photoImage(source: PhotoSource, photo: PhotoEntry): Promis
   const quick = await source.thumbnail?.(photo).catch(() => null)
   if (quick) return quick
   if (photo.kind === 'raw') return rawThumb(fileKey(source, photo), await source.read(photo))
+  if (isHeic(photo.name)) return heicToJpeg(await source.read(photo))
   if (!browserCanShow(photo.name)) return null
   return source.read(photo)
 }
 
 /**
  * An object URL for a photo, loaded only once `enabled` (e.g. scrolled into view) and revoked on unmount.
- * Null while loading, and for formats there's nothing to show for yet (HEIC outside Safari, video).
+ * Null while loading, and for formats there's nothing to show for yet (video).
  */
 export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = true): { url: string | null; failed: boolean } {
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
-  const showable = photo.kind === 'raw' || browserCanShow(photo.name)
+  const showable = photo.kind === 'raw' || browserCanShow(photo.name) || isHeic(photo.name)
 
   useEffect(() => {
     if (!enabled) return
@@ -58,6 +60,7 @@ export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = tr
 /** ShotLab: a photo at full size for the viewer: the file itself, or a RAW's embedded full-size preview. */
 export async function fullImage(source: PhotoSource, photo: PhotoEntry): Promise<Blob | null> {
   if (photo.kind === 'raw') return rawFull(fileKey(source, photo), await source.read(photo))
+  if (isHeic(photo.name)) return heicToJpeg(await source.read(photo))
   if (!browserCanShow(photo.name)) return null
   return source.read(photo)
 }
