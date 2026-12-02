@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EDITED_DIR, SIDECAR_DIR, extensionOf, sidecarName, type FolderEntry, type Listing, type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import type { Shot, ShotPatch } from './shot'
 import { usePhotoUrl } from './useBlobUrl'
 import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
+import { useCamera } from './lab/camera'
+import { cameraName, exposureText } from './lab/exif'
 
 /**
  * The library: sources, folder tree and recents on the left; the folder's photos as large icons or a sortable details
@@ -722,6 +724,10 @@ function InspectorBody(p: { source: PhotoSource; it: Item; onEdit: () => void; o
   const { url } = usePhotoUrl(p.source, photo, true)
   const write = p.source.capabilities.write
   const where = [p.source.label, photo.dir].filter(Boolean).join(' / ')
+  const cam = useCamera(p.source, photo)
+  const camRows = (cam ? [['Camera', cameraName(cam)], ['Lens', cam.lens], ['Exposure', exposureText(cam)], ['Captured', cam.date]] : []).filter(
+    (r): r is [string, string] => Boolean(r[1])
+  )
   return (
     <div className="sl-info-pad">
       <button className="sl-info-pre" onClick={p.onView} title="View full size (Space)">
@@ -761,6 +767,19 @@ function InspectorBody(p: { source: PhotoSource; it: Item; onEdit: () => void; o
         <dt>Folder</dt>
         <dd title={where}>{where || '—'}</dd>
       </dl>
+      {camRows.length > 0 && (
+        <>
+          <div className="sl-info-h">Camera</div>
+          <dl>
+            {camRows.map(([k, v]) => (
+              <Fragment key={k}>
+                <dt>{k}</dt>
+                <dd title={v}>{v}</dd>
+              </Fragment>
+            ))}
+          </dl>
+        </>
+      )}
       <div className="sl-info-h">Edits</div>
       <dl>
         <dt>Status</dt>
