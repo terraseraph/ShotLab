@@ -48,6 +48,8 @@ interface Props {
   chosenShots?: Shot[]
   /** Pick / reject / clear this photo (the culling flag). */
   onFlag?: (flag: -1 | 0 | 1) => void
+  /** The photo's ISO, when known (a high one suggests AI Denoise). */
+  iso?: number
 }
 
 const LOOK_KEY = 'shotdrop.edit.look'
@@ -98,6 +100,9 @@ type SliderGroup = 'light' | 'colour' | 'detail' | 'effects'
 const SWIPE_KEY = 'shotlab.edit.swipeUsed'
 const TIP_KEY = 'shotlab.edit.gestureTipShown'
 const IM_HIST_KEY = 'shotlab.edit.imHistogram'
+// AI Denoise is suggested (a glowing button) on high-ISO RAWs until it's pressed once for that photo.
+const DN_SEEN_KEY = 'shotlab.edit.denoiseSeen'
+const DN_ISO = 3200
 const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', local: 'Local adjustments', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'AI' }
 
 const pm = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
@@ -109,7 +114,7 @@ const TINT_TRACK = 'linear-gradient(90deg,#4caf6a,#d8d8d8,#c255c9)'
  * time; the AI assistant is a separate panel over the photo that stays open alongside any sheet. Live GPU preview of a
  * linear working image; every change autosaves and can be undone.
  */
-export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionShots = [], chosenShots = [], onFlag, onVersions }: Props) {
+export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionShots = [], chosenShots = [], onFlag, onVersions, iso }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const glRef = useRef<GradeGL | null>(null)
   const stage = useRef<HTMLDivElement>(null)
@@ -197,6 +202,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imDim, setImDim] = useState(false)
   // The zoom minimap shows while zooming or panning and fades a moment after (the new phone editor: less clutter).
   const [mmIdle, setMmIdle] = useState(false)
+  const [dnSeen, setDnSeen] = useState<number[]>(() => {
+    try {
+      return JSON.parse(store.get(DN_SEEN_KEY, '[]')) as number[]
+    } catch {
+      return []
+    }
+  })
   const [imHist, setImHist] = useState(() => store.get(IM_HIST_KEY, '0') === '1')
   useEffect(() => {
     setMmIdle(false)
@@ -1752,6 +1764,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       }}
     />
   )
+  const dnGlow = mobile && !!work?.raw && !!denoiseChip && !denoiseChip.on && (iso ?? 0) >= DN_ISO && !!shot && !dnSeen.includes(shot.id)
   const imDrawerEl = (
     <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', focus: 'Tonal focus', export: 'Export' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0}>
       {imDrawer === 'looks' && sheetBody('looks')}
@@ -1848,10 +1861,18 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             {mobile && work?.raw && denoiseChip && (
               <div className="ed-dn-wrap">
                 <button
-                  className={`ed-mini ed-dn ${denoiseChip.on ? 'on' : ''}`}
-                  onClick={() => (denoiseChip.panel ? setDnPop((v) => !v) : (setDnPop(false), denoiseChip.onToggle?.()))}
-                  title={denoiseChip.title}
-                  aria-label={denoiseChip.title}
+                  className={`ed-mini ed-dn ${denoiseChip.on ? 'on' : ''} ${dnGlow ? 'suggest' : ''}`}
+                  onClick={() => {
+                    if (shot && !dnSeen.includes(shot.id)) {
+                      const next = [...dnSeen, shot.id].slice(-300)
+                      setDnSeen(next)
+                      store.set(DN_SEEN_KEY, JSON.stringify(next))
+                    }
+                    if (denoiseChip.panel) setDnPop((v) => !v)
+                    else (setDnPop(false), denoiseChip.onToggle?.())
+                  }}
+                  title={dnGlow ? `High ISO (${Math.round(iso!)}): AI Denoise should help` : denoiseChip.title}
+                  aria-label={dnGlow ? `High ISO (${Math.round(iso!)}): AI Denoise should help` : denoiseChip.title}
                   aria-pressed={denoiseChip.panel ? undefined : denoiseChip.on}
                   aria-expanded={denoiseChip.panel ? dnPop : undefined}
                 >

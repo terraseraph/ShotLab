@@ -93,6 +93,7 @@ export function EditorScreen(p: Props) {
         sessionShots={p.shots}
         chosenShots={p.shots.filter((s) => chosen.includes(s.id))}
         onFlag={(flag) => p.onPatch([p.id], { flag })}
+        iso={cam?.iso}
       />
       {!p.mobile && (
         <>
