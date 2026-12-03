@@ -337,3 +337,6 @@
 .hs-ch svg { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8)); }
 .imd { --hs-bg: #101012; }
 .lk-pinned { --hs-bg: var(--panel); }
+/* the zoom minimap: a top corner, clear of the thumbs (gestures, the slider) and of the strip; under the Edits button */
+.ed.im .ed-minimap { top: 48px; bottom: auto; left: 12px; right: auto; }
+.ed.im.im-pos-right .ed-minimap { top: 8px; left: auto; right: 12px; }
