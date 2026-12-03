@@ -91,9 +91,12 @@ The same photo, "moody boudoir":
 
 ### Phone
 
+The phone editor: settings on a rail beside the photo, one big curved slider, and the tools along the bottom.
+
 | | | |
 |---|---|---|
-| <img src="docs/media/06-phone-library.png" alt="Photo details on a phone" width="260"> | <img src="docs/media/07-phone-looks.png" alt="Looks on a phone" width="260"> | <img src="docs/media/08-phone-light.png" alt="The light dial on a phone" width="260"> |
+| <img src="docs/media/06-phone-library.png" alt="Photo details on a phone, with Edit and View full size" width="260"> | <img src="docs/media/08-phone-light.png" alt="Light on a phone: exposure, contrast, highlights and shadows on a rail beside the photo, with the curved slider below" width="260"> | <img src="docs/media/07-phone-looks.png" alt="The Looks drawer on a phone with Chiaroscuro applied" width="260"> |
+| <img src="docs/media/11-phone-colour.png" alt="Colour on a phone: temperature, tint, vibrance and saturation on the rail" width="260"> | <img src="docs/media/12-phone-effects.png" alt="Effects on a phone: glow, halation, fringe, vignette and tonal focus on the rail" width="260"> | <img src="docs/media/13-phone-edits.png" alt="The list of edits on a phone, each with its own slider" width="260"> |
 
 ## How it runs
 
