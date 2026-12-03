@@ -68,6 +68,14 @@ Each look sets light, colour, detail, vignette and tonal focus in one click.
 ![One RAW portrait in four looks: Chiaroscuro, Retro Pin-up, Cyberpunk and Hollywood Glamour](docs/media/looks-2745.jpg)
 ![One RAW in four looks: Chiaroscuro, Retro Pin-up, Cyberpunk and Hollywood Glamour](docs/media/looks-2804.jpg)
 ![A RAW of a couple in four looks: Chiaroscuro, Retro Pin-up, Cyberpunk and Hollywood Glamour](docs/media/looks-3152.jpg)
+![A studio back portrait in four looks: Candlelight, Neon Noir, Cyberpunk and Hollywood Glamour](docs/media/looks-back.jpg)
+
+### Local edits
+
+Drop a radial on the part you want to change and only that part changes: here the shoulders are warmed and brightened, the middle of the back gets extra clarity and the lower back is darkened.
+
+![Four local radials on a back portrait in the editor: one on each shoulder, one on the middle of the back and one on the lower back, with the selected radial's sliders in the panel](docs/media/local-radials.png)
+![The same photo with the Candlelight look, before and after the four local edits](docs/media/local-before-after.jpg)
 
 ### AI looks
 
