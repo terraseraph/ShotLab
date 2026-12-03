@@ -41,37 +41,43 @@ export function PinOverlay(p: Props) {
         p.pins.map((pin, i) => (
           <div key={i} className={`pin ${p.editing === i ? 'on' : ''}`} style={{ left: ox + pin.x * dw, top: oy + pin.y * dh, transform: `scale(${k}) translate(-12px, -12px)` }}>
             <span className="pin-dot">{i + 1}</span>
-            {p.editing === i ? (
-              <form
-                className="pin-note"
-                onPointerDown={(e) => e.stopPropagation()}
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  p.onDone()
-                }}
-              >
-                <input
-                  autoFocus
-                  value={pin.note}
-                  onChange={(e) => p.onNote(i, e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                      e.stopPropagation()
-                      p.onDone()
-                    }
-                  }}
-                  placeholder="What should change here?"
-                  maxLength={200}
-                  aria-label={`Comment for pin ${i + 1}`}
-                />
-                <button type="submit" className="tb primary">OK</button>
-                <button type="button" className="tb" onClick={() => p.onRemove(i)} aria-label={`Remove pin ${i + 1}`}>✕</button>
-              </form>
-            ) : (
-              pin.note && <span className="pin-label">{pin.note}</span>
-            )}
+            {p.editing !== i && pin.note && <span className="pin-label">{pin.note}</span>}
           </div>
         ))}
+      {size.cw > 0 && p.editing !== null && p.editing !== undefined && p.pins[p.editing] && (() => {
+        const i = p.editing, pin = p.pins[i]
+        const noteW = Math.min(300, size.cw - 12)
+        const noteX = Math.min(Math.max(6, ox + pin.x * dw - noteW / 2), size.cw - noteW - 6)
+        return (
+          <form
+            className="pin-note"
+            style={{ left: noteX, top: oy + pin.y * dh + 18 * k, width: noteW, transform: `scale(${k})`, transformOrigin: '0 0' }}
+            onPointerDown={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault()
+              p.onDone()
+            }}
+          >
+            <input
+              // Focus without scrolling: a box near the edge would scroll the photo sideways to show it.
+              ref={(el) => el?.focus({ preventScroll: true })}
+              value={pin.note}
+              onChange={(e) => p.onNote(i, e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  p.onDone()
+                }
+              }}
+              placeholder="What should change here?"
+              maxLength={200}
+              aria-label={`Comment for pin ${i + 1}`}
+            />
+            <button type="submit" className="tb primary">OK</button>
+            <button type="button" className="tb" onClick={() => p.onRemove(i)} aria-label={`Remove pin ${i + 1}`}>✕</button>
+          </form>
+        )
+      })()}
     </div>
   )
 }

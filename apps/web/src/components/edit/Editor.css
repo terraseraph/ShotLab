@@ -382,8 +382,8 @@
 .pin-dot { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: #ff2bd6; color: #fff; font-size: 12px; font-weight: 700; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.85), 0 4px 12px rgba(0, 0, 0, 0.5); }
 .pin.on .pin-dot { box-shadow: 0 0 0 3px var(--accent), 0 4px 12px rgba(0, 0, 0, 0.5); }
 .pin-label { max-width: 200px; padding: 3px 8px; border-radius: 7px; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pin-note { display: flex; gap: 4px; padding: 5px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); pointer-events: auto; }
-.pin-note input { width: 210px; height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; }
+.pin-note { position: absolute; box-sizing: border-box; display: flex; gap: 4px; padding: 5px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); pointer-events: auto; }
+.pin-note input { flex: 1; min-width: 0; width: auto; height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text); font: inherit; font-size: 12px; }
 .pin-note input:focus { outline: none; border-color: var(--accent-line); }
 .pin-note .tb { height: 26px; font-size: 12px; }
 .edit-canvas.pointing, .edit-canvas.pointing * { cursor: crosshair; }

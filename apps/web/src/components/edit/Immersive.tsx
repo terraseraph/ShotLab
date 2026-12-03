@@ -547,7 +547,7 @@ const savedSnap = (title: string | undefined, start: number): number => {
   }
 }
 
-export function ImDrawer({ open, title, onClose, children, start = 0 }: { open: boolean; title?: string; onClose: () => void; children: ReactNode; start?: number }) {
+export function ImDrawer({ open, title, onClose, children, start = 0, photoTaps = false }: { open: boolean; title?: string; onClose: () => void; children: ReactNode; start?: number; /** Taps on the photo reach it (e.g. dropping an AI pin) instead of closing the drawer. */ photoTaps?: boolean }) {
   const [snap, setSnap] = useState(() => savedSnap(title, start))
   // While the handle is held: the drawer's height in px follows the finger.
   const [held, setHeld] = useState<number | null>(null)
@@ -561,7 +561,7 @@ export function ImDrawer({ open, title, onClose, children, start = 0 }: { open: 
       {open && (
         <>
           {/* see-through: the photo stays at full brightness; a tap above the drawer closes it */}
-          <div className="imd-scrim" onClick={onClose} />
+          {!photoTaps && <div className="imd-scrim" onClick={onClose} />}
           <motion.div
             className="imd"
             role="dialog"

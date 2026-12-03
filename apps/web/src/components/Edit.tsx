@@ -1773,7 +1773,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
   const dnGlow = mobile && !!work?.raw && !!denoiseChip && !denoiseChip.on && (iso ?? 0) >= DN_ISO && !!shot && !dnSeen.includes(shot.id)
   const imDrawerEl = (
-    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', export: 'Export' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0}>
+    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', export: 'Export' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0} photoTaps={imDrawer === 'ai' && pointing}>
       {imDrawer === 'looks' && sheetBody('looks')}
       {imDrawer === 'ai' && assistant(true)}
       {imDrawer === 'colour' && <div className="imd-panel">{mixerGrade}</div>}
@@ -2076,6 +2076,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               return
             }
             if (pointing && e.button === 0 && !spaceDown) {
+              touch.cancel(e) // a pin is not a tap (it would dim the controls)
               dropPin(e)
               return
             }
@@ -2231,7 +2232,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               hidden={im && mmIdle}
             />
           )}
-          {im && imCurP && isSliderGroup(imGroup) && (
+          {im && imCurP && isSliderGroup(imGroup) && !imDrawer && (
             <ImStrip
               params={imParams[imGroup]}
               sel={imCurP.key}
@@ -2251,7 +2252,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               }
             />
           )}
-          {im && imGroup === 'retouch' && imLocalP && (
+          {im && imGroup === 'retouch' && imLocalP && !imDrawer && (
             <ImStrip
               params={imLocal.params}
               sel={imLocalP.key}
