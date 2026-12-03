@@ -342,3 +342,10 @@
 .ed.im.im-pos-right .ed-minimap { top: 8px; left: auto; right: 12px; }
 .ed-minimap { transition: opacity 0.35s ease; }
 .ed-minimap.hide { opacity: 0; pointer-events: none; }
+/* Looks on phones: each group says what its looks change (as on desktop), under its title */
+.ed.mobile .lk-h { flex-wrap: wrap; row-gap: 1px; }
+.ed.mobile .lk-note { display: block; flex-basis: 100%; font-size: 11px; line-height: 1.35; font-weight: 400; color: var(--faint); }
+/* the look's controls in their own colours (Strength, Vignette, Pop), like the editor's settings */
+.lk-pill.knob { border-color: color-mix(in srgb, var(--pc) 32%, var(--line-2)); }
+.lk-pill.knob.changed b { color: var(--pc); }
+.lk-pill.knob.on { border-color: var(--pc); background: color-mix(in srgb, var(--pc) 14%, transparent); color: var(--text); }

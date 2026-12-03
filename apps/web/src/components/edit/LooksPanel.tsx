@@ -8,6 +8,7 @@ import { geoView } from '@shotlab/grade/geometry'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
 import { HScroll } from './HScroll'
+import { ParamIcon, paramColour } from './ParamIcon'
 import { DEFAULT_KIND, SaveKind, type PresetKind } from './EditsPanel'
 
 export interface AiLook { name: string; description: string; recipe: Recipe }
@@ -216,7 +217,8 @@ export function LooksPanel(p: Props) {
           <section className="lk-sec lk-knobs">
             <HScroll className="lk-pills">
               {knobs.map((x) => (
-                <button key={x.id} className={`lk-pill ${x.id === k?.id ? 'on' : ''} ${x.value !== x.reset ? 'changed' : ''}`} onClick={() => (x.id === k?.id ? setKnobOpen(false) : (setKnob(x.id), setKnobOpen(true)))} aria-expanded={x.id === k?.id}>
+                <button key={x.id} style={{ ['--pc' as string]: paramColour(x.id) }} className={`lk-pill knob ${x.id === k?.id ? 'on' : ''} ${x.value !== x.reset ? 'changed' : ''}`} onClick={() => (x.id === k?.id ? setKnobOpen(false) : (setKnob(x.id), setKnobOpen(true)))} aria-expanded={x.id === k?.id}>
+                  <ParamIcon k={x.id} size={13} />
                   {x.label} <b>{x.fmt(x.value)}</b>
                 </button>
               ))}
@@ -228,7 +230,7 @@ export function LooksPanel(p: Props) {
             </HScroll>
             <AnimatePresence initial={false}>
               {k && (
-                <motion.div className="lk-knob-sl" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.16 }}>
+                <motion.div className="lk-knob-sl" style={{ ['--accent' as string]: paramColour(k.id) }} initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.16 }}>
                   <Slider label={k.id === 'pop' ? 'Colour pop' : k.label} value={k.value} min={0} max={100} reset={k.reset} fmt={k.fmt} onChange={k.on} />
                   <button type="button" className={`lk-info ${popInfo ? 'on' : ''}`} onClick={() => setPopInfo((v) => !v)} aria-expanded={popInfo} aria-label="What this does" title="What this does">?</button>
                   {popInfo && <p className="lk-pop-note">Strength: how much of the look. Vignette: how much of the look's own edge darkening. Colour pop: richer reds, magentas, blues and greens in the built-in looks, with skin kept natural (it works on those colour bands, not overall Saturation).</p>}

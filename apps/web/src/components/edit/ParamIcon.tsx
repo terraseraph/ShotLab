@@ -26,6 +26,8 @@ const L: Record<string, Look> = {
   fringe: { c: '#8f9cf7', d: 'M9 5a7 7 0 1 0 0 14M15 5a7 7 0 1 1 0 14' },
   flare: { c: '#f7d38a', d: 'M6 7a2 2 0 1 0 0 .01M6 7l12 10M13 12.8a1.5 1.5 0 1 0 0 .01M18 17a3 3 0 1 0 0 .01' },
   match: { c: '#f58bbf', d: 'M8 8a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM16 6a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z' },
+  // Looks: colour pop (accent colours brighter)
+  pop: { c: '#ef7fb8', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM18 3l.7 1.8L20.5 5.5l-1.8.7L18 8l-.7-1.8-1.8-.7 1.8-.7Z' },
   vignette: { c: '#b9ae9e', d: 'M3 5h18v14H3zM12 8.5c-3 0-5 1.6-5 3.5s2 3.5 5 3.5 5-1.6 5-3.5-2-3.5-5-3.5Z' },
   midpoint: { c: '#b9ae9e', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 11.5v1' },
   feather: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' },

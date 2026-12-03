@@ -9,16 +9,16 @@ export type LookGroup = 'boudoir' | 'portrait' | 'pinup' | 'fantasy' | 'cinema' 
 /** The Looks tab's sections, in order. */
 export const LOOK_GROUPS: { id: LookGroup; title: string; note?: string }[] = [
   { id: 'boudoir', title: 'Boudoir', note: 'complete presets: light, tone, skin, mood' },
-  { id: 'portrait', title: 'Portrait' },
-  { id: 'pinup', title: 'Pin-up & glamour' },
-  { id: 'fantasy', title: 'Fantasy' },
-  { id: 'cinema', title: 'Cinematic' },
+  { id: 'portrait', title: 'Portrait', note: 'contrast, highlights, clarity, skin tones' },
+  { id: 'pinup', title: 'Pin-up & glamour', note: 'tone curve, saturation, colour bands, split toning' },
+  { id: 'fantasy', title: 'Fantasy', note: 'split toning, white balance, glow, colour bands' },
+  { id: 'cinema', title: 'Cinematic', note: 'colour grade, contrast, highlights, white balance' },
   { id: 'mood', title: 'Light & mood', note: 'tone, contrast, tonal focus' },
-  { id: 'colour', title: 'Colourful' },
+  { id: 'colour', title: 'Colourful', note: 'vibrance, colour grade, colour bands, white balance' },
   { id: 'bold', title: 'Bold & stylised', note: 'neon, cyberpunk, false colour' },
-  { id: 'vintage', title: 'Vintage' },
-  { id: 'soft', title: 'Soft & film' },
-  { id: 'mono', title: 'Black & white' }
+  { id: 'vintage', title: 'Vintage', note: 'faded curve, muted saturation, split toning' },
+  { id: 'soft', title: 'Soft & film', note: 'gentle contrast, colour grade, softer highlights' },
+  { id: 'mono', title: 'Black & white', note: 'no colour, contrast, clarity' }
 ]
 
 export const LOOKS: Look[] = [
