@@ -458,15 +458,25 @@ export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, d
 /** Drawer heights, as a share of the screen: a peek with most of the photo showing, half, and nearly all of it. */
 const SNAPS = [0.36, 0.5, 0.92]
 const vh = (): number => window.innerHeight
+// Each drawer opens where it was last left (per title).
+const snapKey = (title?: string): string => `shotlab.edit.drawerSnap.${title ?? ''}`
+const savedSnap = (title: string | undefined, start: number): number => {
+  try {
+    const v = Number(localStorage.getItem(snapKey(title)))
+    return localStorage.getItem(snapKey(title)) !== null && v >= 0 && v < SNAPS.length ? v : start
+  } catch {
+    return start
+  }
+}
 
 export function ImDrawer({ open, title, onClose, children, start = 0 }: { open: boolean; title?: string; onClose: () => void; children: ReactNode; start?: number }) {
-  const [snap, setSnap] = useState(start)
+  const [snap, setSnap] = useState(() => savedSnap(title, start))
   // While the handle is held: the drawer's height in px follows the finger.
   const [held, setHeld] = useState<number | null>(null)
   const drag = useRef<{ y: number; h: number; ly: number; lt: number; v: number } | null>(null)
   useEffect(() => {
-    if (open) setSnap(start)
-  }, [open, start])
+    if (open) setSnap(savedSnap(title, start))
+  }, [open, start, title])
   const target = SNAPS[snap] * vh()
   return (
     <AnimatePresence>
@@ -509,6 +519,11 @@ export function ImDrawer({ open, title, onClose, children, start = 0 }: { open: 
                 let best = 0
                 for (let i = 1; i < SNAPS.length; i++) if (Math.abs(SNAPS[i] * vh() - h) < Math.abs(SNAPS[best] * vh() - h)) best = i
                 setSnap(best)
+                try {
+                  localStorage.setItem(snapKey(title), String(best))
+                } catch {
+                  /* not remembered */
+                }
               }}
               onPointerCancel={() => {
                 drag.current = null
