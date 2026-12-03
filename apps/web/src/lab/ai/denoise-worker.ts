@@ -2,6 +2,7 @@
 // AI Denoise, off the main thread: RawNIND UtNet2 (Bayer) through ONNX Runtime Web (WebGPU, else WebAssembly on the
 // CPU), tiled and assembled by native/shotlab-raw (packing, gain fit, shadow and highlight handling: see its ai.rs).
 import * as ort from 'onnxruntime-web/webgpu'
+import { sha256hex } from '../sha256'
 // ONNX Runtime Web 1.31's WebGPU bundle pairs with the asyncify build (not jsep, as older releases did).
 import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
 import { MODEL } from './model'
@@ -22,9 +23,7 @@ ort.env.logLevel = 'error'
 
 const CACHE = 'shotlab-models-v1'
 
-async function hex(buf: ArrayBuffer): Promise<string> {
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map((b) => b.toString(16).padStart(2, '0')).join('')
-}
+const hex = (buf: ArrayBuffer): Promise<string> => sha256hex(buf)
 
 async function cachedModel(): Promise<ArrayBuffer | null> {
   try {

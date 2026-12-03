@@ -9,7 +9,10 @@
 
 /* ---- layout: photo gets the screen ---- */
 .ed.mobile .ed-stage { padding: 4px 6px 0; gap: 4px; }
-.ed.mobile .ed-sheet { max-height: 45dvh; min-height: 0; flex: 0 1 auto; }
+/* The photo takes what's left; a sheet keeps its own height (a shrinking sheet spilled its ruler under the tool dock). */
+.ed.mobile .ed-stage { flex: 1 1 0; }
+.ed.mobile .ed-sheet { max-height: 45dvh; min-height: 0; flex: 0 0 auto; }
+.ed.mobile .ed-sheet.bare .ed-sheet-h { display: none; }
 .ed.mobile .ed-sheet-h { padding: 8px 8px 6px 12px; }
 .ed.mobile .ed-sheet-b { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y; padding: 8px 0 12px; }
 .ed.mobile .ed-sheet.quick .ed-sheet-h { display: none; }
@@ -21,11 +24,6 @@
 .ed.mobile .ab-row { height: 36px; padding-left: 8px; }
 .ed.mobile .ab-row input { font-size: 14px; }
 .ed.mobile .ab-btn { height: 28px; }
-/* the swipe overlay (name + value) */
-.ed-hud { position: absolute; top: 12%; left: 50%; transform: translateX(-50%); z-index: 6; pointer-events: none; display: flex; align-items: baseline; gap: 10px; padding: 8px 16px; border-radius: 12px; background: rgba(0, 0, 0, 0.66); backdrop-filter: blur(8px); color: #fff; }
-.ed-hud b { font-size: 13px; font-weight: 500; color: var(--text-2); }
-.ed-hud span { font-family: var(--mono); font-size: 20px; color: var(--accent); font-variant-numeric: tabular-nums; }
-
 /* ---- quick adjust: parameter chips + one ruler ---- */
 .mt { display: grid; gap: 6px; padding: 0 10px; min-width: 0; }
 .mt-chips { display: flex; gap: 6px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; -webkit-overflow-scrolling: touch; touch-action: pan-x; margin: 0 -10px; padding: 2px 10px; }
@@ -97,3 +95,186 @@
 .ed.mobile .ed-title > *:not(b) { flex: none; }
 .ed.mobile .ed-top-actions { flex: 1 1 100%; justify-content: flex-end; }
 .ed.mobile .edit-canvas { min-height: 120px; }
+
+/* ---- AI as its own tab (phones): ask box on top, suggestions inline below; nothing floats over the photo ---- */
+.ed.mobile .ed-sheet-b > .ab.inline { padding: 0 12px; gap: 8px; }
+.ed.mobile .ab.inline .ab-row { order: -2; }
+.ed.mobile .ab.inline .ab-last { order: -1; }
+.ed.mobile .ab.inline .ab-pop { position: static; max-height: none; overflow: visible; padding: 0; background: none; backdrop-filter: none; border: 0; box-shadow: none; }
+.ed.mobile .ab.inline .ab-groups { max-height: none; overflow: visible; margin-top: 4px; }
+.ed.mobile .ab.inline .ab-chip { height: 34px; }
+.ed.mobile .ed-sheet.t-ai .ed-sheet-b { padding-top: 10px; }
+
+/* ---- "+ Version" form: the title row scrolls sideways (and so clipped it behind the top bar); anchor it to the bar ---- */
+.ed.mobile .vs { position: static; }
+.ed.mobile .vs-pop { left: 6px; right: 6px; width: auto; top: calc(100% + 4px); }
+.ed.mobile .vs-pop-row input { height: 36px; font-size: 16px; }
+
+/* ---- top bar: AI Denoise (RAW only) and Share ---- */
+.ed.mobile .ed-dn-wrap { position: static; }
+.ed-dn { gap: 5px; }
+.ed-dn.on { color: var(--accent); }
+.ed-dn-pop { position: absolute; left: 6px; right: 6px; top: calc(100% + 4px); z-index: 20; border-radius: 12px; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); }
+.ed-dn-pop .ad-box.compact { margin: 0; border: 0; background: none; padding: 12px; }
+.ed-share-ready { position: absolute; left: 8px; right: 8px; margin: 0 auto; width: fit-content; bottom: 52px; z-index: 8; display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; border-radius: 12px; background: rgba(18, 18, 18, 0.94); border: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); font-size: 12.5px; color: var(--text-2); white-space: nowrap; max-width: calc(100% - 16px); }
+.ed-share-ready > span { overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- swipe: the list beside the thumb ---- */
+.ed-swl { position: absolute; z-index: 7; margin: 0; padding: 0; list-style: none; pointer-events: none; transform-origin: center; }
+.ed-swl li { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 12px; border-radius: 10px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8); }
+.ed-swl-hl { position: absolute; inset: 2px 0; border-radius: 10px; background: rgba(12, 12, 12, 0.78); border: 1px solid var(--accent-line); backdrop-filter: blur(8px); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45); }
+.ed-swl-l, .ed-swl-v { position: relative; }
+.ed-swl-l { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-swl-v { font-family: var(--mono); font-size: 13px; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.ed-swl li.on .ed-swl-v { color: var(--accent); font-size: 16px; }
+.ed-swl.val li.on .ed-swl-hl { border-color: var(--accent); }
+.ed-swipe-hint { position: absolute; left: 10px; right: 10px; top: 10px; margin: 0 auto; z-index: 7; display: flex; align-items: center; gap: 10px; width: fit-content; max-width: calc(100% - 20px); padding: 8px 12px; border-radius: 12px; background: rgba(12, 12, 12, 0.82); backdrop-filter: blur(8px); border: 1px solid var(--line-2); color: var(--text-2); font-size: 12px; line-height: 1.35; text-align: left; }
+.ed-swipe-hint b { color: #fff; font-weight: 600; }
+.ed-swipe-ico { flex: none; position: relative; width: 18px; height: 26px; border-radius: 9px; border: 1.5px solid var(--text-2); display: grid; place-items: center; }
+.ed-swipe-ico i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+/* ---- chip strip: one highlight that slides to the chosen chip ---- */
+.mt-chips { position: relative; }
+.mt .dl-chip { position: relative; }
+.mt .dl-chip.on { border-color: transparent; background: var(--panel-2); }
+.mt-chip-hl { position: absolute; inset: -1px; border-radius: 10px; border: 1px solid var(--accent); background: var(--accent-dim); pointer-events: none; }
+.mt .dl-chip > span:not(.mt-chip-hl) { position: relative; }
+
+/* ---- Looks (phones): small pills, the slider only when one is open ---- */
+.lk-pills { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -6px; padding: 0 6px 2px; touch-action: pan-x; }
+.lk-pills::-webkit-scrollbar { display: none; }
+.lk-pill { flex: none; height: 30px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text-2); font-size: 12px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.lk-pill b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); }
+.lk-pill.changed b { color: var(--accent); }
+.lk-pill.on { border-color: var(--accent); background: var(--accent-dim); color: var(--accent); }
+.lk-pill.jump { background: none; color: var(--muted); }
+.lk-pill-sep { flex: none; width: 1px; margin: 6px 2px; background: var(--line-2); }
+.lk-knob-sl { overflow: hidden; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; padding-top: 6px; }
+.lk-knob-sl .lk-pop-note { grid-column: 1 / -1; }
+
+/* ---- Crop on phones: room around the photo so every corner can be grabbed, nothing over the frame, compact panel ---- */
+.ed.mobile .edit-canvas.cropping .edit-zoom { padding: 22px; }
+.ed.mobile .edit-canvas.cropping .ed-canvas-actions { display: none; }
+@media (pointer: coarse) {
+  .cr-h { width: 48px; height: 48px; margin: -24px 0 0 -24px; z-index: 1; }
+  .cr-h::after { inset: 17px; border-radius: 50%; }
+  .cr-nw::after, .cr-ne::after, .cr-se::after, .cr-sw::after { inset: 14px; }
+}
+.cr-panel.compact { gap: 6px; padding: 0 10px; }
+.cr-strip { display: flex; align-items: center; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -10px; padding: 2px 10px; touch-action: pan-x; }
+.cr-strip::-webkit-scrollbar { display: none; }
+.cr-ico { flex: none; width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--panel-2); border: 1px solid transparent; color: var(--text-2); }
+.cr-ico svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.cr-ico.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-dim); }
+.cr-sep { flex: none; width: 1px; height: 24px; background: var(--line-2); }
+.cr-asp { flex: none; height: 34px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--panel-2); color: var(--text-2); font-size: 12px; white-space: nowrap; }
+.cr-asp.on { color: var(--accent); border-color: var(--accent); background: var(--accent-dim); }
+
+/* ---- phones: back to the photos from the editor ---- */
+.ed.mobile .ed-back { flex: none; width: 32px; height: 32px; margin-left: -4px; border-radius: 9px; display: inline-grid; place-items: center; color: var(--text); background: var(--panel-2); }
+.ed.mobile .ed-back:active { transform: scale(0.92); }
+
+/* ---- a small coloured icon per setting (ParamIcon) ---- */
+.dl-chip-l, .mt-name, .ed-swl-l { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.dl-chip-l .pi, .mt-name .pi, .ed-swl-l .pi { flex: none; }
+.dl-chip:not(.on):not(.changed) .pi { opacity: 0.75; }
+.ed-swl li:not(.on) .pi { opacity: 0.8; }
+
+/* =====================================================================================================================
+   ShotLab: the new phone editor (components/edit/Immersive.tsx). The photo takes the screen; a strip of settings over
+   its right side; a readout, a curved slider and one row of groups under it; a drawer for the rest.
+   ===================================================================================================================== */
+.ed.mobile.im .ed-stage { padding-bottom: 2px; }
+.ed.mobile.im .edit-hint { display: none; }
+
+/* the strip */
+.ims { position: absolute; z-index: 6; right: 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 7px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; padding: 4px 4px 4px 12px; }
+.ims.left { right: auto; left: 6px; align-items: flex-start; padding: 4px 12px 4px 4px; }
+.ims::-webkit-scrollbar { display: none; }
+.ims-i { position: relative; flex: none; display: flex; align-items: center; height: 40px; border-radius: 20px; background: rgba(14, 14, 16, 0.84); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: background 0.2s, border-color 0.2s, opacity 0.25s; }
+.ims.left .ims-i { flex-direction: row-reverse; }
+.ims-i .ic { width: 38px; height: 38px; display: grid; place-items: center; flex: none; }
+.ims-i .nm { width: 0; overflow: hidden; white-space: nowrap; font-size: 12.5px; font-weight: 500; color: var(--text); padding: 0; opacity: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; box-sizing: content-box; transition: width 0.36s cubic-bezier(0.2, 0.8, 0.2, 1), padding 0.36s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.25s; }
+.ims-i .nm b { font-family: var(--mono); font-weight: 500; font-size: 11.5px; color: var(--faint); }
+.ims-i.chg .nm b { color: var(--accent); }
+.ims.names .ims-i .nm, .ims-i.on .nm { width: var(--nmw, 96px); padding: 0 2px 0 13px; opacity: 1; }
+.ims.left.names .ims-i .nm, .ims.left .ims-i.on .nm { padding: 0 13px 0 2px; }
+/* while a value is being dragged: icons only, the photo stays clear */
+.ims.quiet .ims-i .nm { width: 0 !important; padding: 0 !important; opacity: 0 !important; }
+.ims.quiet .ims-i:not(.on) { opacity: 0.55; }
+/* the chosen one: a dark amber, so its name reads over bright parts of the photo */
+.ims-i.on { background: rgba(38, 29, 10, 0.92); border-color: var(--accent); }
+.ims-i.off .ic svg { opacity: 0.4; }
+.ims-i.off .nm span { text-decoration: line-through; color: var(--muted); }
+.ims-i .dot { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(12, 12, 12, 0.9); }
+.ims.left .ims-i .dot { right: auto; left: -2px; }
+.ims-i:active { transform: scale(0.95); }
+.ims-edits { position: absolute; z-index: 6; left: 8px; top: 8px; height: 32px; padding: 0 10px 0 9px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text); background: rgba(14, 14, 16, 0.76); border: 1px solid var(--line-2); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.ims-edits b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; display: grid; place-items: center; font-size: 11px; background: var(--accent); color: var(--accent-ink); }
+.ims-fine { position: absolute; z-index: 7; left: 50%; top: 12px; transform: translateX(-50%); padding: 3px 9px; border-radius: 7px; font-size: 11px; font-weight: 700; background: var(--accent); color: var(--accent-ink); pointer-events: none; }
+
+/* the bottom panel */
+.imb { position: relative; flex: none; z-index: 5; background: var(--bg); padding-bottom: env(safe-area-inset-bottom); }
+.imb-read { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 10px; }
+.imb-pos { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.05); flex: none; margin-right: auto; }
+.imb-read .l { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.imb-read .v { font-family: var(--mono); font-size: 21px; color: var(--text); min-width: 56px; text-align: center; padding: 2px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.05); font-variant-numeric: tabular-nums; }
+.imb-read .v.chg { color: var(--accent); }
+.imb-read .hint { font-size: 12.5px; color: var(--muted); margin-right: auto; }
+.imb-read .imb-eye { position: static; margin-left: auto; width: 32px; height: 32px; flex: none; }
+.imb-eye-sp { width: 32px; flex: none; margin-left: auto; }
+.imb-panel { padding: 6px 0 2px; }
+.imb-panel .cr-panel.compact { padding: 0 10px; }
+.imb-bar { display: flex; padding: 2px 4px 6px; }
+.imb-gw { flex: 1; display: flex; align-items: stretch; min-width: 0; }
+.imb-bar button { position: relative; flex: 1; min-width: 0; height: 50px; border-radius: 12px; display: grid; place-items: center; align-content: center; gap: 2px; font-size: 9.5px; color: var(--muted); transition: color 0.2s, background 0.2s; }
+.imb-bar button.on { color: var(--accent); background: var(--accent-dim); }
+.imb-bar .sep { width: 1px; margin: 12px 1px; background: var(--line-2); flex: none; }
+.imb-bar .dot { position: absolute; top: 5px; right: calc(50% - 15px); width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+/* the sliders */
+.ims-arc { position: relative; height: 64px; touch-action: none; }
+.ims-arc svg { display: block; overflow: visible; }
+.ims-arc .trk, .ims-corner .trk { fill: none; stroke-width: 12; stroke-linecap: round; }
+.ims-corner .trk { stroke-width: 11; }
+.ims-arc .knob, .ims-corner .knob { fill: #fff; stroke-width: 2; filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.6)); }
+.ims-arc .zt, .ims-corner .zt { stroke: #fff; stroke-width: 2.5; stroke-linecap: round; }
+.ims-arc .et { fill: var(--faint); font-family: var(--mono); font-size: 10px; }
+.ims-corner { position: absolute; bottom: 100%; z-index: 6; overflow: visible; pointer-events: none; touch-action: none; }
+.ims-corner.right { right: 0; }
+.ims-corner.left { left: 0; }
+.ims-corner .hit { fill: none; stroke: transparent; stroke-width: 60; pointer-events: stroke; }
+.ims-loupe { position: fixed; z-index: 40; width: 150px; height: 46px; margin-left: -75px; border-radius: 14px; background: rgba(12, 12, 12, 0.92); border: 1px solid var(--accent-line); pointer-events: none; }
+.ims-step { position: fixed; z-index: 45; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(14, 14, 16, 0.96); border: 1px solid var(--line-2); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5); transform: translate(-50%, -100%); }
+.ims-step > button { width: 44px; height: 38px; border-radius: 999px; font-size: 20px; color: var(--text); background: rgba(255, 255, 255, 0.06); }
+.ims-step > span { min-width: 78px; text-align: center; font-family: var(--mono); font-size: 14px; color: var(--accent); cursor: text; }
+.ims-step small { display: block; font-family: var(--font); font-size: 10px; color: var(--muted); }
+.ims-step input { width: 74px; background: transparent; border: 0; border-bottom: 1.5px solid var(--accent); color: var(--accent); font: 16px var(--mono); text-align: center; outline: none; -moz-appearance: textfield; }
+.ims-step input::-webkit-outer-spin-button, .ims-step input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* the drawer */
+.imd-scrim { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.35); }
+.imd { position: fixed; z-index: 61; left: 0; right: 0; bottom: 0; max-height: 74dvh; border-radius: 22px 22px 0 0; background: rgba(16, 16, 18, 0.98); border-top: 1px solid var(--line-2); box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.6); display: flex; flex-direction: column; }
+.imd-h { flex: none; padding: 10px 0 8px; display: grid; place-items: center; touch-action: none; }
+.imd-h i { width: 40px; height: 4px; border-radius: 3px; background: var(--line-2); }
+.imd-b { flex: 1; min-height: 0; overflow-y: auto; padding: 0 14px calc(env(safe-area-inset-bottom) + 16px); overscroll-behavior: contain; }
+.imd-b .lk { padding: 0; }
+.imd-b > .ab.inline { padding: 0; }
+.imd-t { margin: 10px 0 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.imd-none { margin: 0 0 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
+.imd-link { width: 100%; height: 46px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--text); }
+.imd-link span { color: var(--faint); }
+.ime { display: grid; }
+.ime-r { display: grid; grid-template-columns: 1fr auto 36px; grid-template-areas: "tg v x" "sl sl sl"; align-items: center; gap: 2px 10px; padding: 8px 0 10px; border-bottom: 1px solid var(--line); }
+.ime-r .tg { grid-area: tg; display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 14px; color: var(--text); text-align: left; }
+.ime-r .tg small { margin-left: 6px; font-size: 11.5px; color: var(--faint); }
+.ime-r b { grid-area: v; font-family: var(--mono); font-weight: 500; color: var(--accent); }
+.ime-r .x { grid-area: x; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.05); }
+.ime-r .sl { grid-area: sl; width: 100%; height: 28px; margin: 0; accent-color: var(--accent); }
+.ime-r.off .tg, .ime-r.off b { opacity: 0.45; }
+.ime-reset { justify-self: start; margin-top: 10px; height: 36px; padding: 0 14px; border-radius: 999px; font-size: 13px; color: var(--reject-text); background: var(--reject-dim); border: 1px solid rgba(229, 72, 77, 0.3); }
+
+/* the top bar: Reset all lives in the Edits drawer, so the actions fit one row */
+.ed.mobile.im .ed-resetall { display: none; }
+/* zoom / compare move out of the way of a corner slider */
+.ed.mobile.im.im-pos-right .ed-canvas-actions { right: auto; left: 12px; }

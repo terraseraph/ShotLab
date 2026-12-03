@@ -23,7 +23,9 @@ import { RenderTiles } from './edit/Tiles'
 import { AiDenoise, useDenoiseChip } from './edit/AiDenoise'
 // ShotLab: phone adjustment area and touch gestures
 import { MobileAdjust, MobileLocal } from './edit/MobileTools'
+import { ImBottom, ImDrawer, ImEdits, ImStrip, SLIDER_GROUPS, type ImGroupId, type SliderPos } from './edit/Immersive'
 import { useTouchGestures } from './edit/Touch'
+import { SwipeList } from './edit/SwipeList'
 import { FullscreenButton } from '../Fullscreen'
 import { subscribe as aiSubscribe } from '../lab/ai/ai'
 import { setTiffBits, tiffBits } from '../lab/render'
@@ -74,7 +76,7 @@ const store = {
   }
 }
 
-type Tool = 'looks' | 'light' | 'colour' | 'detail' | 'local' | 'crop' | 'edits' | 'export'
+type Tool = 'looks' | 'light' | 'colour' | 'detail' | 'local' | 'crop' | 'edits' | 'export' | 'ai'
 const TOOLS: { id: Tool; label: string; icon: string }[] = [
   { id: 'looks', label: 'Looks', icon: 'M4 6h11v11H4zM9 3h11v11' },
   { id: 'light', label: 'Light', icon: 'M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
@@ -86,8 +88,15 @@ const TOOLS: { id: Tool; label: string; icon: string }[] = [
   { id: 'edits', label: 'Edits', icon: 'M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10' },
   { id: 'export', label: 'Export', icon: 'M12 15V4M8 8l4-4 4 4M5 13v6h14v-6' }
 ]
+/** ShotLab (phones): the AI gets its own tab in place of Export (Export lives in the top bar). */
+const AI_TOOL = { id: 'ai' as Tool, label: 'AI', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
 const PIN_KEY = 'shotdrop.edit.pinOutlines'
-const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', local: 'Local adjustments', crop: 'Crop & rotate', edits: 'All edits', export: 'Export' }
+/** ShotLab: the phone editor: 'new' (the strip, curved slider and group bar) or 'classic' (the dock and sheets). */
+const PHONE_UI_KEY = 'shotlab.edit.phoneEditor'
+const SLIDER_POS_KEY = 'shotlab.edit.sliderPos'
+type SliderGroup = 'light' | 'colour' | 'detail' | 'effects'
+const SWIPE_KEY = 'shotlab.edit.swipeUsed'
+const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', local: 'Local adjustments', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'AI' }
 
 const pm = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 const TEMP_TRACK = 'linear-gradient(90deg,#4a7fd4,#d8d8d8,#e3b23c)'
@@ -128,10 +137,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   /** Preview shows only what one edit touches (eye in the Edits panel): a mode for the shader, and its label. */
   const [show, setShow] = useState<{ mode: number; hue: number; label: string } | null>(null)
   const [pinOutlines, setPinOutlines] = useState(() => store.get(PIN_KEY, '0') === '1')
-  const [busy, setBusy] = useState<'ai' | 'auto' | 'export' | 'saveas' | 'looks' | 'suggest' | null>(null)
+  const [busy, setBusy] = useState<'ai' | 'auto' | 'export' | 'saveas' | 'share' | 'looks' | 'suggest' | null>(null)
   const [tool, setToolState] = useState<Tool | null>(() => {
     const t = store.get(TOOL_KEY, 'light')
-    return (TOOLS.some((x) => x.id === t) ? t : null) as Tool | null
+    return (TOOLS.some((x) => x.id === t) || t === 'ai' ? t : null) as Tool | null
   })
   const [view, setViewState] = useState<'dial' | 'sliders'>(() => (store.get(VIEW_KEY, 'dial') === 'sliders' ? 'sliders' : 'dial'))
   const [dialSel, setDialSel] = useState<Record<string, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen' })
@@ -168,6 +177,21 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [brush, setBrush] = useState<Brush>({ size: 3, strength: 30, soft: 60 })
   // ShotLab: phones: "More" opens a tool's full panel instead of the quick chips + ruler; the Local tool's selected parameter.
   const [more, setMore] = useState(false)
+  // ShotLab: the new phone editor (see edit/Immersive): which group, which setting in each, which drawer is open,
+  // where the slider sits, and the values of settings switched off (a second tap on a setting brings them back).
+  const [phoneUi, setPhoneUiState] = useState<'new' | 'classic'>(() => (store.get(PHONE_UI_KEY, 'new') === 'classic' ? 'classic' : 'new'))
+  const setPhoneUi = (v: 'new' | 'classic'): void => {
+    setPhoneUiState(v)
+    store.set(PHONE_UI_KEY, v)
+  }
+  const im = mobile && phoneUi === 'new'
+  const [imGroup, setImGroup] = useState<ImGroupId>('light')
+  const [imSel, setImSel] = useState<Record<SliderGroup, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow' })
+  const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai'>(null)
+  const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'center'); return v === 'right' || v === 'left' ? v : 'center' })
+  const [imSliding, setImSliding] = useState(false)
+  const offVals = useRef<Record<string, number>>({})
+  const [, bumpOff] = useState(0)
   const [localParam, setLocalParam] = useState('exposure')
   const [maskVer, setMaskVer] = useState(0)
   const [ai, setAi] = useState<AiState | null>(null)
@@ -615,6 +639,34 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     ]
   }
 
+  // ShotLab: the new phone editor's groups. Moving a setting by hand forgets it was "switched off".
+  const imWrap = (p: DialParam): DialParam => ({ ...p, onChange: (v) => { delete offVals.current[p.key]; p.onChange(v) } })
+  const imParams: Record<SliderGroup, DialParam[]> = {
+    light: params.light.map(imWrap),
+    colour: params.colour.map(imWrap),
+    detail: params.detail.filter((p) => ['sharpen', 'clarity', 'nrLuma', 'nrColor'].includes(p.key)).map(imWrap),
+    effects: params.detail.filter((p) => ['glow', 'vignette', 'midpoint', 'feather'].includes(p.key)).map(imWrap)
+  }
+  const isSliderGroup = (g: ImGroupId): g is SliderGroup => (SLIDER_GROUPS as string[]).includes(g)
+  const imSelOf = (g: SliderGroup): string => (imParams[g].some((p) => p.key === imSel[g]) ? imSel[g] : imParams[g][0]?.key ?? '')
+  const imCurP = isSliderGroup(imGroup) ? imParams[imGroup].find((p) => p.key === imSelOf(imGroup)) ?? null : null
+  /** A second tap on the chosen setting: off (back to its reset value), and on again (to the value it had). */
+  const imToggle = (key: string): void => {
+    const raw = [...params.light, ...params.colour, ...params.detail].find((p) => p.key === key)
+    if (!raw) return
+    const r = raw.reset ?? 0, off = offVals.current
+    if (raw.value !== r) {
+      off[key] = raw.value
+      raw.onChange(r)
+    } else if (off[key] !== undefined) {
+      const v = off[key]!
+      delete off[key]
+      raw.onChange(v)
+    } else return
+    navigator.vibrate?.(12)
+    bumpOff((n) => n + 1)
+  }
+
   // "N changed" per tool, and what a section's Reset clears.
   const changed: Record<Tool, number> = {
     looks: (applied && applied !== 'natural' ? 1 : 0) + (tone.id !== TONES[0].id ? 1 : 0),
@@ -624,7 +676,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     local: (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0),
     crop: (['rot', 'flipH', 'flipV', 'angle', 'crop'] as const).filter((k) => recipe.geometry?.[k]).length,
     edits: 0,
-    export: 0
+    export: 0,
+    ai: 0
   }
   changed.edits = changed.looks + changed.light + changed.colour + changed.detail + changed.local + changed.crop
   const resetTool = (t: Tool): void => {
@@ -991,7 +1044,50 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       setBusy(null)
     }
   }
-  /** Save as: desktop app gets the native Save dialog; browsers download (phones get the share sheet if they can). */
+  /** ShotLab: share the developed photo to another app (the system share sheet). Rendering can outlast the tap's
+   * permission to open the sheet; then a "Share" button appears for a second tap. */
+  const canShare = typeof navigator !== 'undefined' && typeof (navigator as Navigator & { canShare?: unknown }).canShare === 'function'
+  const [shareReady, setShareReady] = useState<File | null>(null)
+  const [dnPop, setDnPop] = useState(false)
+  useEffect(() => setDnPop(false), [shotId])
+  useEffect(() => setShareReady(null), [shotId])
+  const shareFile = async (file: File): Promise<void> => {
+    try {
+      await navigator.share({ files: [file], title: file.name })
+      setShareReady(null)
+    } catch (e) {
+      const n = (e as Error).name
+      if (n === 'AbortError') return setShareReady(null) // closed the share sheet
+      if (n === 'NotAllowedError') return setShareReady(file) // the tap expired while rendering: ask for another
+      toast(`Couldn't share: ${(e as Error).message}`, 'error')
+    }
+  }
+  const runShare = async (): Promise<void> => {
+    if (shotId === null || !shot) return
+    clearTimeout(saveTimer.current)
+    setBusy('share')
+    try {
+      await api.saveGrade(shotId, recipe)
+      // Apps take JPEG; a TIFF edit is shared as a JPEG.
+      const blob = await api.gradeBlob(shotId, 'jpeg')
+      const file = new File([blob], `${shot.name}_edit.jpg`, { type: 'image/jpeg' })
+      const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean }
+      if (!nav.canShare?.({ files: [file] })) {
+        toast('This browser can’t share photos to apps; downloading instead')
+        const href = URL.createObjectURL(blob)
+        Object.assign(document.createElement('a'), { href, download: file.name }).click()
+        setTimeout(() => URL.revokeObjectURL(href), 30_000)
+        return
+      }
+      setBusy(null)
+      await shareFile(file)
+    } catch (e) {
+      toast(`Share failed: ${(e as Error).message}`, 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+  /** Save as: desktop app gets the native Save dialog; browsers download (Share is its own action). */
   const runSaveAs = async (): Promise<void> => {
     if (shotId === null || !shot) return
     const name = `${shot.name}_edit.${format === 'tiff' ? 'tif' : 'jpg'}`
@@ -1010,18 +1106,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       setBusy('saveas')
       // ShotLab: rendered here on the GPU, not fetched from a server.
       const blob = await api.gradeBlob(shotId, format)
-      const nav = navigator as Navigator & { canShare?: (d: { files: File[] }) => boolean }
-      if (mobile && nav.canShare) {
-        const file = new File([blob], name, { type: blob.type })
-        if (nav.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: name }).catch(() => undefined)
-          return
-        }
-        const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name })
-        a.click()
-        setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
-        return
-      }
       const href = URL.createObjectURL(blob)
       Object.assign(document.createElement('a'), { href, download: name }).click()
       setTimeout(() => URL.revokeObjectURL(href), 30_000)
@@ -1180,8 +1264,38 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       const a = work.width / work.height, dw = r.width / r.height > a ? r.height * a : r.width
       zoomTo(Math.max(2, work.width / dw), cx, cy)
     },
-    swipe: () => (swipeTool && !more && !picking && !pointing ? { params: params[swipeTool], sel: dialSel[swipeTool], setSel: (k) => (setShow(null), setDialSel((s) => ({ ...s, [swipeTool]: k }))) } : null)
+    swipe: () => {
+      if (im) {
+        const g = imGroup
+        if (!isSliderGroup(g) || imDrawer || picking || pointing) return null
+        return { params: imParams[g], sel: imSelOf(g), setSel: (k) => (setShow(null), setImSel((s) => ({ ...s, [g]: k }))) }
+      }
+      return swipeTool && !more && !picking && !pointing ? { params: params[swipeTool], sel: dialSel[swipeTool], setSel: (k) => (setShow(null), setDialSel((s) => ({ ...s, [swipeTool]: k }))) } : null
+    }
   })
+
+  // ShotLab: the swipe gestures explain themselves when a swipeable tool opens, until they've been used a few times.
+  const [swipeHint, setSwipeHint] = useState(false)
+  const swipeOn = mobile && !im && !!work && !!swipeTool && !more
+  // ShotLab: the new phone editor keeps the classic tool state in step (the Crop and Retouch overlays, the geometry view).
+  useEffect(() => {
+    if (!im) return
+    const t: Tool = imGroup === 'retouch' ? 'local' : imGroup === 'crop' ? 'crop' : imGroup === 'light' ? 'light' : imGroup === 'colour' ? 'colour' : 'detail'
+    if (tool !== t) setTool(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [im, imGroup])
+  useEffect(() => {
+    if (!swipeOn || Number(store.get(SWIPE_KEY, '0')) >= 3) return setSwipeHint(false)
+    setSwipeHint(true)
+    const t = setTimeout(() => setSwipeHint(false), 5000)
+    return () => clearTimeout(t)
+  }, [swipeOn, swipeTool])
+  const swiping = !!touch.hud
+  useEffect(() => {
+    if (!swiping) return
+    setSwipeHint(false)
+    store.set(SWIPE_KEY, String(Number(store.get(SWIPE_KEY, '0')) + 1))
+  }, [swiping])
 
   // ---- compare split
   const splitAt = (e: React.PointerEvent): number => {
@@ -1202,7 +1316,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
 
   const dock = (
     <nav className="ed-dock" aria-label="Edit tools">
-      {TOOLS.filter((t) => !(isVideo && t.id === 'local')).map((t, i) => (
+      {(mobile ? [...TOOLS.filter((t) => t.id !== 'export'), ...(aiEnabled ? [AI_TOOL] : [])] : TOOLS).filter((t) => !(isVideo && t.id === 'local')).map((t, i) => (
         <button key={t.id} className={`ed-tool ${tool === t.id ? 'on' : ''}`} onClick={() => setTool(tool === t.id ? null : t.id)} aria-pressed={tool === t.id} title={`${t.label}${mobile ? '' : ` (Alt+${i + 1})`}`}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={t.icon} />
@@ -1213,6 +1327,50 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       ))}
     </nav>
   )
+
+  /** The AI bar: under the photo on desktop; on phones, the AI tab's sheet (inline). */
+  const assistant = (inline: boolean): React.ReactNode =>
+    aiEnabled ? (
+      <Assistant
+            ref={aiBar}
+            ai={ai}
+            onKeys={setAi}
+            model={model}
+            onModel={(m) => {
+              setModel(m)
+              store.set(MODEL_KEY, m)
+            }}
+            look={look}
+            onLook={(l) => {
+              setLook(l)
+              store.set(LOOK_KEY, l)
+            }}
+            turns={turns}
+            busy={busy === 'ai' || busy === 'auto'}
+            ready={!!work}
+            onAsk={(t, full, passes) => void ask(t, full, passes)}
+            onAuto={() => void runAuto()}
+            pins={isVideo ? undefined : pins}
+            pointing={pointing}
+            onPoint={isVideo ? undefined : () => {
+              setPointing((v) => !v)
+              setPinEdit(null)
+            }}
+            onPinEdit={(i) => setPinEdit(i)}
+            onPinRemove={(i) => {
+              setPins((l) => l.filter((_, j) => j !== i))
+              setPinEdit(null)
+            }}
+            denoise={shot && !isVideo && !inline ? denoiseChip : undefined}
+            suggested={aiChips}
+            suggesting={busy === 'suggest'}
+            onSuggest={() => void runSuggest()}
+            onUndo={undoTurn}
+            mobile={mobile}
+            inline={inline}
+            toast={toast}
+          />
+    ) : null
 
   const moreBtn = (
     <button key="more" className="mt-act more" onClick={() => setMore(true)}>
@@ -1250,7 +1408,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       )
     if (quick && t === 'local')
       return <MobileLocal brush={brush} setBrush={setBrush} sampler={sampler} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} param={localParam} setParam={setLocalParam} more={moreBtn} />
-    if (t === 'crop') return work ? <CropPanel w={work.width} h={work.height} recipe={recipe} update={update} /> : null
+    if (t === 'ai') return assistant(true)
+    if (t === 'crop') return work ? <CropPanel w={work.width} h={work.height} recipe={recipe} update={update} compact={mobile} /> : null
     if (t === 'light' || t === 'colour' || t === 'detail') {
       const list = params[t]
       return (
@@ -1440,7 +1599,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       {tool && (
         <motion.aside
           key={tool}
-          className={`ed-sheet t-${tool} ${quick ? 'quick' : ''}`}
+          className={`ed-sheet t-${tool} ${quick ? 'quick' : ''} ${mobile && (tool === 'ai' || tool === 'crop') ? 'bare' : ''}`}
           initial={mobile ? { y: 24, opacity: 0 } : { x: 16, opacity: 0 }}
           animate={mobile ? { y: 0, opacity: 1 } : { x: 0, opacity: 1 }}
           exit={mobile ? { y: 24, opacity: 0 } : { x: 16, opacity: 0 }}
@@ -1476,12 +1635,91 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     </AnimatePresence>
   )
 
+  // ShotLab: the new phone editor's bottom panel and drawer
+  const groupName: Record<SliderGroup, string> = { light: 'Light', colour: 'Colour', detail: 'Detail', effects: 'Effects' }
+  const imAll = (Object.keys(imParams) as SliderGroup[]).flatMap((g) => imParams[g].map((p) => ({ group: groupName[g], p })))
+  const imEditCount = imAll.filter(({ p }) => p.value !== (p.reset ?? 0)).length + (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) + (applied && applied !== 'natural' ? 1 : 0)
+  const imPanel =
+    imGroup === 'retouch' ? (
+      <div className="imb-panel">
+        <MobileLocal brush={brush} setBrush={setBrush} sampler={sampler} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} param={localParam} setParam={setLocalParam} more={null} />
+      </div>
+    ) : imGroup === 'crop' ? (
+      <div className="imb-panel">{work ? <CropPanel w={work.width} h={work.height} recipe={recipe} update={update} compact /> : null}</div>
+    ) : null
+  const imBottom = (
+    <ImBottom
+      group={imGroup}
+      onGroup={(g) => {
+        if (g === 'more') return setImDrawer('edits')
+        if (g === 'looks' || g === 'ai') return setImDrawer(g)
+        setShow(null)
+        setImGroup(g)
+      }}
+      p={imCurP}
+      panel={imPanel}
+      pos={imPos}
+      onPos={() => {
+        const n: SliderPos = imPos === 'center' ? 'right' : imPos === 'right' ? 'left' : 'center'
+        setImPosState(n)
+        store.set(SLIDER_POS_KEY, n)
+        toast(n === 'center' ? 'Slider across the bottom' : `Slider in the ${n} corner`)
+      }}
+      onSlide={setImSliding}
+      dots={{
+        looks: !!(applied && applied !== 'natural'),
+        light: imParams.light.some((p) => p.value !== (p.reset ?? 0)),
+        colour: imParams.colour.some((p) => p.value !== (p.reset ?? 0)),
+        detail: imParams.detail.some((p) => p.value !== (p.reset ?? 0)),
+        effects: imParams.effects.some((p) => p.value !== (p.reset ?? 0)),
+        retouch: (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) > 0,
+        crop: changed.crop > 0
+      }}
+    />
+  )
+  const imDrawerEl = (
+    <ImDrawer open={!!imDrawer} title={imDrawer === 'looks' ? 'Looks' : imDrawer === 'ai' ? 'AI' : 'Edits'} onClose={() => setImDrawer(null)}>
+      {imDrawer === 'looks' && sheetBody('looks')}
+      {imDrawer === 'ai' && assistant(true)}
+      {imDrawer === 'edits' && (
+        <>
+          <h3 className="imd-t">Edits</h3>
+          <ImEdits
+            items={imAll}
+            off={offVals.current}
+            onToggle={(p) => imToggle(p.key)}
+            onResetAll={() => {
+              offVals.current = {}
+              update((r) => ({ ...r, ...Object.fromEntries(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow'].map((k) => [k, undefined])), vignette: undefined, hsl: r.hsl, grade: r.grade }))
+              toast('Reset the adjustments (looks, local edits and crop stay)')
+            }}
+          />
+          {(recipe.local?.length || recipe.spots?.length || recipe.strokes?.length) ? (
+            <button className="imd-link" onClick={() => (setImDrawer(null), setImGroup('retouch'))}>
+              {(recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0)} retouch edits <span>›</span>
+            </button>
+          ) : null}
+          <h3 className="imd-t">More</h3>
+          <button className="imd-link" onClick={() => setImDrawer('looks')}>Looks <span>›</span></button>
+          {aiEnabled && <button className="imd-link" onClick={() => setImDrawer('ai')}>AI <span>›</span></button>}
+          <button className="imd-link" onClick={() => (setImDrawer(null), setPhoneUi('classic'))}>Switch to the classic editor <span>›</span></button>
+        </>
+      )}
+    </ImDrawer>
+  )
+
   return (
-    <div className={`ed ${mobile ? 'mobile' : ''} ${tool ? 'has-sheet' : ''}`}>
+    <div className={`ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
       {!mobile && dock}
       <div className="ed-stage">
         <div className="ed-top">
           <div className="ed-title">
+            {/* ShotLab (phones): back to the opened photos (same as Done; edits save as you go) */}
+            {mobile && onClose && (
+              <button className="ed-back" onClick={onClose} aria-label="Back to the photos" title="Back to the photos">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
+              </button>
+            )}
             <b>{shot.name}</b>
             {versions.length > 0 && (
               <Versions
@@ -1510,6 +1748,30 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <button className="ed-mini" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" /></svg>
             </button>
+            {/* ShotLab (phones): AI Denoise in the top bar, only for RAW photos (it can't run on anything else). */}
+            {mobile && work?.raw && denoiseChip && (
+              <div className="ed-dn-wrap">
+                <button
+                  className={`ed-mini ed-dn ${denoiseChip.on ? 'on' : ''}`}
+                  onClick={() => (denoiseChip.panel ? setDnPop((v) => !v) : (setDnPop(false), denoiseChip.onToggle?.()))}
+                  title={denoiseChip.title}
+                  aria-label={denoiseChip.title}
+                  aria-pressed={denoiseChip.panel ? undefined : denoiseChip.on}
+                  aria-expanded={denoiseChip.panel ? dnPop : undefined}
+                >
+                  <span className={`ab-dn-dot ${denoiseChip.busy ? 'busy' : denoiseChip.on ? 'on' : ''}`} aria-hidden />
+                  <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden><g fill="currentColor"><circle cx="3" cy="3" r="1.2" /><circle cx="8" cy="4" r="1.2" /><circle cx="13" cy="3" r="1.2" /><circle cx="5" cy="8" r="1.2" /><circle cx="11" cy="8.5" r="1.2" /><circle cx="3" cy="13" r="1.2" /><circle cx="8" cy="12" r="1.2" /><circle cx="13" cy="13" r="1.2" /></g></svg>
+                  {denoiseChip.status && denoiseChip.status !== 'Off' && <span className="ab-dn-s">{denoiseChip.status}</span>}
+                </button>
+                <AnimatePresence>
+                  {dnPop && denoiseChip.panel && (
+                    <motion.div className="ed-dn-pop" role="dialog" aria-label="AI Denoise" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}>
+                      {denoiseChip.panel}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
             <div className="ed-export-wrap" ref={exportWrap}>
               <div className="ed-export-split">
                 {isVideo ? (
@@ -1533,6 +1795,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                       <button role="radio" aria-checked={format === 'tiff'} className={format === 'tiff' ? 'on' : ''} onClick={() => setFormat('tiff')} title="TIFF, uncompressed, for further editing (8 or 16-bit)">TIFF</button>
                     </div>}
                     {!isVideo && bitsSeg}
+                    {!isVideo && canShare && (
+                      <button role="menuitem" disabled={!work || !!busy} onClick={() => (setExportMenu(false), void runShare())}>
+                        Share… <span className="ed-menu-note">to another app (JPEG)</span>
+                      </button>
+                    )}
                     {!isVideo && (
                       <button role="menuitem" disabled={!work || !!busy} onClick={() => (setExportMenu(false), void runSaveAs())}>
                         {desktop ? 'Save as…' : 'Download'} <span className="ed-menu-note">{format === 'jpeg' ? 'JPEG' : 'TIFF'}, anywhere you choose</span>
@@ -1551,10 +1818,20 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                     <button role="menuitem" onClick={() => (setExportMenu(false), pasteSettings())}>Paste settings <span className="key">Ctrl+Shift+V</span></button>
                     <div className="ed-menu-sep" />
                     <button role="menuitem" onClick={() => (setExportMenu(false), setTool('export'))}>Batch apply / export… <span className="ed-menu-note">more photos</span></button>
+                    {mobile && (
+                      <button role="menuitem" onClick={() => (setExportMenu(false), setPhoneUi(im ? 'classic' : 'new'))}>
+                        {im ? 'Classic editor' : 'New phone editor'} <span className="ed-menu-note">{im ? 'the dock and panels' : 'strip, curved slider'}</span>
+                      </button>
+                    )}
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
+            {mobile && canShare && !isVideo && (
+              <button className="ed-mini" onClick={() => void runShare()} disabled={!work || !!busy} title="Share to another app" aria-label="Share to another app">
+                {busy === 'share' ? <span className="spin" /> : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" /></svg>}
+              </button>
+            )}
             <div className="ed-save-wrap">
               <button className={`ed-mini ${presetName !== null ? 'on' : ''}`} onClick={() => setPresetName((n) => (n === null ? '' : null))} disabled={!edited} title="Save this edit as a preset (Looks › My looks)">
                 <Icon name="plus" size={12} /> <span className="ed-lbl">Save preset</span>
@@ -1590,7 +1867,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             </div>
             {/* ShotLab: Quick fix lives in the AI bar in ShotDrop; it needs no AI, so it gets its own button here. */}
             {!aiEnabled && <button className="ed-mini" onClick={() => void runAuto()} disabled={!work || !!busy} title="Quick fix: exposure, contrast and white balance from the photo's histogram">Auto</button>}
-            <button className="ed-mini" onClick={() => update(() => ({}))} disabled={!edited} title="Remove every edit from this photo">Reset all</button>
+            <button className="ed-mini ed-resetall" onClick={() => update(() => ({}))} disabled={!edited} title="Remove every edit from this photo">Reset all</button>
             {/* ShotLab: full screen (phones mostly: hides the browser bars) */}
             <FullscreenButton className="ed-mini" />
             {mobile && onClose && <button className="tb primary" onClick={onClose}>Done</button>}
@@ -1598,7 +1875,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         </div>
         <div
           ref={stage}
-          className={`edit-canvas ${work ? 'ready' : ''} ${pointing ? 'pointing' : ''} ${splitOn ? 'split' : ''} ${dragging ? 'drag' : ''} ${picking ? 'picking' : ''} ${zoom.s > 1 ? 'zoomed' : ''} ${spaceDown ? 'can-pan' : ''} ${pan.current ? 'panning' : ''}`}
+          className={`edit-canvas ${work ? 'ready' : ''} ${pointing ? 'pointing' : ''} ${splitOn ? 'split' : ''} ${dragging ? 'drag' : ''} ${picking ? 'picking' : ''} ${zoom.s > 1 ? 'zoomed' : ''} ${tool === 'crop' ? 'cropping' : ''} ${spaceDown ? 'can-pan' : ''} ${pan.current ? 'panning' : ''}`}
           style={{ ['--p' as string]: `${split}%` }}
           onPointerDown={(e) => {
             // ShotLab: touch gestures first (a second finger starts a pinch and cancels any single-finger action).
@@ -1650,6 +1927,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             }
           }}
           onPointerLeave={() => setBefore(false)}
+          // ShotLab: Android opens its "save image" menu on a long press; the photo is a gesture surface on phones
+          onContextMenu={mobile ? (e) => e.preventDefault() : undefined}
         >
           <div className="edit-zoom" style={{ transform: zoom.s > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : undefined }}>
             <img className="edit-thumb" src={api.thumbUrl(shot)} alt="" aria-hidden />
@@ -1689,12 +1968,29 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               </motion.div>
             )}
           </AnimatePresence>
-          {touch.hud && (
-            <div className="ed-hud" aria-live="polite">
-              <b>{touch.hud.label}</b>
-              <span>{touch.hud.value}</span>
-            </div>
-          )}
+          {/* ShotLab: the list beside the thumb while a swipe is held (gone when it lifts). */}
+          <AnimatePresence>
+            {!im && touch.hud && swipeTool && stage.current && <SwipeList key="swl" hud={touch.hud} params={params[swipeTool]} stage={stage.current.getBoundingClientRect()} />}
+          </AnimatePresence>
+          <AnimatePresence>
+            {swipeHint && !touch.hud && (
+              <motion.button key="swh" className="ed-swipe-hint" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSwipeHint(false)} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+                <span className="ed-swipe-ico" aria-hidden>
+                  <motion.i animate={{ y: [0, -7, 7, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }} />
+                </span>
+                <span><b>Swipe on the photo</b> up / down to pick a setting, left / right to change it</span>
+              </motion.button>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {shareReady && (
+              <motion.div key="shr" className="ed-share-ready" onPointerDown={(e) => e.stopPropagation()} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }}>
+                <span>{shareReady.name} is ready</span>
+                <button className="tb primary" onClick={() => void shareFile(shareReady)}>Share</button>
+                <button className="ed-mini" onClick={() => setShareReady(null)} aria-label="Dismiss"><Icon name="close" size={12} /></button>
+              </motion.div>
+            )}
+          </AnimatePresence>
           {before && work && <span className="badge chipx edit-before">Before</span>}
           {hoverLook && !before && <span className="badge chipx lit edit-previewing">Previewing: {hoverLook.name}</span>}
           {picking && (
@@ -1736,6 +2032,25 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               onPan={(x, y) => setZoom((z) => clampZoom({ ...z, x, y }))}
             />
           )}
+          {im && imCurP && isSliderGroup(imGroup) && (
+            <ImStrip
+              params={imParams[imGroup]}
+              sel={imCurP.key}
+              off={offVals.current}
+              onPick={(k) => (k === imCurP.key ? imToggle(k) : (setShow(null), setImSel((s) => ({ ...s, [imGroup]: k }))))}
+              mode={touch.hud?.mode === 'sel' ? 'names' : touch.hud?.mode === 'val' || imSliding ? 'quiet' : 'idle'}
+              side={imPos === 'right' ? 'left' : 'right'}
+              top={52}
+              bottom={(stage.current?.clientHeight ?? 500) - 52}
+            />
+          )}
+          {im && (
+            <button className="ims-edits" onPointerDown={(e) => e.stopPropagation()} onClick={() => setImDrawer('edits')} aria-label="All edits">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden><path d="M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10" /></svg>
+              Edits <b>{imEditCount}</b>
+            </button>
+          )}
+          {im && touch.hud?.mode === 'val' && touch.hud.fine && <span className="ims-fine">FINE</span>}
           <div className="ed-canvas-actions" onPointerDown={(e) => e.stopPropagation()}>
             {work && !splitOn && (
               <span className="ed-zoom" role="group" aria-label="Zoom">
@@ -1772,47 +2087,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         </div>
         {isVideo && video && <VideoBar video={video} onSeek={(t) => void seekVideo(t)} onKeys={(k) => void setKeys(k)} onAutoKeys={() => void autoKeys()} busy={keysBusy} />}
         {/* ShotLab: the AI bar arrives in phase 4 (bring-your-own key, calls from the browser). */}
-        {aiEnabled && <Assistant
-          ref={aiBar}
-          ai={ai}
-          onKeys={setAi}
-          model={model}
-          onModel={(m) => {
-            setModel(m)
-            store.set(MODEL_KEY, m)
-          }}
-          look={look}
-          onLook={(l) => {
-            setLook(l)
-            store.set(LOOK_KEY, l)
-          }}
-          turns={turns}
-          busy={busy === 'ai' || busy === 'auto'}
-          ready={!!work}
-          onAsk={(t, full, passes) => void ask(t, full, passes)}
-          onAuto={() => void runAuto()}
-          pins={isVideo ? undefined : pins}
-          pointing={pointing}
-          onPoint={isVideo ? undefined : () => {
-            setPointing((v) => !v)
-            setPinEdit(null)
-          }}
-          onPinEdit={(i) => setPinEdit(i)}
-          onPinRemove={(i) => {
-            setPins((l) => l.filter((_, j) => j !== i))
-            setPinEdit(null)
-          }}
-          denoise={shot && !isVideo ? denoiseChip : undefined}
-          suggested={aiChips}
-          suggesting={busy === 'suggest'}
-          onSuggest={() => void runSuggest()}
-          onUndo={undoTurn}
-          mobile={mobile}
-          toast={toast}
-        />}
+        {!mobile && assistant(false)}
       </div>
-      {sheet}
-      {mobile && dock}
+      {im ? imBottom : sheet}
+      {mobile && !im && dock}
+      {im && imDrawerEl}
 
       <AnimatePresence>
         {consent && (

@@ -7,6 +7,8 @@ type Z = { s: number; x: number; y: number }
 
 export interface SwipeParam { key: string; label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onChange: (v: number) => void }
 export interface SwipeSpec { params: SwipeParam[]; sel: string; setSel: (key: string) => void }
+/** Shown while a swipe is held: x / y = where the finger went down, `anchor` = the parameter that row stands for. */
+export interface SwipeHud { mode: 'val' | 'sel'; x: number; y: number; anchor: string; key: string; fine?: boolean }
 
 interface Opts {
   enabled: boolean
@@ -23,12 +25,10 @@ interface Opts {
 
 type G =
   | { k: 'tap'; x: number; y: number; t: number; moved: boolean; swipe: SwipeSpec | null }
-  | { k: 'val'; x: number; key: string; base: number }
-  | { k: 'sel'; y: number; idx: number; keys: string[] }
+  | { k: 'val'; x: number; y: number; key: string; base: number; lastX: number; acc: number; fine: boolean }
+  | { k: 'sel'; x: number; y: number; idx: number; keys: string[] }
   | { k: 'pinch'; d0: number; z0: Z; cx0: number; cy0: number }
   | { k: 'none' }
-
-const fmtDefault = (v: number): string => (v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`)
 
 export function useTouchGestures(opts: Opts) {
   const o = useRef(opts)
@@ -36,16 +36,18 @@ export function useTouchGestures(opts: Opts) {
   const pts = useRef(new Map<number, { x: number; y: number }>())
   const g = useRef<G | null>(null)
   const last = useRef<{ t: number; x: number; y: number } | null>(null)
-  const hideT = useRef<ReturnType<typeof setTimeout>>(undefined)
-  const [hud, setHud] = useState<{ label: string; value: string } | null>(null)
-
-  const flash = (label: string, value: string): void => {
-    clearTimeout(hideT.current)
-    setHud({ label, value })
+  /** The thumb list: where the swipe started (stage-independent client px), the row under the start, the chosen key. */
+  const [hud, setHud] = useState<SwipeHud | null>(null)
+  const hudRef = useRef<SwipeHud | null>(null)
+  const show = (h: SwipeHud): void => {
+    const c = hudRef.current
+    if (c && c.mode === h.mode && c.key === h.key && c.x === h.x && c.y === h.y && c.fine === h.fine) return
+    hudRef.current = h
+    setHud(h)
   }
   const fade = (): void => {
-    clearTimeout(hideT.current)
-    hideT.current = setTimeout(() => setHud(null), 700)
+    hudRef.current = null
+    setHud(null)
   }
   const centre = (): { x: number; y: number; d: number } => {
     const [a, b] = [...pts.current.values()]
@@ -60,7 +62,7 @@ export function useTouchGestures(opts: Opts) {
       const r = o.current.stage()?.getBoundingClientRect()
       const c = centre()
       g.current = { k: 'pinch', d0: c.d, z0: o.current.zoom, cx0: c.x - (r ? r.left + r.width / 2 : 0), cy0: c.y - (r ? r.top + r.height / 2 : 0) }
-      setHud(null)
+      fade()
       return true
     }
     const z = o.current.zoom
@@ -93,10 +95,10 @@ export function useTouchGestures(opts: Opts) {
         if (sp) {
           if (Math.abs(dx) >= Math.abs(dy)) {
             const p = sp.params.find((x) => x.key === sp.sel) ?? sp.params[0]
-            g.current = { k: 'val', x: e.clientX, key: p.key, base: p.value }
+            g.current = { k: 'val', x: e.clientX, y: s.y, key: p.key, base: p.value, lastX: e.clientX, acc: 0, fine: false }
           } else {
             const keys = sp.params.map((x) => x.key)
-            g.current = { k: 'sel', y: e.clientY, idx: Math.max(0, keys.indexOf(sp.sel)), keys }
+            g.current = { k: 'sel', x: s.x, y: s.y, idx: Math.max(0, keys.indexOf(sp.sel)), keys }
           }
           return move(e)
         }
@@ -111,15 +113,20 @@ export function useTouchGestures(opts: Opts) {
       const w = o.current.stage()?.clientWidth ?? 320
       const range = p.max - p.min, step = p.step ?? 1
       // About one and a half photo widths cover the whole range: fine control, no re-gripping for big moves.
-      const nv = Math.min(p.max, Math.max(p.min, Math.round((s.base + ((e.clientX - s.x) / (w * 1.5)) * range) / step) * step))
+      // Drift far up or down while sliding sideways for fine control (a fifth of the speed).
+      const fine = Math.abs(e.clientY - s.y) > 70
+      if (fine !== s.fine) { s.fine = fine; navigator.vibrate?.(fine ? 12 : 6) }
+      s.acc += ((e.clientX - s.lastX) / (w * 1.5)) * range * (fine ? 0.2 : 1)
+      s.lastX = e.clientX
+      const nv = Math.min(p.max, Math.max(p.min, Math.round((s.base + s.acc) / step) * step))
       if (nv !== p.value) p.onChange(nv)
-      flash(p.label, (p.fmt ?? fmtDefault)(nv))
+      show({ mode: 'val', x: s.x, y: s.y, anchor: p.key, key: p.key, fine })
     } else {
       const i = Math.min(s.keys.length - 1, Math.max(0, s.idx + Math.round((e.clientY - s.y) / 34)))
       const p = sp.params.find((x) => x.key === s.keys[i])
       if (p) {
         if (p.key !== sp.sel) sp.setSel(p.key)
-        flash(p.label, (p.fmt ?? fmtDefault)(p.value))
+        show({ mode: 'sel', x: s.x, y: s.y, anchor: s.keys[s.idx], key: p.key })
       }
     }
     return true

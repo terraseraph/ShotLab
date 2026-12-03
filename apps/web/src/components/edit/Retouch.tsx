@@ -496,6 +496,8 @@ export function RetouchOverlay(o: OverlayProps) {
             <g key={`s${i}`} className={`rt-spot ${on ? 'on' : ''} ${s.mode === 'fill' ? 'fill' : ''}`}>
               {on && s.mode !== 'fill' && <line x1={X(s.x)} y1={Y(s.y)} x2={X(s.sx)} y2={Y(s.sy)} className="link" />}
               {on && s.mode !== 'fill' && oval(X(s.sx), Y(s.sy), 'source', { what: 'source', kind: 'spot', i })}
+              {/* ShotLab: a finger-sized grab area (a small spot's ring is only a few pixels: it couldn't be tapped again) */}
+              <circle cx={X(s.x)} cy={Y(s.y)} r={Math.max(R * E, 16 * hs)} className="grab" onPointerDown={start({ what: 'spot', kind: 'spot', i })} />
               {oval(X(s.x), Y(s.y), 'ring', { what: 'spot', kind: 'spot', i })}
               {on && (
                 <>

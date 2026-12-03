@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Eye, type EyeState } from './Eye'
+import { ParamIcon } from './ParamIcon'
 
 export interface DialParam {
   key: string
@@ -33,7 +34,7 @@ export function ChipDial({ params, sel, onSel }: { params: DialParam[]; sel: str
           const changed = x.value !== (x.reset ?? 0)
           return (
             <button key={x.key} role="tab" aria-selected={x.key === p.key} className={`dl-chip ${x.key === p.key ? 'on' : ''} ${changed ? 'changed' : ''}`} onClick={() => onSel(x.key)} onDoubleClick={() => x.onChange(x.reset ?? 0)}>
-              <span className="dl-chip-l">{x.label}</span>
+              <span className="dl-chip-l"><ParamIcon k={x.key} size={12} />{x.label}</span>
               <span className="dl-chip-v">{(x.fmt ?? fmtDefault)(x.value)}</span>
             </button>
           )

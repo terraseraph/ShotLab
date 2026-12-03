@@ -5,6 +5,7 @@ import { usePhotoUrl } from './useBlobUrl'
 import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 import { useCamera } from './lab/camera'
+import { AddMenu } from './AddMenu'
 import { cameraName, exposureText } from './lab/exif'
 
 /**
@@ -233,6 +234,7 @@ export function Library(p: Props) {
   // Sort and view: in the toolbar on desktop; on phones up in the title row, so they don't take a row of their own.
   const right = (
             <div className="sl-lib-right">
+              <AddMenu onPick={p.onPick} onFolder={p.onFolder} onDrive={p.onDrive} onShotDrop={p.onShotDrop} onDropbox={p.onDropbox} onRemote={p.onRemote} />
               <select className="sl-select" value={prefs.sort} onChange={(e) => setPrefs({ sort: e.target.value as SortKey })} aria-label="Sort by">
                 <option value="name">Name</option>
                 <option value="modified">Date</option>
@@ -263,6 +265,12 @@ export function Library(p: Props) {
 
       <section className="sl-lib-main">
         <div className="sl-lib-crumbs">
+          {/* ShotLab (phones): a visible way home (Recent and the sources) without opening the drawer */}
+          {p.mobile && p.onHome && (
+            <button className="sl-ib sl-home" onClick={p.onHome} aria-label="Home" title="Home: recent photos and sources">
+              <Svg d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-6h3v6h5V9.5" />
+            </button>
+          )}
           {p.mobile && (
             <button className="sl-ib" onClick={() => setDrawer(true)} aria-label="Sources and folders" title="Sources and folders">
               <Svg d="M4 6h16M4 12h16M4 18h16" />
@@ -451,7 +459,7 @@ export function Sidebar(p: SidebarProps) {
         <>
           <div className="sl-side-h">Library</div>
           <button className={`sl-src ${p.recentActive ? 'on' : ''}`} onClick={() => (p.onRecent!(), p.close())}>
-            <Svg d="M12 7v5l3 2M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9z" /> Recently edited
+            <Svg d="M12 7v5l3 2M21 12a9 9 0 1 1-9-9 9 9 0 0 1 9 9z" /> Recent
           </button>
         </>
       )}

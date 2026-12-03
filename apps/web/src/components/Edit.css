@@ -200,6 +200,9 @@
 .rt-radial.inv .ring { stroke-dasharray: 8 5; }
 .rt-radial .edge { fill: #fff; stroke: var(--accent); stroke-width: 2; cursor: ew-resize; }
 .rt-spot .ring { fill: rgba(91, 167, 247, 0.12); stroke: rgba(255, 255, 255, 0.7); stroke-width: 1.5; cursor: move; }
+/* ShotLab: the invisible finger-sized grab area around a spot */
+.rt-overlay .grab { fill: transparent; stroke: none; pointer-events: all; cursor: move; }
+.rt-overlay.adding .grab { cursor: crosshair; }
 .rt-spot.on .ring { stroke: var(--sync); stroke-width: 2; }
 .rt-spot .source { fill: transparent; stroke: var(--sync); stroke-width: 1.5; stroke-dasharray: 4 3; cursor: move; }
 .rt-radial .stretch { fill: var(--accent); stroke: #fff; stroke-width: 2; cursor: grab; }

@@ -1,4 +1,6 @@
 // ShotLab: the AI result cache's size policy, free of browser APIs so scripts/ai-cache-check.mjs can run it.
+import { sha256hex } from '../sha256'
+
 export interface CacheEntry { size: number; used: number; w: number; h: number }
 export type CacheIndex = Record<string, CacheEntry>
 
@@ -24,5 +26,5 @@ export async function cacheName(parts: (string | number | Uint8Array)[]): Promis
   const all = new Uint8Array(bufs.reduce((n, b) => n + b.length, 0))
   let o = 0
   for (const b of bufs) (all.set(b, o), (o += b.length))
-  return [...new Uint8Array(await crypto.subtle.digest('SHA-256', all))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  return sha256hex(all)
 }

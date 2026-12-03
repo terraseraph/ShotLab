@@ -1,0 +1,53 @@
+// ShotLab: an icon and a soft colour per setting, so chips and the swipe list can be told apart at a glance.
+// Colours are muted on purpose: amber stays the colour of "selected" and "changed".
+
+interface Look { d: string; c: string }
+
+const L: Record<string, Look> = {
+  // Light: warm to neutral, light to dark
+  exposure: { c: '#f2c55c', d: 'M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
+  contrast: { c: '#cdbdf5', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v18M12 7h4M12 11h6M12 15h6M12 19h3' },
+  highlights: { c: '#f6dd8e', d: 'M4 17h16M7 13a5 5 0 0 1 10 0M12 4v2M5.6 7.6l1.4 1.4M18.4 7.6 17 9' },
+  shadows: { c: '#8fa6ee', d: 'M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z' },
+  whites: { c: '#efeae0', d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM12 9v6M9 12h6' },
+  blacks: { c: '#9aa0aa', d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14ZM9 12h6' },
+  // Colour: each in its own hue
+  temp: { c: '#f39a5b', d: 'M10 13.5V5a2 2 0 1 1 4 0v8.5a4 4 0 1 1-4 0ZM12 9v7' },
+  tint: { c: '#df7ad3', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM6.5 14h11' },
+  vibrance: { c: '#62d2a6', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM18.5 4l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6Z' },
+  saturation: { c: '#f07a7a', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM9 15a3 3 0 0 0 3 3' },
+  hue: { c: '#f58bbf', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v9l7.8 4.5M12 12l-7.8 4.5' },
+  wash: { c: '#eea365', d: 'M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5S14 15 15 15h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8ZM7.5 11h.01M10 7.5h.01M15 7.5h.01' },
+  // Detail & effects: cool blues, effects in their own tints
+  sharpen: { c: '#7cc8f5', d: 'M12 3 21 20H3ZM12 9v5' },
+  clarity: { c: '#a3d4f2', d: 'M12 3 20 12 12 21 4 12ZM12 8v8M8.5 12h7' },
+  glow: { c: '#f6cf7e', d: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4' },
+  vignette: { c: '#b9ae9e', d: 'M3 5h18v14H3zM12 8.5c-3 0-5 1.6-5 3.5s2 3.5 5 3.5 5-1.6 5-3.5-2-3.5-5-3.5Z' },
+  midpoint: { c: '#b9ae9e', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 11.5v1' },
+  feather: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' },
+  nrLuma: { c: '#9fdc82', d: 'M6 6h.01M12 6h.01M18 6h.01M9 10h.01M15 10h.01M6 14h.01M12 14h.01M18 14h.01M9 18h.01M15 18h.01' },
+  nrColor: { c: '#de94d6', d: 'M7 7a2 2 0 1 0 0 .01M17 7a2 2 0 1 0 0 .01M12 12a2 2 0 1 0 0 .01M7 17a2 2 0 1 0 0 .01M17 17a2 2 0 1 0 0 .01' },
+  // Local and brush
+  size: { c: '#c8c8c8', d: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5' },
+  blur: { c: '#93b8f5', d: 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM12 3.5a8.5 8.5 0 1 0 0 17' },
+  stretch: { c: '#c8c8c8', d: 'M12 6c-5 0-9 2.7-9 6s4 6 9 6 9-2.7 9-6-4-6-9-6ZM7 12h10' },
+  angle: { c: '#c8c8c8', d: 'M4 20h16M4 20 16 6M11 20a7 7 0 0 0-2.5-5.4' },
+  bsize: { c: '#c8c8c8', d: 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z' },
+  bstr: { c: '#f2c55c', d: 'M13 3 5 13h6l-1 8 8-10h-6Z' },
+  strength: { c: '#f2c55c', d: 'M13 3 5 13h6l-1 8 8-10h-6Z' },
+  bsoft: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' },
+  soft: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' }
+}
+
+/** The setting's soft colour (a neutral grey for anything without one). */
+export const paramColour = (key: string): string => L[key]?.c ?? '#a9a59d'
+
+export function ParamIcon({ k, size = 14, className = '' }: { k: string; size?: number; className?: string }) {
+  const look = L[k]
+  if (!look) return null
+  return (
+    <svg className={`pi ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={look.c} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={look.d} />
+    </svg>
+  )
+}

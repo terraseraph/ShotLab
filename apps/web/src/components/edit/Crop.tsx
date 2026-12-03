@@ -35,7 +35,7 @@ const setGeo = (r: Recipe, g: Geometry | undefined): Recipe => {
   return n
 }
 
-export function CropPanel({ w, h, recipe, update }: Common) {
+export function CropPanel({ w, h, recipe, update, compact = false }: Common & { compact?: boolean }) {
   const g = recipe.geometry
   const [ow, oh] = orientedSize(g, w, h)
   const original = ow / oh
@@ -49,6 +49,36 @@ export function CropPanel({ w, h, recipe, update }: Common) {
       return setGeo(r, { ...geo, aspect: a, crop: cropForAspect(geo, w, h, a) })
     })
   const px = g?.crop ? `${Math.round(g.crop.w * ow)} × ${Math.round(g.crop.h * oh)}` : `${ow} × ${oh}`
+
+  const rot = (dir: -1 | 1) => (): void => update((r) => setGeo(r, turn(r.geometry, dir)))
+  const flip = (ax: 'h' | 'v') => (): void => update((r) => setGeo(r, mirror(r.geometry, ax)))
+  // ShotLab (phones): one row of icon buttons and aspect chips, then the straighten slider. No headings, no note.
+  if (compact)
+    return (
+      <div className="cr-panel compact">
+        <div className="cr-strip">
+          <button className="cr-ico" onClick={rot(-1)} aria-label="Rotate left" title="Rotate left">
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M4 9a8 8 0 1 1 1.5 7.5" /><path d="M4 4v5h5" /></svg>
+          </button>
+          <button className="cr-ico" onClick={rot(1)} aria-label="Rotate right" title="Rotate right">
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M20 9a8 8 0 1 0-1.5 7.5" /><path d="M20 4v5h-5" /></svg>
+          </button>
+          <button className={`cr-ico ${g?.flipH ? 'on' : ''}`} onClick={flip('h')} aria-label="Flip left to right" aria-pressed={!!g?.flipH} title="Flip H">
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3v18" strokeDasharray="2 2" /><path d="M9 6 3 18h6zM15 6l6 12h-6z" /></svg>
+          </button>
+          <button className={`cr-ico ${g?.flipV ? 'on' : ''}`} onClick={flip('v')} aria-label="Flip top to bottom" aria-pressed={!!g?.flipV} title="Flip V">
+            <svg viewBox="0 0 24 24" aria-hidden><path d="M3 12h18" strokeDasharray="2 2" /><path d="M6 9 18 3v6zM6 15l12 6v-6z" /></svg>
+          </button>
+          <span className="cr-sep" aria-hidden />
+          {ASPECTS.map((a) => (
+            <button key={a.label} className={`cr-asp ${chosen(a.value) ? 'on' : ''}`} onClick={() => pick(a.value)}>
+              {a.label}
+            </button>
+          ))}
+        </div>
+        <Slider label={`Straighten · ${px}`} value={g?.angle ?? 0} min={-45} max={45} step={0.1} fmt={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`} onChange={(v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v)))} />
+      </div>
+    )
 
   return (
     <div className="cr-panel">

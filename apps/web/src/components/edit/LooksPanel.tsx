@@ -85,6 +85,7 @@ export function LooksPanel(p: Props) {
   }
   const [popInfo, setPopInfo] = useState(false)
   const [knob, setKnob] = useState<'strength' | 'vignette' | 'pop'>('strength')
+  const [knobOpen, setKnobOpen] = useState(false)
   // The pinned sliders' height, so jumping to a section doesn't land it under them.
   const rootRef = useRef<HTMLDivElement>(null)
   const pinRef = useRef<HTMLDivElement>(null)
@@ -201,27 +202,38 @@ export function LooksPanel(p: Props) {
       {/* ShotLab: the sliders stay pinned at the top while the looks scroll under them. */}
       <div className={`lk-pinned ${p.compact ? 'compact' : ''}`} ref={pinRef}>
       {p.compact ? (() => {
-        // Phones: one chip per control, one slider for the chosen one (like the Light / Colour tools).
+        // Phones: one slim row: the look's controls as small pills (a tap opens one slider under them, a second tap
+        // closes it), then the jumps to each group of looks. Nothing takes room until it's asked for.
         const hasLook = !!(p.applied && p.applied !== 'natural' && p.onStrength)
         const knobs = [
           ...(hasLook ? [{ id: 'strength' as const, label: 'Strength', value: p.strength ?? 100, reset: 100, fmt: (v: number) => `${Math.round(v)}%`, on: p.onStrength! }] : []),
           ...(hasLook && p.onVignette ? [{ id: 'vignette' as const, label: 'Vignette', value: p.vignette ?? 100, reset: 100, fmt: (v: number) => (v === 0 ? 'Off' : `${Math.round(v)}%`), on: p.onVignette }] : []),
-          { id: 'pop' as const, label: 'Colour pop', value: pop, reset: 50, fmt: (v: number) => (v === 0 ? 'Off' : v === 50 ? 'Normal' : `${Math.round(v)}`), on: setPop }
+          { id: 'pop' as const, label: 'Pop', value: pop, reset: 50, fmt: (v: number) => (v === 0 ? 'Off' : v === 50 ? 'Normal' : `${Math.round(v)}`), on: setPop }
         ]
-        const k = knobs.find((x) => x.id === knob) ?? knobs[0]!
+        const k = knobOpen ? knobs.find((x) => x.id === knob) : undefined
         return (
           <section className="lk-sec lk-knobs">
-            <div className="lk-knob-row">
+            <div className="lk-pills">
               {knobs.map((x) => (
-                <button key={x.id} className={`lk-knob ${x.id === k.id ? 'on' : ''}`} onClick={() => setKnob(x.id)} aria-pressed={x.id === k.id}>
-                  <span>{x.label}</span>
-                  <b>{x.fmt(x.value)}</b>
+                <button key={x.id} className={`lk-pill ${x.id === k?.id ? 'on' : ''} ${x.value !== x.reset ? 'changed' : ''}`} onClick={() => (x.id === k?.id ? setKnobOpen(false) : (setKnob(x.id), setKnobOpen(true)))} aria-expanded={x.id === k?.id}>
+                  {x.label} <b>{x.fmt(x.value)}</b>
                 </button>
               ))}
-              <button type="button" className={`lk-info ${popInfo ? 'on' : ''}`} onClick={() => setPopInfo((v) => !v)} aria-expanded={popInfo} aria-label="What these do" title="What these do">?</button>
+              <span className="lk-pill-sep" aria-hidden />
+              {sections.map((g) => (
+                <button key={g.id} className="lk-pill jump" onClick={() => jump(g.id)}>{g.title}</button>
+              ))}
+              {mine.length > 0 && <button className="lk-pill jump" onClick={() => jump('mine')}>My looks</button>}
             </div>
-            <Slider label="" value={k.value} min={0} max={100} reset={k.reset} fmt={k.fmt} onChange={k.on} />
-            {popInfo && <p className="lk-pop-note">Strength: how much of the look. Vignette: how much of the look's own edge darkening. Colour pop: richer reds, magentas, blues and greens in the built-in looks, with skin kept natural (it works on those colour bands, not overall Saturation).</p>}
+            <AnimatePresence initial={false}>
+              {k && (
+                <motion.div className="lk-knob-sl" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.16 }}>
+                  <Slider label={k.id === 'pop' ? 'Colour pop' : k.label} value={k.value} min={0} max={100} reset={k.reset} fmt={k.fmt} onChange={k.on} />
+                  <button type="button" className={`lk-info ${popInfo ? 'on' : ''}`} onClick={() => setPopInfo((v) => !v)} aria-expanded={popInfo} aria-label="What this does" title="What this does">?</button>
+                  {popInfo && <p className="lk-pop-note">Strength: how much of the look. Vignette: how much of the look's own edge darkening. Colour pop: richer reds, magentas, blues and greens in the built-in looks, with skin kept natural (it works on those colour bands, not overall Saturation).</p>}
+                </motion.div>
+              )}
+            </AnimatePresence>
           </section>
         )
       })() : (<>
@@ -242,12 +254,12 @@ export function LooksPanel(p: Props) {
       </section>
       </>)}
       </div>
-      <nav className="lk-jump" aria-label="Look groups">
+      {!p.compact && <nav className="lk-jump" aria-label="Look groups">
         {sections.map((g) => (
           <button key={g.id} onClick={() => jump(g.id)}>{g.title}</button>
         ))}
         {mine.length > 0 && <button onClick={() => jump('mine')}>My looks</button>}
-      </nav>
+      </nav>}
       <section className="lk-sec">
         <div className="lk-h">
           <span>Suggested for this photo</span>

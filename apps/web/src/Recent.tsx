@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import * as recents from './lab/recents'
+import { AddMenu, type AddSources } from './AddMenu'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 
 /**
@@ -11,6 +12,8 @@ interface Props {
   onOpen: (r: RecentFolder | RecentPhoto) => void
   onMenu?: () => void
   fallback: React.ReactNode
+  /** ShotLab: where "+ Add" can open photos from (the sidebar's sources). */
+  sources?: AddSources
 }
 
 const PREFS = 'shotlab.library'
@@ -35,7 +38,7 @@ function writePrefs(patch: { view?: 'icons' | 'details'; size?: number }): void 
 const placeOf = (p: RecentPhoto): string =>
   p.drive ? [recents.cloudName(p.drive), p.drive.label, p.dir].filter(Boolean).join(' / ') : p.folder ? [p.folder.name, p.dir].filter(Boolean).join(' / ') : 'This device'
 
-export function RecentView({ mobile, onOpen, onMenu, fallback }: Props) {
+export function RecentView({ mobile, onOpen, onMenu, fallback, sources }: Props) {
   const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
   const [prefs, setPrefs] = useState(readPrefs)
   const [query, setQuery] = useState('')
@@ -61,10 +64,11 @@ export function RecentView({ mobile, onOpen, onMenu, fallback }: Props) {
           </button>
         )}
         <nav aria-label="Folder">
-          <b>Recently edited</b>
+          <b>Recent</b>
         </nav>
         <span className="sl-lib-meta">{list.photos.length} {list.photos.length === 1 ? 'photo' : 'photos'}</span>
         <div className="sl-lib-right">
+          {sources && <AddMenu {...sources} />}
           {list.photos.length > 0 && (
             <button className="sl-link sl-rec-clear-top" onClick={() => void recents.clear().then(reload)} title="Forget recent photos and folders (nothing is deleted)">
               Clear
@@ -91,7 +95,7 @@ export function RecentView({ mobile, onOpen, onMenu, fallback }: Props) {
       </div>
       <div className="sl-lib-body">
         {photos.length === 0 ? (
-          <p className="sl-lib-empty">{list.photos.length ? 'Nothing matches.' : 'Photos you edit show up here. Open a folder or Google Drive from Sources.'}</p>
+          <p className="sl-lib-empty">{list.photos.length ? 'Nothing matches.' : 'Photos you open show up here. Add some with + Add.'}</p>
         ) : prefs.view === 'icons' ? (
           <div className="sl-lib-icons" style={{ ['--ts' as string]: `${mobile ? 104 : prefs.size}px` }}>
             {photos.map((p) => (
@@ -99,7 +103,7 @@ export function RecentView({ mobile, onOpen, onMenu, fallback }: Props) {
             ))}
           </div>
         ) : (
-          <div className="sl-details" role="table" aria-label="Recently edited photos">
+          <div className="sl-details" role="table" aria-label="Recent photos">
             <div className="sl-dt-row sl-dt-head sl-dt-recent" role="row">
               <span />
               <span className="sl-th">Name</span>

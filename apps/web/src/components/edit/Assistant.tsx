@@ -34,6 +34,9 @@ interface Props {
   /** ShotLab: the Denoise chip: a click toggles it, or opens `panel` when there's a choice to make first. */
   denoise?: { on: boolean; busy?: boolean; status?: string; title: string; onToggle?: () => void; panel?: React.ReactNode }
   mobile: boolean
+  /** ShotLab (phones): shown as its own tool tab: suggestions inline under the ask box, nothing pops over the photo, and
+   * tapping a chip never focuses the text box (so the keyboard stays down). */
+  inline?: boolean
   toast: (t: string, tone?: 'error' | 'info') => void
 }
 
@@ -106,7 +109,8 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
   /** The user's own suggestions (saved on the ShotDrop computer), and the new-suggestion form. */
   const [mine, setMine] = useState<Chip[]>([])
   const [draft, setDraft] = useState<{ label: string; ask: string } | null>(null)
-  const [pop, setPop] = useState<'none' | 'suggest' | 'history' | 'settings' | 'denoise'>('none')
+  const closed = p.inline ? 'suggest' : 'none'
+  const [pop, setPop] = useState<'none' | 'suggest' | 'history' | 'settings' | 'denoise'>(closed)
   const [hideLast, setHideLast] = useState<number | null>(null)
   const [provider, setProvider] = useState<'anthropic' | 'nous'>('anthropic')
   const [key, setKey] = useState('')
@@ -149,13 +153,13 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
 
   // Close the popover on a click elsewhere.
   useEffect(() => {
-    if (pop === 'none') return
+    if (pop === 'none' || p.inline) return
     const off = (e: PointerEvent): void => {
-      if (!bar.current?.contains(e.target as Node)) setPop('none')
+      if (!bar.current?.contains(e.target as Node)) setPop(closed)
     }
     window.addEventListener('pointerdown', off)
     return () => window.removeEventListener('pointerdown', off)
-  }, [pop])
+  }, [pop, closed, p.inline])
   useEffect(() => {
     if (pop === 'history') list.current?.scrollTo({ top: list.current.scrollHeight })
   }, [pop, p.turns.length])
@@ -169,7 +173,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
     p.onAsk(v || (full ? 'Auto edit' : 'Make the changes noted at the pins'), full, passes)
     setText('')
     setPicked([])
-    setPop('none')
+    setPop(closed)
     setHideLast(null)
     input.current?.blur()
   }
@@ -207,7 +211,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
     try {
       p.onKeys(await api.setAiKey(provider, key))
       setKey('')
-      setPop('none')
+      setPop(closed)
       p.toast('Key saved on this computer')
     } catch (e) {
       p.toast((e as Error).message, 'error')
@@ -215,7 +219,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
   }
 
   return (
-    <div className={`ab ${p.mobile ? 'mobile' : ''}`} ref={bar}>
+    <div className={`ab ${p.mobile ? 'mobile' : ''} ${p.inline ? 'inline' : ''}`} ref={bar}>
       <AnimatePresence initial={false}>
         {pop !== 'none' && pop !== 'denoise' && (
           <motion.div
@@ -227,7 +231,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
             // Keep the ask box focused while clicking chips here, but let dropdowns and text fields take the press
             // (cancelling it stopped the Model dropdown from opening).
             onPointerDown={(e) => {
-              if (!(e.target as HTMLElement).closest('select, input, textarea')) e.preventDefault()
+              if (!p.inline && !(e.target as HTMLElement).closest('select, input, textarea')) e.preventDefault()
             }}
           >
             {pop === 'suggest' && (
@@ -236,7 +240,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
                   <button className="ab-chip primary" disabled={!p.ready || p.busy || none} onClick={() => send(text, true)} title="A full grade and retouch, with review passes, following anything picked or typed">
                     <Sparkle /> Auto edit
                   </button>
-                  <button className="ab-chip" disabled={!p.ready || p.busy} onClick={() => { setPop('none'); p.onAuto() }} title="Colour cast and exposure, without AI">Quick fix</button>
+                  <button className="ab-chip" disabled={!p.ready || p.busy} onClick={() => { setPop(closed); p.onAuto() }} title="Colour cast and exposure, without AI">Quick fix</button>
                 </div>
                 <div className="ab-groups">
                   <div className="ab-group">
@@ -401,7 +405,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
         {/* ShotLab: AI Denoise sits apart from the chat (left of a divider) and opens its own small panel. */}
         {p.denoise && (
           <>
-            <button type="button" className={`ab-btn ab-denoise ${p.denoise.on ? 'on' : ''} ${pop === 'denoise' ? 'open' : ''}`} onClick={() => (p.denoise?.panel ? setPop((x) => (x === 'denoise' ? 'none' : 'denoise')) : (setPop('none'), p.denoise?.onToggle?.()))} title={p.denoise.title} aria-pressed={p.denoise.panel ? undefined : p.denoise.on} aria-expanded={p.denoise.panel ? pop === 'denoise' : undefined}>
+            <button type="button" className={`ab-btn ab-denoise ${p.denoise.on ? 'on' : ''} ${pop === 'denoise' ? 'open' : ''}`} onClick={() => (p.denoise?.panel ? setPop((x) => (x === 'denoise' ? closed : 'denoise')) : (setPop(closed), p.denoise?.onToggle?.()))} title={p.denoise.title} aria-pressed={p.denoise.panel ? undefined : p.denoise.on} aria-expanded={p.denoise.panel ? pop === 'denoise' : undefined}>
               <span className={`ab-dn-dot ${p.denoise.busy ? 'busy' : p.denoise.on ? 'on' : ''}`} aria-hidden />
               {p.mobile ? (
                 <svg width="15" height="15" viewBox="0 0 16 16" aria-label="AI Denoise"><g fill="currentColor"><circle cx="3" cy="3" r="1.2" /><circle cx="8" cy="4" r="1.2" /><circle cx="13" cy="3" r="1.2" /><circle cx="5" cy="8" r="1.2" /><circle cx="11" cy="8.5" r="1.2" /><circle cx="3" cy="13" r="1.2" /><circle cx="8" cy="12" r="1.2" /><circle cx="13" cy="13" r="1.2" /></g></svg>
@@ -432,10 +436,11 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
           value={text}
           onChange={(e) => setText(e.target.value)}
           onFocus={() => setPop((x) => (none ? 'settings' : x === 'none' ? 'suggest' : x))}
+          enterKeyHint="send"
           onClick={() => none && setPop('settings')}
           onKeyDown={(e) => {
             if (e.key === 'Escape') {
-              setPop('none')
+              setPop(closed)
               input.current?.blur()
               e.stopPropagation()
             }
@@ -457,11 +462,11 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
             Auto edit
           </button>
         )}
-        <button type="button" className={`ab-btn ${pop === 'history' ? 'on' : ''}`} onClick={() => setPop((x) => (x === 'history' ? 'none' : 'history'))} title="Conversation" aria-label="Conversation">
+        <button type="button" className={`ab-btn ${pop === 'history' ? 'on' : ''}`} onClick={() => setPop((x) => (x === 'history' ? closed : 'history'))} title="Conversation" aria-label="Conversation">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M4 5h16v11H8l-4 4Z" /></svg>
           {shown > 0 && <span className="ab-n">{shown}</span>}
         </button>
-        <button type="button" className={`ab-btn ${pop === 'settings' ? 'on' : ''}`} onClick={() => setPop((x) => (x === 'settings' ? 'none' : 'settings'))} title="AI settings" aria-label="AI settings">
+        <button type="button" className={`ab-btn ${pop === 'settings' ? 'on' : ''}`} onClick={() => setPop((x) => (x === 'settings' ? closed : 'settings'))} title="AI settings" aria-label="AI settings">
           <Icon name="settings" size={14} />
         </button>
         <button className="ab-send" type="submit" disabled={!p.ready || p.busy || none || (!text.trim() && !picked.length && !p.pins?.length)} aria-label="Send">

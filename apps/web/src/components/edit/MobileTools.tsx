@@ -1,7 +1,9 @@
-import { useRef, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { motion } from 'motion/react'
 import { planSpot, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, type Radial, type Recipe, type Sampler, type Spot } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Eye } from './Eye'
+import { ParamIcon } from './ParamIcon'
 import { Ruler, type DialParam } from './Dial'
 import type { Adding, Brush, Sel } from './Retouch'
 
@@ -19,6 +21,7 @@ function Chip({ p, on, onSel }: { p: DialParam; on: boolean; onSel: () => void }
       role="tab"
       aria-selected={on}
       className={`dl-chip ${on ? 'on' : ''} ${changed ? 'changed' : ''}`}
+      data-key={p.key}
       onClick={() => {
         const now = performance.now()
         if (on && now - t.current < 400 && changed) p.onChange(p.reset ?? 0)
@@ -26,7 +29,8 @@ function Chip({ p, on, onSel }: { p: DialParam; on: boolean; onSel: () => void }
         onSel()
       }}
     >
-      <span className="dl-chip-l">{p.label}</span>
+      {on && <motion.span layoutId="mt-chip-hl" className="mt-chip-hl" transition={{ type: 'spring', visualDuration: 0.22, bounce: 0.15 }} />}
+      <span className="dl-chip-l"><ParamIcon k={p.key} size={13} />{p.label}</span>
       <span className="dl-chip-v">{(p.fmt ?? fmtDefault)(p.value)}</span>
     </button>
   )
@@ -35,20 +39,29 @@ function Chip({ p, on, onSel }: { p: DialParam; on: boolean; onSel: () => void }
 export function MobileAdjust({ params, sel, onSel, lead, actions, hint }: { params: DialParam[]; sel: string; onSel: (k: string) => void; lead?: ReactNode; actions?: ReactNode; hint?: string }) {
   const p = params.find((x) => x.key === sel) ?? params[0]
   const changed = p && p.value !== (p.reset ?? 0)
+  // A swipe on the photo can choose a chip that is scrolled out of view: bring it to the middle of the strip.
+  const strip = useRef<HTMLDivElement>(null)
+  const key = p?.key
+  useEffect(() => {
+    const c = strip.current, el = c?.querySelector<HTMLElement>(`[data-key="${key}"]`)
+    if (!c || !el) return
+    const want = el.offsetLeft - (c.clientWidth - el.offsetWidth) / 2
+    c.scrollTo({ left: Math.max(0, want), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+  }, [key])
   return (
     <div className="mt">
-      <div className="mt-chips" role="tablist">
+      <motion.div layoutScroll className="mt-chips" role="tablist" ref={strip}>
         {lead}
         {params.map((x) => (
           <Chip key={x.key} p={x} on={x.key === p?.key} onSel={() => onSel(x.key)} />
         ))}
         {actions}
-      </div>
+      </motion.div>
       {hint && <p className="mt-hint">{hint}</p>}
       {p && (
         <>
           <div className="mt-read">
-            <span className="mt-name">{p.label}{p.eye && <Eye eye={p.eye} className="sl-eye" />}</span>
+            <span className="mt-name"><ParamIcon k={p.key} size={14} />{p.label}{p.eye && <Eye eye={p.eye} className="sl-eye" />}</span>
             <b className={changed ? 'changed' : ''}>{(p.fmt ?? fmtDefault)(p.value)}</b>
             <button className="mt-reset" disabled={!changed} onClick={() => p.onChange(p.reset ?? 0)} aria-label={`Reset ${p.label}`}>Reset</button>
           </div>

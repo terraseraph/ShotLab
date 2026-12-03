@@ -57,7 +57,7 @@ export interface RecentPhoto {
 
 const KEY = 'recents'
 const MAX_FOLDERS = 8
-const MAX_PHOTOS = 24
+const MAX_PHOTOS = 60
 /** Copies kept for browsers without file handles: the newest ones up to this many bytes, and none bigger than COPY_MAX. */
 const COPY_BUDGET = 1 << 30
 const COPY_MAX = 200 << 20

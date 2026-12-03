@@ -1,0 +1,467 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import type { DialParam } from './Dial'
+import { ParamIcon, paramColour } from './ParamIcon'
+import { Eye } from './Eye'
+
+// ShotLab: the phone editor ("I" in the mockups). The photo takes the screen; drag on it sideways for the value and up
+// or down for the setting. A strip of settings on the right, a readout and a curved slider (or a quarter arc in a
+// bottom corner) above one row of groups, and a drawer for everything else. The classic editor is still a setting away.
+
+export type ImGroupId = 'looks' | 'light' | 'colour' | 'detail' | 'effects' | 'retouch' | 'crop' | 'ai'
+export type SliderPos = 'center' | 'right' | 'left'
+
+export const IM_GROUPS: { id: ImGroupId; label: string; icon: string }[] = [
+  { id: 'looks', label: 'Looks', icon: 'M4 6h11v11H4zM9 3h11v11' },
+  { id: 'light', label: 'Light', icon: 'M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
+  { id: 'colour', label: 'Colour', icon: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z' },
+  { id: 'detail', label: 'Detail', icon: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4' },
+  { id: 'effects', label: 'Effects', icon: 'M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
+  { id: 'retouch', label: 'Retouch', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
+  { id: 'crop', label: 'Crop', icon: 'M7 3v14h14M3 7h14v14' },
+  { id: 'ai', label: 'AI', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
+]
+/** Groups with a list of settings (the others open a panel or a drawer). */
+export const SLIDER_GROUPS: ImGroupId[] = ['light', 'colour', 'detail', 'effects']
+
+/** Colour tracks, low → high, for settings that lean somewhere. */
+const TRACKS: Record<string, string[]> = {
+  temp: ['#4a7fd4', '#d8d8d8', '#e3b23c'],
+  tint: ['#4caf6a', '#d8d8d8', '#c255c9'],
+  hue: ['#e05a5a', '#e0c95a', '#5ae07a', '#5ac8e0', '#7a5ae0', '#e05ac8'],
+  saturation: ['#8a8a8a', '#f07a7a'],
+  vibrance: ['#8a8a8a', '#62d2a6'],
+  exposure: ['#141414', '#f4f4f4'],
+  highlights: ['#5a5a5a', '#fafafa'],
+  shadows: ['#000000', '#8c8c8c'],
+  whites: ['#9a9a9a', '#ffffff'],
+  blacks: ['#000000', '#6a6a6a'],
+  glow: ['#3a3a3a', '#fff1cf']
+}
+
+const fmtDefault = (v: number): string => (v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`)
+export const fmtP = (p: DialParam, v = p.value): string => (p.fmt ?? fmtDefault)(v)
+const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v))
+const snap = (p: DialParam, v: number): number => { const s = p.step ?? 1; return clamp(Math.round(v / s) * s, p.min, p.max) }
+const buzz = (ms: number): void => void navigator.vibrate?.(ms)
+const Svg = ({ d, size = 20 }: { d: string; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+)
+
+// ---------------------------------------------------------------- the strip of settings (right, or left)
+const meas = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
+
+export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom }: {
+  params: DialParam[]
+  sel: string
+  /** Settings switched off (tapped again: they come back to this value). */
+  off: Record<string, number>
+  onPick: (key: string) => void
+  /** names: every name shown (switching setting); quiet: icons only (a value is being dragged). */
+  mode: 'idle' | 'names' | 'quiet'
+  side: 'right' | 'left'
+  top: number
+  bottom: number
+}) {
+  // Names show for a moment whenever the group changes, then fold to icons (the chosen one keeps its name).
+  const [flash, setFlash] = useState(true)
+  const sig = params.map((p) => p.key).join('|')
+  useEffect(() => {
+    setFlash(true)
+    const t = setTimeout(() => setFlash(false), 1500)
+    return () => clearTimeout(t)
+  }, [sig])
+  const wasNames = useRef(false)
+  useEffect(() => {
+    if (mode === 'names') wasNames.current = true
+    else if (wasNames.current) {
+      wasNames.current = false
+      setFlash(true)
+      const t = setTimeout(() => setFlash(false), 1200)
+      return () => clearTimeout(t)
+    }
+  }, [mode])
+  // One width for every name in the group, so the strip stays even.
+  const nmw = useMemo(() => {
+    if (!meas) return 96
+    let w = 0
+    for (const p of params) {
+      meas.font = '500 12.5px system-ui'
+      const a = meas.measureText(p.label).width
+      meas.font = '11.5px monospace'
+      w = Math.max(w, a + 10 + meas.measureText(fmtP(p) + '0').width)
+    }
+    return Math.ceil(w)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sig, params.map((p) => fmtP(p)).join('|')])
+  const box = useRef<HTMLDivElement>(null)
+  // keep the chosen setting in view when the strip scrolls
+  useEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>('.ims-i.on')
+    const b = box.current
+    if (!el || !b || b.scrollHeight <= b.clientHeight) return
+    b.scrollTo({ top: el.offsetTop - b.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' })
+  }, [sel])
+  return (
+    <div
+      ref={box}
+      className={`ims ${side} ${mode === 'quiet' ? 'quiet' : ''} ${mode === 'names' || flash ? 'names' : ''}`}
+      style={{ ['--nmw' as string]: `${nmw}px`, top, maxHeight: Math.max(120, bottom - top) }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {params.map((p) => {
+        const changed = p.value !== (p.reset ?? 0)
+        return (
+          <button key={p.key} className={`ims-i ${p.key === sel ? 'on' : ''} ${changed ? 'chg' : ''} ${off[p.key] !== undefined ? 'off' : ''}`} onClick={() => onPick(p.key)} aria-pressed={p.key === sel} aria-label={`${p.label} ${fmtP(p)}`}>
+            <span className="nm">
+              <span>{p.label}</span>
+              <b>{fmtP(p)}</b>
+            </span>
+            <span className="ic"><ParamIcon k={p.key} size={18} /></span>
+            {changed && <i className="dot" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- − / + with typing (tap the value)
+function Stepper({ p, x, y, onClose }: { p: DialParam; x: number; y: number; onClose: () => void }) {
+  const [typing, setTyping] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const rearm = (): void => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(onClose, 3500)
+  }
+  useEffect(() => {
+    rearm()
+    return () => clearTimeout(timer.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const step = p.step ?? 1
+  const nudge = (d: number): void => {
+    const nv = snap(p, p.value + d * step)
+    if (nv !== p.value) { p.onChange(nv); buzz(nv === (p.reset ?? 0) ? 16 : 5) }
+    rearm()
+  }
+  return (
+    <div className="ims-step" style={{ left: clamp(x, 92, window.innerWidth - 92), top: y }} onPointerDown={(e) => e.stopPropagation()}>
+      <button onClick={() => nudge(-1)} aria-label={`Less ${p.label}`}>−</button>
+      {typing ? (
+        <span>
+          <small>{p.label}</small>
+          <input
+            autoFocus
+            type="number"
+            inputMode="decimal"
+            step={step}
+            defaultValue={p.value}
+            aria-label={p.label}
+            onFocus={(e) => { clearTimeout(timer.current); e.currentTarget.select() }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur()
+              if (e.key === 'Escape') { setTyping(false); rearm() }
+            }}
+            onBlur={(e) => {
+              const v = Number(e.currentTarget.value)
+              if (e.currentTarget.value.trim() !== '' && Number.isFinite(v)) p.onChange(snap(p, v))
+              setTyping(false)
+              rearm()
+            }}
+          />
+        </span>
+      ) : (
+        <span role="button" tabIndex={0} onClick={() => { setTyping(true); clearTimeout(timer.current) }} title="Type a value">
+          <small>{p.label}</small>
+          {fmtP(p)}
+        </span>
+      )}
+      <button onClick={() => nudge(1)} aria-label={`More ${p.label}`}>+</button>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- the sliders
+function stops(p: DialParam): string[] | null {
+  return TRACKS[p.key] ?? null
+}
+function useWidth(ref: React.RefObject<HTMLElement | null>): number {
+  const [w, setW] = useState(0)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setW(el.clientWidth))
+    ro.observe(el)
+    setW(el.clientWidth)
+    return () => ro.disconnect()
+  }, [ref])
+  return w
+}
+
+/** A loupe: a magnified ruler around the value, shown in fine mode. */
+function Loupe({ p, x, y }: { p: DialParam; x: number; y: number }) {
+  const v = p.value, step = p.step ?? 1, ppu = 9 / step
+  const ticks: ReactNode[] = []
+  for (let i = -9; i <= 9; i++) {
+    const t = Math.round(v / step + i) * step
+    if (t < p.min || t > p.max) continue
+    const xx = 75 + ((t - v) / step) * (ppu * step), n = Math.round(t / step), big = n % 5 === 0, z = Math.abs(t - (p.reset ?? 0)) < step / 2
+    ticks.push(<line key={i} x1={xx} y1={z ? 8 : big ? 12 : 17} x2={xx} y2={30} stroke={z ? '#fff' : 'rgba(255,255,255,0.5)'} strokeWidth={z ? 2.5 : 1.4} />)
+    if (big) ticks.push(<text key={`t${i}`} x={xx} y={42} textAnchor="middle" fontSize="9" fill="#8a867e" fontFamily="monospace">{fmtP(p, t)}</text>)
+  }
+  return (
+    <div className="ims-loupe" style={{ left: clamp(x, 80, window.innerWidth - 80), top: y }}>
+      <svg width="150" height="46" viewBox="0 0 150 46">
+        {ticks}
+        <line x1="75" y1="4" x2="75" y2="32" stroke={paramColour(p.key)} strokeWidth="3" strokeLinecap="round" />
+      </svg>
+    </div>
+  )
+}
+
+type DragState = { base: number; acc: number; last: number; y: number; fine: boolean }
+
+/** The curved slider across the bottom: the whole range; tap to jump, drag to slide, lift the thumb up for fine. */
+function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void }) {
+  const box = useRef<HTMLDivElement>(null)
+  const W = useWidth(box)
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null)
+  const x0 = 30, x1 = Math.max(x0 + 1, W - 30), R = W * 1.25, cx = W / 2, cy = 16 + R
+  const yAt = (x: number): number => cy - Math.sqrt(Math.max(0, R * R - (x - cx) * (x - cx)))
+  const xOf = (v: number): number => x0 + (x1 - x0) * ((v - p.min) / (p.max - p.min))
+  const path = (a: number, b: number): string => {
+    let d = ''
+    for (let i = 0; i <= 36; i++) { const x = a + (b - a) * (i / 36); d += `${i ? 'L' : 'M'}${x.toFixed(1)},${yAt(x).toFixed(1)}` }
+    return d
+  }
+  const reset = p.reset ?? 0, tr = stops(p), col = paramColour(p.key), xv = xOf(p.value), xz = xOf(reset)
+  const id = `imtrk-${p.key}`
+  const down = (e: React.PointerEvent): void => {
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const r = box.current!.getBoundingClientRect(), x = e.clientX - r.left
+    let base = p.value
+    if (Math.abs(x - xv) > 26) { base = snap(p, p.min + (p.max - p.min) * ((x - x0) / (x1 - x0))); p.onChange(base); buzz(8) }
+    setDrag({ base, acc: 0, last: e.clientX, y: e.clientY, fine: false })
+    onDrag(true)
+  }
+  const move = (e: React.PointerEvent): void => {
+    if (!drag) return
+    const fine = drag.y - e.clientY > 44
+    if (fine !== drag.fine) buzz(fine ? 12 : 6)
+    const acc = drag.acc + ((e.clientX - drag.last) / ((x1 - x0) / (p.max - p.min))) * (fine ? 0.12 : 1)
+    const nv = snap(p, drag.base + acc)
+    if (nv !== p.value) { if (nv === reset || Math.floor(nv / 10) !== Math.floor(p.value / 10)) buzz(nv === reset ? 16 : 4); p.onChange(nv) }
+    setDrag({ ...drag, acc, last: e.clientX, fine })
+    const r = box.current!.getBoundingClientRect()
+    setLoupe(fine ? { x: e.clientX, y: r.top + yAt(clamp(e.clientX - r.left, x0, x1)) - 66 } : null)
+  }
+  const up = (): void => { setDrag(null); setLoupe(null); onDrag(false) }
+  return (
+    <div className="ims-arc" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      {W > 0 && (
+        <svg width={W} height={64} viewBox={`0 0 ${W} 64`}>
+          <defs>
+            <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={x0} y1="0" x2={x1} y2="0">
+              {(tr ?? ['#3a3a3e', '#3a3a3e']).map((c, i, a) => <stop key={i} offset={i / (a.length - 1)} stopColor={c} />)}
+            </linearGradient>
+          </defs>
+          <path className="trk" d={path(x0, x1)} stroke={`url(#${id})`} opacity={tr ? 0.5 : 1} />
+          {Math.abs(xv - xz) > 0.5 && <path className="trk" d={path(Math.min(xv, xz), Math.max(xv, xz))} stroke={tr ? `url(#${id})` : col} />}
+          <line className="zt" x1={xz} y1={yAt(xz) - 11} x2={xz} y2={yAt(xz) + 11} />
+          <text className="et" x={x0 - 4} y={yAt(x0) - 13} textAnchor="start">{fmtP(p, p.min)}</text>
+          <text className="et" x={x1 + 4} y={yAt(x1) - 13} textAnchor="end">{fmtP(p, p.max)}</text>
+          <circle className="knob" cx={xv} cy={yAt(xv)} r={drag ? 15 : 12} stroke={col} />
+        </svg>
+      )}
+      {loupe && <Loupe p={p} x={loupe.x} y={loupe.y} />}
+    </div>
+  )
+}
+
+/** The slider as a quarter circle round a bottom corner, by the thumb (low near the bar, high at the top). */
+function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left'; onDrag: (on: boolean) => void }) {
+  const R = Math.min(168, window.innerWidth * 0.45), S = R + 26
+  const right = side === 'right'
+  // the arc's centre is the panel's top corner; this box is the square above it
+  const C = { x: right ? S - 2 : 2, y: S - 2 }
+  const at = (t: number): { x: number; y: number; a: number } => { const a = right ? Math.PI + (t * Math.PI) / 2 : (-t * Math.PI) / 2; return { x: C.x + Math.cos(a) * R, y: C.y + Math.sin(a) * R, a } }
+  const tOf = (x: number, y: number): number => { let a = Math.atan2(y - C.y, x - C.x); if (right) { if (a < 0) a += 2 * Math.PI; return (a - Math.PI) / (Math.PI / 2) } return -a / (Math.PI / 2) }
+  const path = (t0: number, t1: number): string => { let d = ''; for (let i = 0; i <= 40; i++) { const q = at(t0 + (t1 - t0) * (i / 40)); d += `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}` } return d }
+  const box = useRef<SVGSVGElement>(null)
+  const [drag, setDrag] = useState<(DragState & { lastT: number }) | null>(null)
+  const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null)
+  const reset = p.reset ?? 0, t = (p.value - p.min) / (p.max - p.min), tz = (reset - p.min) / (p.max - p.min)
+  const tr = stops(p), col = paramColour(p.key), a0 = at(0), a1 = at(1), kv = at(t), zi = at(tz)
+  const id = `imcrn-${p.key}`
+  const local = (e: React.PointerEvent): { x: number; y: number } => { const r = box.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
+  const down = (e: React.PointerEvent): void => {
+    e.stopPropagation()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const q = local(e), tt = clamp(tOf(q.x, q.y), 0, 1)
+    let base = p.value
+    if (Math.hypot(q.x - kv.x, q.y - kv.y) > 30) { base = snap(p, p.min + (p.max - p.min) * tt); p.onChange(base); buzz(8) }
+    setDrag({ base, acc: 0, last: 0, y: 0, fine: false, lastT: tt })
+    onDrag(true)
+  }
+  const move = (e: React.PointerEvent): void => {
+    if (!drag) return
+    const q = local(e), d = Math.hypot(q.x - C.x, q.y - C.y), tt = tOf(q.x, q.y)
+    const fine = Math.abs(d - R) > 44
+    if (fine !== drag.fine) buzz(fine ? 12 : 6)
+    const acc = drag.acc + (tt - drag.lastT) * (p.max - p.min) * (fine ? 0.12 : 1)
+    const nv = snap(p, drag.base + acc)
+    if (nv !== p.value) { if (nv === reset || Math.floor(nv / 10) !== Math.floor(p.value / 10)) buzz(nv === reset ? 16 : 4); p.onChange(nv) }
+    setDrag({ ...drag, acc, lastT: tt, fine })
+    setLoupe(fine ? { x: e.clientX - (right ? 90 : -90), y: e.clientY - 70 } : null)
+  }
+  const up = (): void => { setDrag(null); setLoupe(null); onDrag(false) }
+  return (
+    <>
+      <svg ref={box} className={`ims-corner ${side}`} width={S} height={S} viewBox={`0 0 ${S} ${S}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        <defs>
+          <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={a0.x} y1={a0.y} x2={a1.x} y2={a1.y}>
+            {(tr ?? ['#3a3a3e', '#3a3a3e']).map((c, i, a) => <stop key={i} offset={i / (a.length - 1)} stopColor={c} />)}
+          </linearGradient>
+        </defs>
+        {/* a wide invisible band takes the touches; the rest of the square lets them through to the photo */}
+        <path className="hit" d={path(-0.05, 1.05)} />
+        <path className="trk" d={path(0, 1)} stroke={`url(#${id})`} opacity={tr ? 0.55 : 1} />
+        {Math.abs(t - tz) > 0.003 && <path className="trk" d={path(Math.min(t, tz), Math.max(t, tz))} stroke={tr ? `url(#${id})` : col} />}
+        <line className="zt" x1={zi.x + Math.cos(zi.a) * 11} y1={zi.y + Math.sin(zi.a) * 11} x2={zi.x - Math.cos(zi.a) * 11} y2={zi.y - Math.sin(zi.a) * 11} />
+        <circle className="knob" cx={kv.x} cy={kv.y} r={drag ? 15 : 12} stroke={col} />
+      </svg>
+      {loupe && <Loupe p={p} x={loupe.x} y={loupe.y} />}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- the bottom panel
+export function ImBottom({ group, onGroup, p, panel, pos, onPos, onSlide, dots, hint }: {
+  group: ImGroupId
+  onGroup: (g: ImGroupId | 'more') => void
+  /** The chosen setting (slider groups). */
+  p: DialParam | null
+  /** Retouch / Crop: their own controls in place of the readout and slider. */
+  panel: ReactNode
+  pos: SliderPos
+  onPos: () => void
+  onSlide: (on: boolean) => void
+  /** Groups with edits (a dot on their button). */
+  dots: Partial<Record<ImGroupId, boolean>>
+  hint?: string
+}) {
+  const [step, setStep] = useState<{ x: number; y: number } | null>(null)
+  useEffect(() => setStep(null), [p?.key])
+  return (
+    <div className="imb" onPointerDown={(e) => e.stopPropagation()}>
+      {p && pos !== 'center' && !panel && <CornerSlider p={p} side={pos} onDrag={onSlide} />}
+      {panel ?? (
+        <>
+          <div className="imb-read">
+            <button className="imb-pos" onClick={onPos} aria-label="Move the slider" title="Slider: across the bottom, or in the right or left corner">
+              <Svg d="M7 16l-4-4 4-4M17 8l4 4-4 4M3 12h18" size={16} />
+            </button>
+            {p ? (
+              <>
+                <span className="l"><ParamIcon k={p.key} size={16} />{p.label}</span>
+                <button
+                  className={`v ${p.value !== (p.reset ?? 0) ? 'chg' : ''}`}
+                  onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setStep({ x: r.left + r.width / 2, y: r.top - 6 }) }}
+                  aria-label={`${p.label} ${fmtP(p)}: tap to type`}
+                >
+                  {fmtP(p)}
+                </button>
+                {p.eye ? <Eye eye={p.eye} className="imb-eye" /> : <span className="imb-eye-sp" />}
+              </>
+            ) : (
+              <span className="hint">{hint ?? 'Pick a setting on the right'}</span>
+            )}
+          </div>
+          {p && pos === 'center' && <ArcSlider p={p} onDrag={onSlide} />}
+        </>
+      )}
+      <nav className="imb-bar" aria-label="Edit groups">
+        {IM_GROUPS.map((g) => (
+          <span key={g.id} className="imb-gw">
+            <button className={g.id === group ? 'on' : ''} onClick={() => onGroup(g.id)} aria-pressed={g.id === group}>
+              <Svg d={g.icon} />
+              {g.label}
+              {dots[g.id] && <i className="dot" />}
+            </button>
+            {g.id === 'looks' && <span className="sep" aria-hidden />}
+          </span>
+        ))}
+        <span className="imb-gw">
+          <button onClick={() => onGroup('more')}>
+            <Svg d="M5 12h.01M12 12h.01M19 12h.01" />
+            More
+          </button>
+        </span>
+      </nav>
+      {step && p && <Stepper key={p.key} p={p} x={step.x} y={step.y} onClose={() => setStep(null)} />}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- the drawer and the edits list
+export function ImDrawer({ open, title, onClose, children }: { open: boolean; title?: string; onClose: () => void; children: ReactNode }) {
+  const drag = useRef<number | null>(null)
+  const [dy, setDy] = useState(0)
+  return (
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div className="imd-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+          <motion.div className="imd" role="dialog" aria-label={title} initial={{ y: '105%' }} animate={{ y: dy }} exit={{ y: '105%' }} transition={dy ? { duration: 0 } : { type: 'spring', visualDuration: 0.36, bounce: 0.15 }}>
+            <div
+              className="imd-h"
+              onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = e.clientY }}
+              onPointerMove={(e) => drag.current !== null && setDy(Math.max(0, e.clientY - drag.current))}
+              onPointerUp={() => { if (dy > 70) onClose(); drag.current = null; setDy(0) }}
+              onPointerCancel={() => { drag.current = null; setDy(0) }}
+            >
+              <i />
+            </div>
+            <div className="imd-b">{children}</div>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  )
+}
+
+export function ImEdits({ items, off, onToggle, onResetAll }: {
+  items: { group: string; p: DialParam }[]
+  off: Record<string, number>
+  onToggle: (p: DialParam) => void
+  onResetAll: () => void
+}) {
+  const shown = items.filter(({ p }) => p.value !== (p.reset ?? 0) || off[p.key] !== undefined)
+  if (!shown.length) return <p className="imd-none">Nothing changed yet. Edits you make show up here, each with its own slider.</p>
+  return (
+    <div className="ime">
+      {shown.map(({ group, p }) => {
+        const isOff = off[p.key] !== undefined
+        return (
+          <div key={p.key} className={`ime-r ${isOff ? 'off' : ''}`}>
+            <button className="tg" onClick={() => onToggle(p)} aria-label={`Switch ${p.label} ${isOff ? 'on' : 'off'}`}>
+              <ParamIcon k={p.key} size={18} />
+              <span>{p.label}<small>{group}</small></span>
+            </button>
+            <b>{isOff ? `${fmtP(p, off[p.key]!)} off` : fmtP(p)}</b>
+            <button className="x" onClick={() => p.onChange(p.reset ?? 0)} aria-label={`Reset ${p.label}`}>
+              <Svg d="M6 6l12 12M18 6 6 18" size={14} />
+            </button>
+            <input className="sl" type="range" min={p.min} max={p.max} step={p.step ?? 1} value={isOff ? off[p.key] : p.value} onChange={(e) => p.onChange(Number(e.target.value))} aria-label={p.label} />
+          </div>
+        )
+      })}
+      <button className="ime-reset" onClick={onResetAll}>Reset all</button>
+    </div>
+  )
+}

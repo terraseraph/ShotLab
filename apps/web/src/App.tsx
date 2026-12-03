@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
-import { ACCEPT, DropboxSource, FileListFolderSource, FolderSource, canPickFolderInput, pathsOfEntry, pathsOfFileList, GoogleDriveSource, PickedFilesSource, RemoteSource, ShotDropSource, canOpenFolders, type Listing, type PhotoSource } from '@shotlab/sources'
+import { ACCEPT, DropboxSource, FileListFolderSource, FolderSource, canPickFolderInput, pathsOfEntry, pathsOfFileList, GoogleDriveSource, PickedFilesSource, RemoteSource, ShotDropSource, canOpenFolders, type Listing, type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
 import { RecentView } from './Recent'
 import { FullscreenButton } from './Fullscreen'
@@ -49,6 +49,45 @@ interface Toast {
 /** Where a Drive folder is, to reopen it from recents (a Picker-chosen root keeps its name). */
 function driveRef(src: GoogleDriveSource, dir: string): recents.DriveRef {
   return { path: dir, ids: src.chain(dir), label: src.label === 'Google Drive' ? undefined : src.label }
+}
+
+/** Adds a photo to the recent list, with a small thumbnail, in whatever way it can be reopened later. */
+async function rememberPhoto(source: PhotoSource, photo: PhotoEntry): Promise<void> {
+  let where: { folder: FileSystemDirectoryHandle; dir: string } | { file: FileSystemFileHandle } | { drive: recents.DriveRef; dir: string } | null = null
+  if (source instanceof FolderSource) where = { folder: source.handle, dir: photo.dir }
+  else if (source instanceof GoogleDriveSource) {
+    const file = source.pickedFiles?.find((f) => f.id === photo.id)
+    where = { drive: file ? { path: '', ids: [], file } : driveRef(source, photo.dir), dir: photo.dir }
+  }
+  else if (source instanceof DropboxSource) where = { drive: { path: photo.dir, ids: [], provider: 'dropbox' }, dir: photo.dir }
+  // ShotLab: only a saved connection can be reopened later
+  else if (source instanceof RemoteSource) {
+    if (source.profileId) where = { drive: { path: photo.dir, ids: [], provider: 'remote', profileId: source.profileId, label: source.label }, dir: photo.dir }
+  }
+  else if (source instanceof PickedFilesSource || source instanceof FileListFolderSource) {
+    const file = source instanceof PickedFilesSource ? source.handleOf(photo) : undefined
+    if (file) where = { file }
+    // No handle (file input or drop without File System Access): keep a copy instead, so it can be reopened.
+    else {
+      try {
+        const b = await source.read(photo)
+        const thumb = await photoImage(source, photo).then((i) => (i ? recents.smallThumb(i) : undefined)).catch(() => undefined)
+        await recents.addCopy(new File([b], photo.name, { type: b.type, lastModified: photo.modified }), thumb)
+      } catch {
+        /* not kept */
+      }
+      return
+    }
+  }
+  if (!where) return
+  const thumb = await photoImage(source, photo).then((b) => (b ? recents.smallThumb(b) : undefined)).catch(() => undefined)
+  await recents.addPhoto({ name: photo.name, thumb, ...where })
+}
+
+/** ShotLab: one photo at a time, so picking many doesn't decode them all at once. */
+let rememberQueue: Promise<void> = Promise.resolve()
+const rememberLater = (source: PhotoSource, photo: PhotoEntry): void => {
+  rememberQueue = rememberQueue.then(() => rememberPhoto(source, photo)).catch(() => undefined)
 }
 
 export function App() {
@@ -113,9 +152,14 @@ export function App() {
   const addFiles = useCallback(
     (files: Iterable<File>, handles?: Map<File, FileSystemFileHandle>) => {
       const src = source instanceof PickedFilesSource ? source : new PickedFilesSource(newId('picked'))
-      const n = src.add(files, handles)
+      const list = [...files]
+      const n = src.add(list, handles)
       if (n === 0) return setError('None of those were photos or videos.')
       void show(src)
+      // ShotLab: picked photos go into Recent straight away (not only once edited), so they can be found again after
+      // the page is closed: a phone's browser can't reopen a picked file by itself.
+      const ids = new Set(list.map((f) => `${f.name}:${f.size}:${f.lastModified}`))
+      void src.list().then((l) => l.photos.filter((ph) => ids.has(ph.id)).slice(0, 60).forEach((ph) => rememberLater(src, ph)))
     },
     [source, show]
   )
@@ -334,37 +378,7 @@ export function App() {
   useEffect(() => {
     if (editing === null || !source) return
     const e = maybeEntry(editing)
-    if (!e) return
-    let where: { folder: FileSystemDirectoryHandle; dir: string } | { file: FileSystemFileHandle } | { drive: recents.DriveRef; dir: string } | null = null
-    if (source instanceof FolderSource) where = { folder: source.handle, dir: e.photo.dir }
-    else if (source instanceof GoogleDriveSource) {
-      const file = source.pickedFiles?.find((f) => f.id === e.photo.id)
-      where = { drive: file ? { path: '', ids: [], file } : driveRef(source, e.photo.dir), dir: e.photo.dir }
-    }
-    else if (source instanceof DropboxSource) where = { drive: { path: e.photo.dir, ids: [], provider: 'dropbox' }, dir: e.photo.dir }
-    // ShotLab: only a saved connection can be reopened later
-    else if (source instanceof RemoteSource) {
-      if (source.profileId) where = { drive: { path: e.photo.dir, ids: [], provider: 'remote', profileId: source.profileId, label: source.label }, dir: e.photo.dir }
-    }
-    else if (source instanceof PickedFilesSource || source instanceof FileListFolderSource) {
-      const file = source instanceof PickedFilesSource ? source.handleOf(e.photo) : undefined
-      if (file) where = { file }
-      // No handle (file input or drop without File System Access): keep a copy instead, so it can be reopened.
-      else
-        void source
-          .read(e.photo)
-          .then(async (b) => {
-            const thumb = await photoImage(source, e.photo).then((i) => (i ? recents.smallThumb(i) : undefined)).catch(() => undefined)
-            await recents.addCopy(new File([b], e.photo.name, { type: b.type, lastModified: e.photo.modified }), thumb)
-          })
-          .catch(() => undefined)
-    }
-    if (!where) return
-    const at = where
-    void photoImage(source, e.photo)
-      .then((b) => (b ? recents.smallThumb(b) : undefined))
-      .catch(() => undefined)
-      .then((thumb) => recents.addPhoto({ name: e.photo.name, thumb, ...at }))
+    if (e) void rememberPhoto(source, e.photo)
   }, [editing, source])
 
   // Dev only: lets automated checks open a folder handle (e.g. the origin-private file system) without a picker.
@@ -552,6 +566,7 @@ export function App() {
             <RecentView
               mobile={mobile}
               onOpen={(r) => void openRecent(r)}
+              sources={{ onPick: () => void pickPhotos(), onFolder: folderOk ? openFolder : undefined, onDrive: () => void openDrive(), onDropbox: dropboxConfigured() ? () => void openDropbox() : undefined, onRemote: desktop ? () => setRemoteOpen(true) : undefined, onShotDrop: () => setSdOpen(true) }}
               fallback={
                 <section className="sl-lib-main sl-lib-start">
                   <Home onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
