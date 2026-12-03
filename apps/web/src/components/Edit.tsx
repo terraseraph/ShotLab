@@ -190,6 +190,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai'>(null)
   const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'center'); return v === 'right' || v === 'left' ? v : 'center' })
   const [imSliding, setImSliding] = useState(false)
+  const [imMore, setImMore] = useState(false)
   const offVals = useRef<Record<string, number>>({})
   const [, bumpOff] = useState(0)
   const [localParam, setLocalParam] = useState('exposure')
@@ -1742,12 +1743,30 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             )}
           </div>
           <div className="ed-top-actions">
+            {im && onClose && (
+              <button className="ed-mini im-back" onClick={onClose} aria-label="Done: back to the photos" title="Done">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 5l-7 7 7 7" /></svg>
+              </button>
+            )}
             <button className="ed-mini" onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" aria-label="Undo">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg>
             </button>
             <button className="ed-mini" onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" /></svg>
             </button>
+            {im && work && (
+              <button
+                className={`ed-mini im-cmp ${before ? 'on' : ''}`}
+                onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setBefore(true) }}
+                onPointerUp={() => setBefore(false)}
+                onPointerCancel={() => setBefore(false)}
+                onContextMenu={(e) => e.preventDefault()}
+                aria-label="Hold to see the original"
+                title="Hold to see the original"
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3v18M5 7h4v10H5zM15 7h4v10h-4z" /></svg>
+              </button>
+            )}
             {/* ShotLab (phones): AI Denoise in the top bar, only for RAW photos (it can't run on anything else). */}
             {mobile && work?.raw && denoiseChip && (
               <div className="ed-dn-wrap">
@@ -1827,7 +1846,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                 )}
               </AnimatePresence>
             </div>
-            {mobile && canShare && !isVideo && (
+            {mobile && canShare && !isVideo && !im && (
               <button className="ed-mini" onClick={() => void runShare()} disabled={!work || !!busy} title="Share to another app" aria-label="Share to another app">
                 {busy === 'share' ? <span className="spin" /> : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" /></svg>}
               </button>
@@ -1869,8 +1888,65 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             {!aiEnabled && <button className="ed-mini" onClick={() => void runAuto()} disabled={!work || !!busy} title="Quick fix: exposure, contrast and white balance from the photo's histogram">Auto</button>}
             <button className="ed-mini ed-resetall" onClick={() => update(() => ({}))} disabled={!edited} title="Remove every edit from this photo">Reset all</button>
             {/* ShotLab: full screen (phones mostly: hides the browser bars) */}
-            <FullscreenButton className="ed-mini" />
-            {mobile && onClose && <button className="tb primary" onClick={onClose}>Done</button>}
+            {!im && <FullscreenButton className="ed-mini" />}
+            {mobile && onClose && !im && <button className="tb primary" onClick={onClose}>Done</button>}
+            {/* ShotLab (new phone editor): everything else lives behind ⋯ */}
+            {im && (
+              <div className="im-more-wrap">
+                <button className={`ed-mini im-more ${imMore ? 'on' : ''}`} onClick={() => setImMore((v) => !v)} aria-expanded={imMore} aria-label="More">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+                </button>
+                <AnimatePresence>
+                  {imMore && (
+                    <>
+                      <div className="im-more-scrim" onPointerDown={() => setImMore(false)} />
+                      <motion.div className="im-more-menu" role="menu" initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.97 }} transition={{ duration: 0.14 }}>
+                        <div className="im-more-head">
+                          <b>{shot.name}</b>
+                          <span className="badge chipx">{work ? (work.raw ? 'RAW' : isVideo ? 'VIDEO' : 'JPEG') : '…'}</span>
+                          {by && <span className={`ep-by ${meta?.by}`}>{by}</span>}
+                        </div>
+                        {versions.length > 0 && (
+                          <div className="im-more-row">
+                            <Versions
+                              versions={versions}
+                              busy={versionBusy}
+                              onSwitch={(vid) => void versionAction(() => api.switchVersion(shot.id, vid))}
+                              onAdd={(name, from) => void versionAction(() => api.addVersion(shot.id, name, from), `New version "${name}"`)}
+                              onRename={(vid, name) => void versionAction(() => api.renameVersion(shot.id, vid, name))}
+                              onDelete={(vid) => void versionAction(() => api.deleteVersion(shot.id, vid))}
+                            />
+                          </div>
+                        )}
+                        {onFlag && (
+                          <button role="menuitem" onClick={() => onFlag(shot.flag === 1 ? 0 : 1)}>
+                            {shot.flag === 1 ? 'Picked' : 'Pick this photo'} <span className="ed-menu-note">{shot.flag === 1 ? 'tap to unpick' : 'for culling'}</span>
+                          </button>
+                        )}
+                        {canShare && !isVideo && (
+                          <button role="menuitem" disabled={!work || !!busy} onClick={() => (setImMore(false), void runShare())}>
+                            Share <span className="ed-menu-note">to another app</span>
+                          </button>
+                        )}
+                        <button role="menuitem" disabled={!edited} onClick={() => (setImMore(false), setImDrawer('looks'))}>
+                          Save as a look <span className="ed-menu-note">in Looks › My looks</span>
+                        </button>
+                        <button role="menuitem" onClick={() => (setImMore(false), document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen?.().catch(() => undefined))}>
+                          Full screen <span className="ed-menu-note">hides the browser bars</span>
+                        </button>
+                        <div className="ed-menu-sep" />
+                        <button role="menuitem" disabled={!edited} onClick={() => (setImMore(false), update(() => ({})))}>
+                          Reset all <span className="ed-menu-note">every edit on this photo</span>
+                        </button>
+                        <button role="menuitem" onClick={() => (setImMore(false), setPhoneUi('classic'))}>
+                          Classic editor <span className="ed-menu-note">the dock and panels</span>
+                        </button>
+                      </motion.div>
+                    </>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
           </div>
         </div>
         <div
@@ -2051,7 +2127,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             </button>
           )}
           {im && touch.hud?.mode === 'val' && touch.hud.fine && <span className="ims-fine">FINE</span>}
-          <div className="ed-canvas-actions" onPointerDown={(e) => e.stopPropagation()}>
+          <div className={`ed-canvas-actions ${im ? 'im-hide' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
             {work && !splitOn && (
               <span className="ed-zoom" role="group" aria-label="Zoom">
                 <button onClick={() => zoomTo(zoom.s / 1.5)} disabled={zoom.s <= 1} aria-label="Zoom out" title="Zoom out (−)">−</button>
