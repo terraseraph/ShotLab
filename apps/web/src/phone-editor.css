@@ -375,3 +375,20 @@
 .ims-i.tool .nm { justify-content: flex-start; }
 .ims-i.tool.on { background: var(--accent); }
 .ims-i.tool.on .ic svg { stroke: var(--accent-ink); }
+/* a setting that belongs to the one above (Vignette's Midpoint / Feather, Tonal focus's two): smaller, tucked in, joined to it */
+.ims-i.sub { height: 34px; margin-right: 12px; }
+.ims-i.sub .ic { width: 32px; height: 32px; }
+.ims-i.sub::before { content: ''; position: absolute; right: -11px; top: -13px; height: calc(50% + 13px); width: 9px; border: solid var(--line-2); border-width: 0 2px 2px 0; border-bottom-right-radius: 9px; pointer-events: none; }
+.ims.left .ims-i.sub { margin-right: 0; margin-left: 12px; }
+.ims.left .ims-i.sub::before { right: auto; left: -11px; border-width: 0 0 2px 2px; border-bottom-right-radius: 0; border-bottom-left-radius: 9px; }
+/* tools at the end of the strip open something instead of holding a value: set apart, outlined, square-ish */
+.ims-i.tool { background: rgba(14, 14, 16, 0.6); border: 1px dashed rgba(255, 255, 255, 0.28); border-radius: 12px; }
+.ims-i.tool.first { margin-top: 10px; }
+/* the colour mixer and grade in a drawer: thick sliders, easy to grab */
+.imd-panel .ep-slider { row-gap: 8px; font-size: 13px; }
+.imd-panel .ep-sl-track { height: 8px; border-radius: 4px; margin: 6px 0; }
+.imd-panel .ep-sl-fill { border-radius: 4px; }
+.imd-panel .ep-sl-track input { inset: -16px 0; }
+.imd-panel .ep-sl-track input::-webkit-slider-runnable-track { height: 40px; }
+.imd-panel .ep-sl-track input::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: 8px; border-width: 3px; }
+.imd-panel .ep-sl-track input::-moz-range-thumb { width: 22px; height: 22px; }

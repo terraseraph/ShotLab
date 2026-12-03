@@ -678,8 +678,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     { key: 'focus', label: 'Tonal focus', value: fr ? RANGES.indexOf(fr.range) + 1 : 0, min: 0, max: 3, reset: 0, fmt: (v) => ['Off', 'Shadows', 'Midtones', 'Highlights'][Math.round(v)], onChange: (v) => setFocus(v < 0.5 ? null : { range: RANGES[Math.round(v) - 1] }), eye: fr ? eyeFor(FOCUS_MODE[fr.range], 0, `${fr.range} (focus)`) : undefined },
     ...(fr
       ? [
-          { key: 'focusDarken', label: 'Darken rest', value: fr.darken, min: 0, max: 100, reset: 60, onChange: (v: number) => setFocus({ darken: v }) },
-          { key: 'focusDesat', label: 'Grey rest', value: fr.desat, min: 0, max: 100, reset: 80, onChange: (v: number) => setFocus({ desat: v }) }
+          { key: 'focusDarken', label: 'Darken rest', value: fr.darken, min: 0, max: 100, reset: 60, onChange: (v: number) => setFocus({ darken: v }), sub: true },
+          { key: 'focusDesat', label: 'Grey rest', value: fr.desat, min: 0, max: 100, reset: 80, onChange: (v: number) => setFocus({ desat: v }), sub: true }
         ]
       : [])
   ]
@@ -689,7 +689,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     light: params.light.map(imWrap),
     colour: params.colour.map(imWrap),
     detail: params.detail.filter((p) => ['sharpen', 'clarity', 'nrLuma', 'nrColor'].includes(p.key)).map(imWrap),
-    effects: [...params.detail.filter((p) => ['glow', 'halation', 'fringe', 'vignette', 'midpoint', 'feather'].includes(p.key)), ...focusParams].map(imWrap)
+    // Vignette's Midpoint and Feather only while there is a vignette, grouped under it (like Tonal focus's two).
+    effects: [
+      ...params.detail.filter((p) => ['glow', 'halation', 'fringe', 'vignette'].includes(p.key)),
+      ...(recipe.vignette?.amount ? params.detail.filter((p) => p.key === 'midpoint' || p.key === 'feather').map((p) => ({ ...p, sub: true })) : []),
+      ...focusParams
+    ].map(imWrap)
   }
   const isSliderGroup = (g: ImGroupId): g is SliderGroup => (SLIDER_GROUPS as string[]).includes(g)
   const imSelOf = (g: SliderGroup): string => (imParams[g].some((p) => p.key === imSel[g]) ? imSel[g] : imParams[g][0]?.key ?? '')
@@ -2239,7 +2244,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               tools={
                 imGroup === 'colour'
                   ? [
-                      { key: 'wbpick', label: 'Pick white', on: picking, run: () => setPicking((v) => !v) },
+                      { key: 'wbpick', label: 'White balance picker', on: picking, run: () => setPicking((v) => !v) },
                       { key: 'mixer', label: 'Mixer & grade', dot: Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length > 0, run: () => setImDrawer('colour') }
                     ]
                   : undefined

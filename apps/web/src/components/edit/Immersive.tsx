@@ -176,7 +176,7 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
         return (
           <motion.button
             key={p.key}
-            className={`ims-i ${p.key === sel ? 'on' : ''} ${changed ? 'chg' : ''} ${off[p.key] !== undefined ? 'off' : ''}`}
+            className={`ims-i ${p.sub ? 'sub' : ''} ${p.key === sel ? 'on' : ''} ${changed ? 'chg' : ''} ${off[p.key] !== undefined ? 'off' : ''}`}
             onClick={() => onPick(p.key)}
             aria-pressed={p.key === sel}
             aria-label={`${p.label} ${fmtP(p)}`}
@@ -198,7 +198,7 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
       {tools.map((t, i) => (
         <motion.button
           key={t.key}
-          className={`ims-i tool ${t.on ? 'on' : ''}`}
+          className={`ims-i tool ${i === 0 ? 'first' : ''} ${t.on ? 'on' : ''}`}
           onClick={t.run}
           aria-pressed={t.on}
           aria-label={t.label}

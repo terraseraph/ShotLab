@@ -13,9 +13,10 @@ export type Provider = 'anthropic' | 'openai' | 'nous'
 export interface AiModel { id: string; provider: Provider; model: string; label: string }
 export interface AiState { providers: Record<Provider, { configured: boolean; fromEnv: boolean }>; models: AiModel[] }
 
-const ANTHROPIC_MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-5']
+// The first is the default: Haiku is quick and cheap, and plenty for slider edits.
+const ANTHROPIC_MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5']
 // Vision models on Nous Portal (same ids as OpenRouter).
-const NOUS_MODELS = ['anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5', 'google/gemini-3.8-flash', 'openai/gpt-6-luna', 'qwen/qwen3.8-flash']
+const NOUS_MODELS = ['anthropic/claude-haiku-5.5', 'deepseek/deepseek-v4.1-flash', 'anthropic/claude-sonnet-5.5', 'google/gemini-3.8-flash', 'openai/gpt-6-luna', 'qwen/qwen3.8-flash']
 const NOUS_URL = 'https://inference-api.nousresearch.com/v1'
 const OPENAI_URL = 'https://api.openai.com/v1'
 // OpenAI's model names change often: the list comes from the user's key when it's saved (newest first).

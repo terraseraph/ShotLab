@@ -17,6 +17,8 @@ export interface DialParam {
   onChange: (v: number) => void
   /** Show what this affects (sliders that work on part of the photo). */
   eye?: EyeState
+  /** Belongs to the setting above it (only there while that one is on): drawn as part of its group. */
+  sub?: boolean
 }
 
 const fmtDefault = (v: number): string => (v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`)
