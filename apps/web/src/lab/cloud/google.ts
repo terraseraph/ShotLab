@@ -7,7 +7,7 @@
  * - **picker** (the public one): the drive.file scope (non-sensitive). Users choose a folder or photos in Google's own
  *   Picker, and ShotLab sees only those and what it creates. On when the build has VITE_GOOGLE_API_KEY.
  * - **full**: the whole-Drive scope (restricted), browsing all of Drive inside ShotLab. Only for test users of the
- *   Google app; on when the build has no API key, or chosen with `?drive=full` (`?drive=picker` switches back).
+ *   Google app; on when the build has no API key, on the dev server, or chosen with `?drive=full` (`?drive=picker` switches back).
  */
 
 export const DRIVE_FULL_SCOPE = 'https://www.googleapis.com/auth/drive'
@@ -32,10 +32,13 @@ const MODE_KEY = 'shotlab.google.mode'
 export type DriveMode = 'picker' | 'full'
 export function driveMode(): DriveMode {
   if (!apiKey) return 'full'
+  // Dev server (and the desktop app run against it): full Drive unless `?drive=picker` was chosen.
+  const fallback: DriveMode = import.meta.env.DEV ? 'full' : 'picker'
   try {
-    return localStorage.getItem(MODE_KEY) === 'full' ? 'full' : 'picker'
+    const m = localStorage.getItem(MODE_KEY)
+    return m === 'full' || m === 'picker' ? m : fallback
   } catch {
-    return 'picker'
+    return fallback
   }
 }
 const scopeFor = (m: DriveMode): string => (m === 'picker' ? DRIVE_FILE_SCOPE : DRIVE_FULL_SCOPE)

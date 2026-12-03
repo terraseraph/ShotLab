@@ -1,14 +1,107 @@
-# ShotLab
+<p align="center">
+  <img src="apps/web/public/icon-192.png" alt="" width="84">
+</p>
 
-**ShotDrop shoots, ShotLab develops.** A standalone photo editor, spun out of [ShotDrop](https://github.com/terraseraph/ShotDrop)'s Edit mode. Open photos from
-this device, a local folder, Google Drive, Dropbox, FTP or a live ShotDrop, edit them, and save copies back where they came from.
+<h1 align="center">ShotLab</h1>
 
-- **Website:** static files (GitHub Pages or nxs). All decoding, editing and exporting runs in the user's browser, on their GPU.
-  Nothing is uploaded.
+<p align="center">
+  <b>ShotDrop shoots, ShotLab develops.</b><br>
+  A RAW photo editor that runs on your device, in the browser or as a desktop app.
+</p>
+
+<p align="center">
+  <a href="https://shotlab.terraseraph.net/"><b>Open the editor</b></a> &nbsp;·&nbsp;
+  <a href="https://github.com/terraseraph/ShotLab/releases/latest"><b>Download for Windows (.exe)</b></a> &nbsp;·&nbsp;
+  <a href="docs/media/walkthrough.mp4">Watch the walkthrough</a>
+</p>
+
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-f5a524" alt="MIT licence"></a>
+  <img src="https://img.shields.io/badge/web-any%20browser-2f81f7" alt="Runs in any browser">
+  <img src="https://img.shields.io/badge/desktop-Windows-2f81f7" alt="Windows desktop app">
+  <img src="https://img.shields.io/badge/RAW-NEF%20·%20CR3%20·%20ARW%20·%20RAF%20·%20DNG-555" alt="RAW formats">
+</p>
+
+<p align="center">
+  <a href="https://shotlab.terraseraph.net/"><img src="docs/media/hero.png" alt="ShotLab at shotlab.terraseraph.net: a Nikon RAW open in the editor with the Chiaroscuro look, the Looks panel on the right and the shoot in the filmstrip" width="960"></a>
+</p>
+
+> **If you don't know how to edit photos (like me), this will get you most of the way there.** Pick a look, or let AI
+> edit the photo in a theme you name, then circle anything you want brighter or cleaner.
+
+A standalone photo editor, spun out of [ShotDrop](https://github.com/terraseraph/ShotDrop)'s Edit mode. Open photos from
+this device, a local folder, Google Drive, Dropbox, FTP or a live ShotDrop, edit them, and save copies back where they
+came from. Originals are never modified.
+
+<p align="center">
+  <img src="docs/media/flow.svg" alt="ShotLab develops on your device: photos come in from a live ShotDrop or from a folder, Google Drive, Dropbox or FTP; develop RAW, a denoiser, colour grading, spot edits, versions and batch export, with optional AI suggestions for the scene; edits are saved beside the photo and copies go back where it came from" width="900">
+</p>
+
+## Features
+
+| | |
+|---|---|
+| **Develop RAW** | Nikon High Efficiency NEF, CR3, ARW, RAF, DNG, decoded in WebAssembly. Exposure, white balance, curve, live histogram, click-pick white balance. |
+| **Denoiser & detail** | A denoiser for RAW, plus noise reduction, sharpen, clarity, glow, vignette and tonal focus. |
+| **Looks** | 77 looks, boudoir to film. The best ones set light, colour, detail, vignette and tonal focus in one click. |
+| **AI looks** | Type a style ("pin-up", "moody boudoir") and AI designs four looks for the photo. Optional, with your own key. |
+| **Colour** | 3-way colour wheels, HSL in 8 bands, your own presets, `.cube` LUT export. |
+| **Spot edits** | Radial and oval adjustments, spot removal (heal or fill), dodge and burn brush. |
+| **Versions & compare** | Several versions per photo, split compare, zoom with minimap, crop, straighten, rotate, flip. |
+| **Batch & export** | Match a shoot's exposure and white balance, full-size GPU export (tiled for any GPU), JPEG or 16-bit TIFF. |
+
+## See it
+
+![ShotLab on desktop and phone side by side: opening a folder of Nikon RAWs, developing one with exposure, highlights and shadows, trying looks, comparing with the original, then the colour panel and the next folder](docs/media/walkthrough.gif)
+
+<p align="center"><sub>▶ <a href="docs/media/walkthrough.mp4">Full-quality video</a></sub></p>
+
+### Looks
+
+Each look sets light, colour, detail, vignette and tonal focus in one click.
+
+![One RAW portrait in four looks: Chiaroscuro, Retro Pin-up, Cyberpunk and Hollywood Glamour](docs/media/looks-2745.jpg)
+![One RAW in four looks: Chiaroscuro, Retro Pin-up, Cyberpunk and Hollywood Glamour](docs/media/looks-2804.jpg)
+![A RAW of a couple in four looks: Chiaroscuro, Retro Pin-up, Cyberpunk and Hollywood Glamour](docs/media/looks-3152.jpg)
+
+### AI looks
+
+Type a style and AI designs four looks for the photo. "pin-up":
+
+![Four looks AI designed for "pin-up" on one RAW: Technicolor Pinup, Rosé Cocktail, Sunset Calendar and Noir Glamour](docs/media/ai-pinup.jpg)
+
+The same photo, "moody boudoir":
+
+![Four looks AI designed for "moody boudoir" on the same RAW: Velvet Noir, Rose Smoke, Midnight Neon and Silver Shadow](docs/media/ai-moody-boudoir.jpg)
+
+![The Looks panel: "pin-up" typed in the style box and the four looks AI designed, applied to the photo](docs/media/10-ai-design.png)
+
+### Spot edits
+
+Radials, heal spots, dodge and burn.
+
+![Local adjustments on a RAW: two radials brightening the face and the glass, two heal spots, a dodge and a burn stroke](docs/media/09-spot-edits.png)
+
+### Desktop
+
+| | |
+|---|---|
+| ![A folder of RAWs](docs/media/01-library.png) | ![Looks on a RAW](docs/media/02-looks.png) |
+| ![Compare with the original](docs/media/03-compare.png) | ![Light: the dial](docs/media/04-light.png) |
+| ![The Candlelight look on a RAW portrait](docs/media/05-candlelight.png) | ![The Acid Pop look on a RAW of a couple](docs/media/05-acid-pop.png) |
+
+### Phone
+
+| | | |
+|---|---|---|
+| <img src="docs/media/06-phone-library.png" alt="Photo details on a phone" width="260"> | <img src="docs/media/07-phone-looks.png" alt="Looks on a phone" width="260"> | <img src="docs/media/08-phone-light.png" alt="The light dial on a phone" width="260"> |
+
+## How it runs
+
+- **Website:** static files (GitHub Pages or nxs). All decoding, editing and exporting runs in the user's browser, on
+  their GPU. Nothing is uploaded.
 - **Desktop:** an Electron build of the same app, adding FTP/FTPS/SFTP sources (rclone and real file paths next).
-
-Originals are never modified. Edits are saved as `_edits/<photo>.json` beside them and copies go to `Edited/`, a format
-ShotDrop will share.
+- **Edits:** saved as `_edits/<photo>.json` beside the originals, with copies in `Edited/`, a format ShotDrop will share.
 
 Status: **phase 2.** The full editor works in the browser on JPEG/PNG/WebP and RAW (decoded in WebAssembly, including
 Nikon High Efficiency NEFs): develop, colour, detail, looks, presets, versions, local tools, crop/straighten/rotate/flip,
@@ -38,14 +131,24 @@ For a GitHub Pages project site build with `BASE_PATH=/<repo>/`.
 
 Cloud sign-in needs client IDs: copy `.env.example` to `apps/web/.env.local`. See [docs/SOURCES.md](docs/SOURCES.md).
 
+### Layout
+
+| Path | What |
+|---|---|
+| `packages/grade` | Recipe, looks, grading maths, WebGL2 preview (from ShotDrop) |
+| `packages/sources` | `PhotoSource` interface, sidecar format, picked-file and folder sources |
+| `apps/web` | The app (Vite + React) |
+| `apps/desktop` | Electron shell |
+| `docs/` | [Roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [sources & sign-in](docs/SOURCES.md) |
+
 ## Credits
 
 - RAW decoding: [RAWmakase](https://github.com/pch/rawmakase)'s pure-Rust decoders (MIT).
-- AI Denoise uses **RawNIND** by Benoit Brummer (UCLouvain), model UtNet2 (Bayer), licensed under
+- The denoiser uses **RawNIND** by Benoit Brummer (UCLouvain), model UtNet2 (Bayer), licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source: [rawnind_jddc](https://github.com/trougnouf/rawnind_jddc).
   Paper: Benoit Brummer and Christophe De Vleeschouwer, *Joint Denoising, Demosaicing, and Compression*
   ([arXiv:2501.08924](https://arxiv.org/abs/2501.08924)). Converted to ONNX (weights unchanged) and mirrored by RAWmakase;
-  downloaded on first use, not bundled. Its tiling and assembly follow RAWmakase's AI Denoise.
+  downloaded on first use, not bundled. Its tiling and assembly follow RAWmakase's denoiser.
 - Inference: [ONNX Runtime Web](https://onnxruntime.ai) (MIT).
 - HEIC: [libheif](https://github.com/strukturag/libheif) via [libheif-js](https://github.com/catdad-experiments/libheif-js)
   (LGPL-3.0), loaded as a separate file only when a HEIC is opened.
@@ -57,13 +160,3 @@ dependencies.
 ## Licence
 
 [MIT](LICENSE). Third-party parts keep their own licences (see above).
-
-## Layout
-
-| Path | What |
-|---|---|
-| `packages/grade` | Recipe, looks, grading maths, WebGL2 preview (from ShotDrop) |
-| `packages/sources` | `PhotoSource` interface, sidecar format, picked-file and folder sources |
-| `apps/web` | The app (Vite + React) |
-| `apps/desktop` | Electron shell |
-| `docs/` | [Roadmap](docs/ROADMAP.md), [architecture](docs/ARCHITECTURE.md), [sources & sign-in](docs/SOURCES.md) |

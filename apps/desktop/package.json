@@ -16,6 +16,7 @@
   "build": {
     "appId": "au.com.oztechinnovations.shotlab",
     "productName": "ShotLab",
+    "electronVersion": "45.5.0",
     "directories": {
       "output": "release"
     },
