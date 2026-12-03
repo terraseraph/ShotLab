@@ -33,6 +33,12 @@ export interface Recipe {
   sharpen?: number // 0..100, fine detail
   clarity?: number // -100..100, local (midtone) contrast; negative softens
   glow?: number // 0..100, bloom: bright areas bleed soft light (neon, dreamy)
+  halation?: number // 0..100, film halation: a red-orange glow bleeding around bright highlights
+  fringe?: number // 0..100, creative chromatic aberration: red and blue split apart toward the frame's edges
+  flare?: number // 0..100, lens flare from a light source in the final frame
+  /** The flare's light source in the final (cropped) frame, 0..1 (y down); unset = near the top right (FLARE_AT). */
+  flareX?: number
+  flareY?: number
   vignette?: Vignette
   /** Tonal focus: keep one tonal range (e.g. the highlights) and darken / desaturate everything else. */
   focus?: Focus
@@ -92,6 +98,16 @@ export interface Radial {
   /** Oval: stretch (the long axis is r * e, 1..8) and the long axis' angle in degrees (0 = horizontal, y down). */
   e?: number
   a?: number
+  /** Match colour: only pixels near `mc` in colour, tolerance 0..100 (0 / unset = off). */
+  match?: number
+  /** The colour to match, in the working image's linear RGB (the app samples it at the centre: centreColour). */
+  mc?: [number, number, number]
+  /** Tone inside the area, -100..100: contrast around mid grey, the brights, the darks. */
+  contrast?: number
+  highlights?: number
+  shadows?: number
+  /** Stop at edges: only pixels reachable from the centre without crossing a strong edge (see edgeMask). Not for inverted radials. */
+  edges?: boolean
 }
 
 /** Spot heal: replaces a small round area with a patch from a nearby source spot. */
@@ -164,6 +180,15 @@ export function sanitize(r: unknown): Recipe {
   set('sharpen', num(x.sharpen, 0, 100))
   set('clarity', num(x.clarity, -100, 100))
   set('glow', num(x.glow, 0, 100))
+  set('halation', num(x.halation, 0, 100))
+  set('fringe', num(x.fringe, 0, 100))
+  set('flare', num(x.flare, 0, 100))
+  if (out.flare) {
+    // 0 is a position here, not a neutral value
+    const fx = num(x.flareX, 0, 1), fy = num(x.flareY, 0, 1)
+    if (fx !== undefined) out.flareX = fx
+    if (fy !== undefined) out.flareY = fy
+  }
   if (x.focus && typeof x.focus === 'object' && ['shadows', 'midtones', 'highlights'].includes(x.focus.range)) {
     const darken = num(x.focus.darken, 0, 100) ?? 0, desat = num(x.focus.desat, 0, 100) ?? 0
     if (darken || desat) out.focus = { range: x.focus.range, darken, desat }
@@ -179,7 +204,7 @@ export function sanitize(r: unknown): Recipe {
         const o: Radial = { x: num(l.x, 0, 1) ?? 0.5, y: num(l.y, 0, 1) ?? 0.5, r: num(l.r, 0.01, 1) ?? 0.2, feather: num(l.feather, 0, 100) ?? 50 }
         if (l.invert === true) o.invert = true
         if (l.off === true) o.off = true
-        const k = (key: 'exposure' | 'temp' | 'tint' | 'saturation' | 'clarity' | 'blur' | 'colour', lo: number, hi: number): void => {
+        const k = (key: 'exposure' | 'temp' | 'tint' | 'saturation' | 'clarity' | 'blur' | 'colour' | 'contrast' | 'highlights' | 'shadows' | 'match', lo: number, hi: number): void => {
           const v = num(l[key], lo, hi)
           if (v) o[key] = v
         }
@@ -191,6 +216,14 @@ export function sanitize(r: unknown): Recipe {
         k('saturation', -100, 100)
         k('clarity', -100, 100)
         k('blur', 0, 100)
+        k('contrast', -100, 100)
+        k('highlights', -100, 100)
+        k('shadows', -100, 100)
+        k('match', 0, 100)
+        // match needs its target colour
+        if (o.match && Array.isArray(l.mc) && l.mc.length === 3) o.mc = [num(l.mc[0], 0, 64) ?? 0, num(l.mc[1], 0, 64) ?? 0, num(l.mc[2], 0, 64) ?? 0]
+        else delete o.match
+        if (l.edges === true) o.edges = true
         if (typeof l.label === 'string' && l.label.trim()) o.label = l.label.trim().slice(0, 60)
         const st = num(l.e, 1, 8)
         if (st !== undefined && st > 1.02) {
@@ -296,7 +329,7 @@ export function scaleLook(look: Recipe, k: number): Recipe {
   if (k >= 0.999) return look
   const n = (v: number | undefined): number | undefined => (v === undefined ? undefined : v * k)
   const out: Recipe = { ...look }
-  for (const key of ['exposure', 'temp', 'tint', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow'] as const) out[key] = n(look[key])
+  for (const key of ['exposure', 'temp', 'tint', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow', 'halation', 'fringe', 'flare'] as const) out[key] = n(look[key])
   if (look.hsl) out.hsl = Object.fromEntries(Object.entries(look.hsl).map(([b, v]) => [b, { h: n(v?.h), s: n(v?.s), l: n(v?.l) }]))
   if (look.grade) {
     const w = (x: Wheel | undefined): Wheel | undefined => (x ? { hue: x.hue, sat: x.sat * k } : undefined)
@@ -386,6 +419,11 @@ export function curveLut(pts: [number, number][] | undefined, size = 1024): Floa
   return lut
 }
 
+/** A local's contrast / highlights / shadows (-1..1) on a display-space luminance: tone() without whites and blacks. */
+export function localTone(y: number, contrast: number, highlights: number, shadows: number): number {
+  return tone(y, { contrast: contrast * 100, highlights: highlights * 100, shadows: shadows * 100, whites: 0, blacks: 0 })
+}
+
 /** Tone sliders on one display-space value. */
 function tone(x: number, r: { contrast: number; highlights: number; shadows: number; whites: number; blacks: number }): number {
   const bk = r.blacks / 100, wh = r.whites / 100
@@ -454,8 +492,9 @@ export interface Prepared {
   /** Tonal focus: range kept (0 off, 2 shadows, 3 midtones, 4 highlights; the shader's show modes), darken 0..1, desat 0..1. */
   focus: [number, number, number]
   balance: number
-  /** Radials, LOCAL_STRIDE floats each (4 vec4s): x, y, r, feather(0..1) | invert(0/1), exposure(EV), temp, saturation |
-   *  clarity, blur, tint, stretch | colour wash r, g, b offsets (luminance-neutral, already scaled), angle (radians). */
+  /** Radials, LOCAL_STRIDE floats each (6 vec4s): x, y, r, feather(0..1) | invert(0/1), exposure(EV), temp, saturation |
+   *  clarity, blur, tint, stretch | colour wash r, g, b offsets (luminance-neutral, already scaled), angle (radians) |
+   *  match colour sqrt(r, g, b), match sigma (0 = off) | contrast, highlights, shadows (-1..1), edges (0/1). */
   locals: Float32Array
   localCount: number
   /** Spots, SPOT_STRIDE floats each: x, y, r, mode (0 heal, 1 fill) | sx, sy, stretch, angle (radians) | gain r, g, b, 0 (three vec4s). */
@@ -467,12 +506,32 @@ export interface Prepared {
   /** Any blur-based step (sharpen, clarity, local clarity or blur): needs the detail passes. */
   detail: boolean
   glow: number // 0..1
+  halation: number // 0..1
+  fringe: number // 0..1
+  /** Lens flare: amount 0..1, light source x, y in the final frame (0..1, y down). */
+  flare: [number, number, number]
   /** CPU-only cache, filled on first applyPixel. */
   linLut?: Float32Array
 }
 
-export const LOCAL_STRIDE = 16
+export const LOCAL_STRIDE = 24
 export const SPOT_STRIDE = 12
+
+/** Where the flare's light source sits when the recipe doesn't say: near the top right of the final frame. */
+export const FLARE_AT: [number, number] = [0.78, 0.2]
+
+/** Match colour's tolerance (0..100) as the sigma of its Gaussian, in sqrt-RGB distance. */
+export const matchSigma = (match: number): number => 0.04 + (match / 100) * 0.26
+
+/**
+ * "Show what this affects" mode (GradeGL.show[0]) for each setting with an eye. Shared: highlights / shadows use the colour
+ * grade's ranges, temp and tint one neutral-tones view. Mode 11 (one local's weight, show[1] = its index among the visible
+ * locals) belongs to no setting.
+ */
+export const SHOW_MODES: Record<string, number> = {
+  exposure: 16, contrast: 15, highlights: 4, shadows: 2, whites: 5, blacks: 6, temp: 17, tint: 17, vibrance: 18, saturation: 19,
+  sharpen: 8, clarity: 9, glow: 10, vignette: 7, halation: 12, fringe: 13, flare: 14
+}
 
 export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
   const [gr, gg, gb] = wbGains(rc.temp, rc.tint)
@@ -493,14 +552,21 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
   const wheels = new Float32Array([...wheelRgb(rc.grade?.shadows), ...wheelRgb(rc.grade?.midtones), ...wheelRgb(rc.grade?.highlights)])
   const locals = new Float32Array(MAX_LOCAL * LOCAL_STRIDE)
   const ls = (rc.local ?? []).filter((l) => !l.off)
-  ls.forEach((l, i) =>
-    locals.set([l.x, l.y, l.r, (l.feather ?? 50) / 100, l.invert ? 1 : 0, l.exposure ?? 0, l.temp ?? 0, l.saturation ?? 0, l.clarity ?? 0, l.blur ?? 0, l.tint ?? 0, l.e ?? 1, ...washRgb(l.hue, l.colour), ((l.a ?? 0) * Math.PI) / 180], i * LOCAL_STRIDE)
-  )
+  ls.forEach((l, i) => {
+    const mt = l.match && l.mc ? l.mc : null
+    locals.set([
+      l.x, l.y, l.r, (l.feather ?? 50) / 100, l.invert ? 1 : 0, l.exposure ?? 0, l.temp ?? 0, l.saturation ?? 0, l.clarity ?? 0, l.blur ?? 0, l.tint ?? 0, l.e ?? 1, ...washRgb(l.hue, l.colour), ((l.a ?? 0) * Math.PI) / 180,
+      ...(mt ? mt.map((v) => Math.sqrt(Math.max(0, v))) : [0, 0, 0]), mt ? matchSigma(l.match!) : 0,
+      // stop at edges grows from the centre, which an inverted radial leaves out, so it is off for those
+      (l.contrast ?? 0) / 100, (l.highlights ?? 0) / 100, (l.shadows ?? 0) / 100, l.edges && !l.invert ? 1 : 0
+    ], i * LOCAL_STRIDE)
+  })
   const spots = new Float32Array(MAX_SPOTS * SPOT_STRIDE)
   const sp = (rc.spots ?? []).filter((x) => !x.off)
   sp.forEach((p, i) => spots.set([p.x, p.y, p.r, p.mode === 'fill' ? 1 : 0, p.sx, p.sy, p.e ?? 1, ((p.a ?? 0) * Math.PI) / 180, ...(p.g ?? [1, 1, 1]), 0], i * SPOT_STRIDE))
   const v = rc.vignette
-  const detail = !!rc.sharpen || !!rc.clarity || !!rc.glow || ls.some((l) => l.clarity || l.blur)
+  // Stop-at-edges masks are cut from the whole photo, which a tiled export only has through captureWholeBlur (run with detail).
+  const detail = !!rc.sharpen || !!rc.clarity || !!rc.glow || !!rc.halation || ls.some((l) => l.clarity || l.blur || (l.edges && !l.invert))
   const dn = denoiseOf(rc, base)
   return {
     denoise: [dn.luma / 100, dn.color / 100],
@@ -521,7 +587,10 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
     clarity: (rc.clarity ?? 0) / 100,
     vignette: v ? [v.amount / 100, (v.midpoint ?? 50) / 100, (v.feather ?? 50) / 100] : [0, 0.5, 0.5],
     detail,
-    glow: (rc.glow ?? 0) / 100
+    glow: (rc.glow ?? 0) / 100,
+    halation: (rc.halation ?? 0) / 100,
+    fringe: (rc.fringe ?? 0) / 100,
+    flare: [(rc.flare ?? 0) / 100, rc.flareX ?? FLARE_AT[0], rc.flareY ?? FLARE_AT[1]]
   }
 }
 
@@ -551,18 +620,131 @@ export function washRgb(hue: number | undefined, colour: number | undefined): [n
   return [(r - l) * k, (g - l) * k, (b - l) * k]
 }
 
-/** Per-pixel modifiers from the radials: linear gain multipliers, a saturation factor, extra clarity, blur mix, colour wash. */
-export interface Mods { gain: [number, number, number]; sat: number; clarity: number; blur: number; wash?: [number, number, number] }
-export function localMods(p: Prepared, px: number, py: number, w: number, h: number, m: Mods): Mods {
+/** Stop-at-edges masks (edgeMask), one per visible local (undefined = none), all w x h over the whole photo. */
+export interface MaskSet { w: number; h: number; layers: (Uint8Array | undefined)[] }
+
+/** Bilinear read of a mask at normalised (nx, ny): texel centres and clamped edges, as the GPU's LINEAR filter. */
+function maskAt(m: MaskSet, layer: Uint8Array, nx: number, ny: number): number {
+  const fx = Math.min(m.w - 1, Math.max(0, nx * m.w - 0.5)), fy = Math.min(m.h - 1, Math.max(0, ny * m.h - 0.5))
+  const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(m.w - 1, x0 + 1), y1 = Math.min(m.h - 1, y0 + 1), tx = fx - x0, ty = fy - y0
+  const a = layer[y0 * m.w + x0] + (layer[y0 * m.w + x1] - layer[y0 * m.w + x0]) * tx
+  const b = layer[y1 * m.w + x0] + (layer[y1 * m.w + x1] - layer[y1 * m.w + x0]) * tx
+  return (a + (b - a) * ty) / 255
+}
+
+/** The match-colour factor of local `i` for linear colour c (1 when match is off). */
+function matchW(p: Prepared, i: number, c: ArrayLike<number>): number {
+  const L = p.locals, o = i * LOCAL_STRIDE, s = L[o + 19]
+  if (!(s > 0)) return 1
+  const dr = Math.sqrt(Math.max(0, c[0])) - L[o + 16], dg = Math.sqrt(Math.max(0, c[1])) - L[o + 17], db = Math.sqrt(Math.max(0, c[2])) - L[o + 18]
+  return Math.exp(-(dr * dr + dg * dg + db * db) / (2 * s * s))
+}
+
+/** Final weight of local `i` (the shader's localW): the radial, times the match on the pixel's linear source colour `c`,
+ *  times its stop-at-edges mask. Without `c` / `masks` those parts are skipped. */
+export function localWeight(p: Prepared, i: number, px: number, py: number, w: number, h: number, c?: ArrayLike<number>, masks?: MaskSet): number {
+  let k = radialMask(p, i, px, py, w, h)
+  if (k <= 0) return 0
+  if (c) k *= matchW(p, i, c)
+  const layer = masks?.layers[i]
+  if (masks && layer && p.locals[i * LOCAL_STRIDE + 23] > 0.5) k *= maskAt(masks, layer, px / w, py / h)
+  return k
+}
+
+/** Average linear colour of a small patch around normalised (x, y) of a w x h image: a local's match target. */
+export function centreColour(sample: Sampler, w: number, h: number, x: number, y: number): [number, number, number] {
+  // A 9x9 grid over about half a percent of the long edge, as the white balance picker: steadies noise and texture.
+  const R = Math.max(2, Math.max(w, h) * 0.005), t = new Float32Array(3), acc: [number, number, number] = [0, 0, 0]
+  for (let j = -4; j <= 4; j++)
+    for (let i = -4; i <= 4; i++) {
+      sample(Math.min(w - 1, Math.max(0, x * w + (i / 4) * R)), Math.min(h - 1, Math.max(0, y * h + (j / 4) * R)), t)
+      acc[0] += t[0]
+      acc[1] += t[1]
+      acc[2] += t[2]
+    }
+  return [acc[0] / 81, acc[1] / 81, acc[2] / 81]
+}
+
+/** A W x H photo reduced to about `edge` px on its long side (box-averaged linear RGB, row-major), for whole-photo analysis. */
+export interface Grid { w: number; h: number; W: number; H: number; rgb: Float32Array }
+export function gridOf(sample: Sampler, W: number, H: number, edge = 256): Grid {
+  const k = Math.max(1, Math.max(W, H) / edge)
+  const w = Math.max(1, Math.round(W / k)), h = Math.max(1, Math.round(H / k)), sx = W / w, sy = H / h
+  // Up to 4x4 samples per cell: enough to average out noise, and the cost stays flat at full size.
+  const n = Math.min(4, Math.max(1, Math.ceil(Math.max(sx, sy)))), t = new Float32Array(3), rgb = new Float32Array(w * h * 3)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      let r = 0, g = 0, b = 0
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+          sample((x + (i + 0.5) / n) * sx, (y + (j + 0.5) / n) * sy, t)
+          r += t[0]
+          g += t[1]
+          b += t[2]
+        }
+      rgb.set([r / (n * n), g / (n * n), b / (n * n)], (y * w + x) * 3)
+    }
+  return { w, h, W, H, rgb }
+}
+
+/** Largest step between neighbouring grid cells (sqrt-space luminance + colour) a stop-at-edges area grows across. */
+export const EDGE_STEP = 0.2
+
+/**
+ * Stop at edges for local `i`: flood fill from its centre over the cells of `g` where its radial (and match) weight is
+ * above 0.02, never across a step above EDGE_STEP between neighbours, then softened by about a cell. The grid's box
+ * average is the smoothing: gentle shading (muscle under skin) stays under the step, skin against a dark background or
+ * clothing jumps over it. 0..255 per cell, row-major g.w x g.h.
+ */
+export function edgeMask(p: Prepared, i: number, g: Grid): Uint8Array {
+  const { w, h, W, H, rgb } = g, o = i * LOCAL_STRIDE, n = w * h
+  const Y = new Float32Array(n), C = new Float32Array(n * 3), open = new Uint8Array(n)
+  for (let j = 0; j < n; j++) {
+    const c = rgb.subarray(j * 3, j * 3 + 3), r = Math.sqrt(Math.max(0, c[0])), gr = Math.sqrt(Math.max(0, c[1])), b = Math.sqrt(Math.max(0, c[2]))
+    const y = lum(r, gr, b)
+    Y[j] = y
+    C.set([r - y, gr - y, b - y], j * 3)
+    open[j] = radialMask(p, i, ((j % w) + 0.5) * (W / w), (Math.floor(j / w) + 0.5) * (H / h), W, H) * matchW(p, i, c) > 0.02 ? 1 : 0
+  }
+  const step = (a: number, b: number): number => Math.abs(Y[a] - Y[b]) + Math.hypot(C[a * 3] - C[b * 3], C[a * 3 + 1] - C[b * 3 + 1], C[a * 3 + 2] - C[b * 3 + 2])
+  const reach = new Float32Array(n), queue = new Int32Array(n)
+  const seed = Math.min(h - 1, Math.max(0, Math.floor(p.locals[o + 1] * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(p.locals[o] * w)))
+  let head = 0, tail = 0
+  queue[tail++] = seed
+  reach[seed] = 1
+  while (head < tail) {
+    const a = queue[head++], x = a % w
+    for (const b of [x > 0 ? a - 1 : -1, x < w - 1 ? a + 1 : -1, a - w, a + w]) {
+      if (b < 0 || b >= n || reach[b] || !open[b] || step(a, b) > EDGE_STEP) continue
+      reach[b] = 1
+      queue[tail++] = b
+    }
+  }
+  // soften: a [1 2 1] blur each way
+  const tmp = new Float32Array(n), out = new Uint8Array(n)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) tmp[y * w + x] = (reach[y * w + Math.max(0, x - 1)] + 2 * reach[y * w + x] + reach[y * w + Math.min(w - 1, x + 1)]) / 4
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) out[y * w + x] = Math.round(((tmp[Math.max(0, y - 1) * w + x] + 2 * tmp[y * w + x] + tmp[Math.min(h - 1, y + 1) * w + x]) / 4) * 255)
+  return out
+}
+
+/** Per-pixel modifiers from the radials: linear gain multipliers, a saturation factor, extra clarity, blur mix, colour wash,
+ *  and the local tone (contrast, highlights, shadows, -1..1 each, weighted and summed) applied after the grade. */
+export interface Mods { gain: [number, number, number]; sat: number; clarity: number; blur: number; wash?: [number, number, number]; tone?: [number, number, number] }
+/** `c` (the pixel's linear source colour) and `masks` feed match colour and stop at edges (see localWeight). */
+export function localMods(p: Prepared, px: number, py: number, w: number, h: number, m: Mods, c?: ArrayLike<number>, masks?: MaskSet): Mods {
   m.gain[0] = m.gain[1] = m.gain[2] = 1
   m.sat = 1
   m.clarity = 0
   m.blur = 0
   if (!m.wash) m.wash = [0, 0, 0]
   m.wash[0] = m.wash[1] = m.wash[2] = 0
+  if (!m.tone) m.tone = [0, 0, 0]
+  m.tone[0] = m.tone[1] = m.tone[2] = 0
   const L = p.locals
   for (let i = 0; i < p.localCount; i++) {
-    const k = radialMask(p, i, px, py, w, h)
+    const k = localWeight(p, i, px, py, w, h, c, masks)
     if (k <= 0) continue
     const o = i * LOCAL_STRIDE
     const e = Math.pow(2, L[o + 5] * k)
@@ -578,6 +760,9 @@ export function localMods(p: Prepared, px: number, py: number, w: number, h: num
     m.wash[0] += L[o + 12] * k
     m.wash[1] += L[o + 13] * k
     m.wash[2] += L[o + 14] * k
+    m.tone[0] += L[o + 20] * k
+    m.tone[1] += L[o + 21] * k
+    m.tone[2] += L[o + 22] * k
   }
   m.blur = Math.min(1, m.blur)
   return m
@@ -802,8 +987,48 @@ export function strokeSvgs(strokes: Stroke[] | undefined, W: number, H: number):
   return { dodge: svg(1), burn: svg(-1) }
 }
 
-/** Detail (sharpen, clarity, local blur, glow) from the blurred copies, then the vignette. `bs`/`bl` may be null without detail. */
-export function finishPixel(p: Prepared, nx: number, ny: number, d: Float32Array, bs: Float32Array | null, bl: Float32Array | null, m: Mods): void {
+/** Halation's colour: the red-orange of light scattered back through film's red layer. */
+export const HALATION: [number, number, number] = [1, 0.32, 0.08]
+/** Halation's source: the parts brighter than this (max channel, display space) are blurred into its halo. */
+export const HALATION_HI = 0.75
+
+/** Ghost discs on the line from the light through the frame's centre: position along it (1 = the centre), radius (in
+ *  frame heights), colour. */
+export const FLARE_GHOSTS: [number, number, [number, number, number]][] = [
+  [0.55, 0.035, [0.45, 0.85, 0.5]], [1.35, 0.05, [0.85, 0.5, 0.9]], [1.7, 0.08, [0.45, 0.6, 1]], [2.05, 0.03, [1, 0.75, 0.35]]
+]
+
+/**
+ * Lens flare light (screen-blended, before its amount) at final-frame position (x, y), 0..1 y down, for a frame `aspect`
+ * (width / height) with the light at (lx, ly): a warm glow, a faint horizontal streak and a few coloured ghosts. In frame
+ * units, so it looks the same at any size and in every tile. Mirrored by the final shader.
+ */
+export function flareLight(x: number, y: number, aspect: number, lx: number, ly: number): [number, number, number] {
+  const dx = (x - lx) * aspect, dy = y - ly, d2 = dx * dx + dy * dy
+  const core = Math.exp(-d2 / (2 * 0.05 * 0.05)) + 0.35 * Math.exp(-Math.sqrt(d2) / 0.25)
+  const streak = 0.3 * Math.exp(-(dy * dy) / (2 * 0.006 * 0.006)) * Math.exp(-Math.abs(dx) / 0.5)
+  let r = (core + streak) * 1, g = (core + streak) * 0.82, b = (core + streak) * 0.6
+  for (const [t, rad, col] of FLARE_GHOSTS) {
+    const gx = (x - (lx + (0.5 - lx) * t)) * aspect, gy = y - (ly + (0.5 - ly) * t), gd = Math.sqrt(gx * gx + gy * gy)
+    const k = 0.14 * (1 - smooth(rad * 0.7, rad, gd))
+    r += col[0] * k
+    g += col[1] * k
+    b += col[2] * k
+  }
+  return [r, g, b]
+}
+
+/** Source pixels the fringe reads beyond a pixel (add to the tile apron, as nrReach in gl.ts). The final shader pulls red in
+ *  and pushes blue out by fringe * 0.008 * r^2 of the distance from the frame's centre (r^2 = 1 at the corners). */
+export function fringeReach(p: Prepared, long: number): number {
+  return p.fringe > 0 ? Math.ceil(p.fringe * 0.004 * long * 1.5) + 2 : 0
+}
+
+/** Detail (sharpen, clarity, local blur, glow, halation) from the blurred copies, then the flare and the vignette. `bs`/`bl`
+ *  may be null without detail; `hl` is the large blur of only the highlights (above HALATION_HI), for halation.
+ *  `aspect` = the final frame's width / height (for the flare). The fringe needs neighbouring pixels of the graded image,
+ *  so it is the GPU's alone. */
+export function finishPixel(p: Prepared, nx: number, ny: number, d: Float32Array, bs: Float32Array | null, bl: Float32Array | null, m: Mods, aspect = 1, hl: Float32Array | null = null): void {
   let r = d[0], g = d[1], b = d[2]
   if (bs && bl) {
     const y = lum(r, g, b), mid = 1 - (2 * y - 1) * (2 * y - 1)
@@ -823,6 +1048,20 @@ export function finishPixel(p: Prepared, nx: number, ny: number, d: Float32Array
       g = 1 - (1 - g) * (1 - clamp01(bl[1]) * k)
       b = 1 - (1 - b) * (1 - clamp01(bl[2]) * k)
     }
+    if (p.halation > 0 && hl) {
+      // Halation: the highlights' halo screened back in red-orange (it sits around them; inside they are white already).
+      const k = p.halation * clamp01(lum(hl[0], hl[1], hl[2]) * 3)
+
+      r = 1 - (1 - r) * (1 - HALATION[0] * k)
+      g = 1 - (1 - g) * (1 - HALATION[1] * k)
+      b = 1 - (1 - b) * (1 - HALATION[2] * k)
+    }
+  }
+  if (p.flare[0] > 0) {
+    const f = flareLight(nx, ny, aspect, p.flare[1], p.flare[2]), k = p.flare[0]
+    r = 1 - (1 - r) * (1 - clamp01(f[0] * k))
+    g = 1 - (1 - g) * (1 - clamp01(f[1] * k))
+    b = 1 - (1 - b) * (1 - clamp01(f[2] * k))
   }
   const va = p.vignette[0]
   if (va) {
@@ -903,6 +1142,14 @@ export function applyPixel(p: Prepared, r: number, g: number, b: number, out: Fl
     r = tr + (r - tr) * fw
     g = tg + (g - tg) * fw
     b = tb + (b - tb) * fw
+  }
+  const lt = m?.tone
+  if (lt && (lt[0] || lt[1] || lt[2])) {
+    // Local tone: the tone sliders' curves on the luminance, added back to every channel so the colour stays put.
+    const l = lum(r, g, b), dl = localTone(l, lt[0], lt[1], lt[2]) - l
+    r += dl
+    g += dl
+    b += dl
   }
   out[o] = clamp01(r + (wa ? wa[0] : 0))
   out[o + 1] = clamp01(g + (wa ? wa[1] : 0))
@@ -1016,7 +1263,9 @@ export function summarize(rc: Recipe): string[] {
   const sg = (v: number, d = 0): string => `${v > 0 ? '+' : ''}${v.toFixed(d)}`
   const names: [keyof Recipe, string][] = [
     ['temp', 'Temp'], ['tint', 'Tint'], ['contrast', 'Contrast'], ['highlights', 'Highlights'], ['shadows', 'Shadows'], ['whites', 'Whites'],
-    ['blacks', 'Blacks'], ['vibrance', 'Vibrance'], ['saturation', 'Saturation'], ['sharpen', 'Sharpen'], ['clarity', 'Clarity'], ['glow', 'Glow']
+    ['blacks', 'Blacks'], ['vibrance', 'Vibrance'], ['saturation', 'Saturation'], ['sharpen', 'Sharpen'], ['clarity', 'Clarity'], ['glow', 'Glow'],
+    ['halation', 'Halation'], ['fringe', 'Fringe'], ['flare', 'Lens flare']
+
   ]
   if (rc.exposure) out.push(`Exposure ${sg(rc.exposure, 2)} EV`)
   for (const [k, n] of names) {
@@ -1052,14 +1301,15 @@ export function neutralFrom(rgb: [number, number, number]): { temp: number; tint
 
 /** The colour part of a recipe: what a 3D LUT can carry (no local tools, no neighbourhood effects). */
 export function colourOnly(rc: Recipe): Recipe {
-  const { local: _l, spots: _s, strokes: _k, vignette: _v, sharpen: _sh, clarity: _c, glow: _g, reason: _r, ...rest } = rc
+  const { local: _l, spots: _s, strokes: _k, vignette: _v, sharpen: _sh, clarity: _c, glow: _g, halation: _h, fringe: _f, flare: _fl, flareX: _fx, flareY: _fy, reason: _r, ...rest } = rc
   return rest
 }
 
 /**
  * A 3D LUT (.cube) of a recipe's colour: display-space input (sRGB / Rec.709 footage, JPEGs) to the graded output,
  * through the same per-pixel pipeline as photos (white balance, exposure, tone, curve, mixer, grade, Tonal focus).
- * Vignette, sharpening, clarity, glow and local tools need neighbouring pixels, so a LUT can't hold them.
+ * Vignette, sharpening, clarity, glow, halation, fringe, flare and local tools need neighbouring pixels or a position,
+ * so a LUT can't hold them.
  */
 export function cubeLut(rc: Recipe, size = 33, title = 'ShotLab look'): string {
   const p = prepare(colourOnly(rc), BASE_JPEG)

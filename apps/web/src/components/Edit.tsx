@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Shot } from '@shared/types'
-import { BASE_JPEG, BASE_RAW, denoiseOf, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
+import { BASE_JPEG, BASE_RAW, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
 import { api, aiEnabled, desktop, type AiState, type GradeJob, type GradeState, type Preset, type Version, type VideoState } from '../api'
 import { GradeGL, parseWorking, strokeMask, workingSampler, type Working } from '../grade/gl'
 import { Icon } from './Icon'
@@ -22,7 +22,7 @@ import { CropOverlay, CropPanel } from './edit/Crop'
 import { RenderTiles } from './edit/Tiles'
 import { AiDenoise, useDenoiseChip } from './edit/AiDenoise'
 // ShotLab: phone adjustment area and touch gestures
-import { MobileAdjust, MobileLocal } from './edit/MobileTools'
+import { MobileAdjust, MobileLocal, localTool } from './edit/MobileTools'
 import { ImBottom, ImDrawer, ImEdits, ImStrip, SLIDER_GROUPS, type ImGroupId, type SliderPos } from './edit/Immersive'
 import { useTouchGestures } from './edit/Touch'
 import { SwipeList } from './edit/SwipeList'
@@ -605,7 +605,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     on: show?.label === label,
     toggle: () => setShow((s) => (s?.label === label ? null : { mode, hue: hueC, label }))
   })
-  const SHOW_MODE: Partial<Record<keyof Recipe, number>> = { shadows: 2, highlights: 4, whites: 5, blacks: 6, sharpen: 8, clarity: 9, glow: 10 }
   const num = (k: keyof Recipe, label: string, min = -100, max = 100, extra: Partial<DialParam> = {}): DialParam => ({
     key: k,
     label,
@@ -613,8 +612,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     min,
     max,
     onChange: (v) => setNum(k, v),
-    // Detail tools only have something to show once they're on.
-    eye: SHOW_MODE[k] && (SHOW_MODE[k]! < 8 || (recipe[k] as number | undefined)) ? eyeFor(SHOW_MODE[k]!, 0, label.toLowerCase()) : undefined,
+    // Sharpen, clarity, glow and halation only have something to show once they're on.
+    eye: SHOW_MODES[k] && (![8, 9, 10, 12].includes(SHOW_MODES[k]) || (recipe[k] as number | undefined)) ? eyeFor(SHOW_MODES[k], 0, label.toLowerCase()) : undefined,
     ...extra
   })
   const params: Record<'light' | 'colour' | 'detail', DialParam[]> = {
@@ -631,6 +630,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       num('sharpen', 'Sharpen', 0, 100),
       num('clarity', 'Clarity'),
       num('glow', 'Glow', 0, 100),
+      num('halation', 'Halation', 0, 100),
+      num('fringe', 'Fringe', 0, 100),
+      num('flare', 'Lens flare', 0, 100),
       { key: 'vignette', label: 'Vignette', value: recipe.vignette?.amount ?? 0, min: -100, max: 100, onChange: (v) => setVignette({ amount: v }), eye: eyeFor(7, 0, 'vignette') },
       { key: 'midpoint', label: 'Midpoint', value: recipe.vignette?.midpoint ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ midpoint: v }) },
       { key: 'feather', label: 'Feather', value: recipe.vignette?.feather ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ feather: v }) },
@@ -646,7 +648,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     light: params.light.map(imWrap),
     colour: params.colour.map(imWrap),
     detail: params.detail.filter((p) => ['sharpen', 'clarity', 'nrLuma', 'nrColor'].includes(p.key)).map(imWrap),
-    effects: params.detail.filter((p) => ['glow', 'vignette', 'midpoint', 'feather'].includes(p.key)).map(imWrap)
+    effects: params.detail.filter((p) => ['glow', 'halation', 'fringe', 'flare', 'vignette', 'midpoint', 'feather'].includes(p.key)).map(imWrap)
   }
   const isSliderGroup = (g: ImGroupId): g is SliderGroup => (SLIDER_GROUPS as string[]).includes(g)
   const imSelOf = (g: SliderGroup): string => (imParams[g].some((p) => p.key === imSel[g]) ? imSel[g] : imParams[g][0]?.key ?? '')
@@ -673,7 +675,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     looks: (applied && applied !== 'natural' ? 1 : 0) + (tone.id !== TONES[0].id ? 1 : 0),
     light: params.light.filter((x) => x.value !== (x.reset ?? 0)).length,
     colour: params.colour.filter((x) => x.value !== 0).length + Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length,
-    detail: (recipe.sharpen ? 1 : 0) + (recipe.clarity ? 1 : 0) + (recipe.glow ? 1 : 0) + (recipe.vignette?.amount ? 1 : 0) + (recipe.focus ? 1 : 0) + (dn.luma !== dnBase.luma ? 1 : 0) + (dn.color !== dnBase.color ? 1 : 0),
+    detail: (recipe.sharpen ? 1 : 0) + (recipe.clarity ? 1 : 0) + (recipe.glow ? 1 : 0) + (recipe.halation ? 1 : 0) + (recipe.fringe ? 1 : 0) + (recipe.flare ? 1 : 0) + (recipe.vignette?.amount ? 1 : 0) + (recipe.focus ? 1 : 0) + (dn.luma !== dnBase.luma ? 1 : 0) + (dn.color !== dnBase.color ? 1 : 0),
     local: (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0),
     crop: (['rot', 'flipH', 'flipV', 'angle', 'crop'] as const).filter((k) => recipe.geometry?.[k]).length,
     edits: 0,
@@ -691,7 +693,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       const n = { ...r }
       if (t === 'light') for (const k of ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'] as const) delete n[k]
       if (t === 'colour') for (const k of ['temp', 'tint', 'vibrance', 'saturation', 'hsl', 'grade'] as const) delete n[k]
-      if (t === 'detail') for (const k of ['sharpen', 'clarity', 'glow', 'vignette', 'focus', 'denoise'] as const) delete n[k]
+      if (t === 'detail') for (const k of ['sharpen', 'clarity', 'glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY', 'vignette', 'focus', 'denoise'] as const) delete n[k]
       if (t === 'local') for (const k of ['local', 'spots', 'strokes'] as const) delete n[k]
       if (t === 'crop') delete n.geometry
       return n
@@ -1268,7 +1270,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     swipe: () => {
       if (im) {
         const g = imGroup
-        if (!isSliderGroup(g) || imDrawer || picking || pointing) return null
+        if (imDrawer || picking || pointing) return null
+        // Retouch: a swipe on the photo adjusts the selected spot, local or stroke (not while placing or painting).
+        if (g === 'retouch') return !adding && imLocal.params.length ? { params: imLocal.params, sel: imLocalP?.key ?? '', setSel: setLocalParam } : null
+        if (!isSliderGroup(g)) return null
         return { params: imParams[g], sel: imSelOf(g), setSel: (k) => (setShow(null), setImSel((s) => ({ ...s, [g]: k }))) }
       }
       return swipeTool && !more && !picking && !pointing ? { params: params[swipeTool], sel: dialSel[swipeTool], setSel: (k) => (setShow(null), setDialSel((s) => ({ ...s, [swipeTool]: k }))) } : null
@@ -1640,12 +1645,31 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const groupName: Record<SliderGroup, string> = { light: 'Light', colour: 'Colour', detail: 'Detail', effects: 'Effects' }
   const imAll = (Object.keys(imParams) as SliderGroup[]).flatMap((g) => imParams[g].map((p) => ({ group: groupName[g], p })))
   const imEditCount = imAll.filter(({ p }) => p.value !== (p.reset ?? 0)).length + (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) + (applied && applied !== 'natural' ? 1 : 0)
-  const imPanel =
+  // Retouch: the tools and the selected item's actions sit above the slider; its settings go in the strip.
+  const imLocal = localTool({ brush, setBrush, sampler, recipe, update, sel, setSel, adding, setAdding })
+  const imLocalP = imGroup === 'retouch' ? imLocal.params.find((x) => x.key === localParam) ?? imLocal.params[0] ?? null : null
+  const imTop =
     imGroup === 'retouch' ? (
-      <div className="imb-panel">
-        <MobileLocal brush={brush} setBrush={setBrush} sampler={sampler} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} param={localParam} setParam={setLocalParam} more={null} />
+      // One row, so the photo never jumps: the tools, or the selected item's actions with a way back to the tools.
+      <div className="imb-rt">
+        <div className="imb-rt-row">
+          {sel ? (
+            <>
+              <button className="mt-act" onClick={() => setSel(null)} aria-label="Back to the tools">
+                <Icon name="prev" size={14} />
+              </button>
+              {imLocal.actions}
+            </>
+          ) : (
+            imLocal.tools
+          )}
+          {imLocal.items.length > 0 && <span className="mt-sep" aria-hidden />}
+          {imLocal.items}
+        </div>
       </div>
-    ) : imGroup === 'crop' ? (
+    ) : undefined
+  const imPanel =
+    imGroup === 'crop' ? (
       <div className="imb-panel">{work ? <CropPanel w={work.width} h={work.height} recipe={recipe} update={update} compact /> : null}</div>
     ) : null
   const imBottom = (
@@ -1657,8 +1681,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         setShow(null)
         setImGroup(g)
       }}
-      p={imCurP}
+      p={imCurP ?? imLocalP}
       panel={imPanel}
+      top={imTop}
+      hint={imGroup === 'retouch' ? imLocal.hint : undefined}
       pos={imPos}
       onPos={() => {
         const n: SliderPos = imPos === 'center' ? 'right' : imPos === 'right' ? 'left' : 'center'
@@ -1691,7 +1717,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             onToggle={(p) => imToggle(p.key)}
             onResetAll={() => {
               offVals.current = {}
-              update((r) => ({ ...r, ...Object.fromEntries(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow'].map((k) => [k, undefined])), vignette: undefined, hsl: r.hsl, grade: r.grade }))
+              update((r) => ({ ...r, ...Object.fromEntries(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY'].map((k) => [k, undefined])), vignette: undefined, hsl: r.hsl, grade: r.grade }))
               toast('Reset the adjustments (looks, local edits and crop stay)')
             }}
           />
@@ -2026,7 +2052,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             )}
             {tool === 'crop' && work && !before && !splitOn && <CropOverlay w={work.width} h={work.height} recipe={recipe} update={update} zoom={zoom.s} />}
             {tool === 'local' && work && !before && !splitOn && (
-              <RetouchOverlay w={work.width} h={work.height} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} brush={brush} sampler={sampler} auto={!pinOutlines && !mobile} zoom={zoom.s} />
+              <RetouchOverlay w={work.width} h={work.height} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} brush={brush} sampler={sampler} auto={!pinOutlines && !mobile} zoom={zoom.s} slim={im}
+                // ShotLab: while a local moves or changes size, what it affects shows in red (index among the visible locals)
+                onActive={(a) => {
+                  const l = a?.kind === 'local' ? recipe.local?.[a.i] : undefined
+                  setShow(l && !l.off ? { mode: 11, hue: (recipe.local ?? []).slice(0, a!.i).filter((x) => !x.off).length, label: 'local-area' } : null)
+                }}
+              />
             )}
           </div>
           {splitOn && beforeUrl && (
@@ -2074,7 +2106,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               Click something that should be white or grey · <span className="key">Esc</span> to cancel
             </span>
           )}
-          {show && !before && (
+          {show && show.mode !== 11 && !before && (
             <div className="edit-showing" onPointerDown={(e) => e.stopPropagation()}>
               <button className="badge chipx lit" onClick={() => setShow(null)} title="Stop showing">
                 Showing what {show.label} affects <Icon name="close" size={10} />
@@ -2114,6 +2146,19 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               sel={imCurP.key}
               off={offVals.current}
               onPick={(k) => (k === imCurP.key ? imToggle(k) : (setShow(null), setImSel((s) => ({ ...s, [imGroup]: k }))))}
+              mode={touch.hud?.mode === 'sel' ? 'names' : touch.hud?.mode === 'val' || imSliding ? 'quiet' : 'idle'}
+              side={imPos === 'right' ? 'left' : 'right'}
+              top={52}
+              bottom={(stage.current?.clientHeight ?? 500) - 52}
+            />
+          )}
+          {im && imGroup === 'retouch' && imLocalP && (
+            <ImStrip
+              params={imLocal.params}
+              sel={imLocalP.key}
+              off={{}}
+              onPick={setLocalParam}
+              quietStart
               mode={touch.hud?.mode === 'sel' ? 'names' : touch.hud?.mode === 'val' || imSliding ? 'quiet' : 'idle'}
               side={imPos === 'right' ? 'left' : 'right'}
               top={52}

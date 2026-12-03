@@ -73,6 +73,8 @@
    so it can be tapped again after tapping away. (Placing a new tool still goes through: the overlay is in "adding".) */
 @media (pointer: coarse) {
   .rt-overlay:not(.adding):not(.brushing) .rt-radial .hit { pointer-events: all; }
+  /* new editor: the selected one only by its outline and pin, so a swipe inside adjusts it and a tap there lets go */
+  .rt-overlay.slim .rt-radial.on .hit { pointer-events: stroke; stroke-width: 28; }
 }
 
 /* Looks on phones: Strength / Vignette / Colour pop as chips over one slider. */
@@ -191,6 +193,9 @@
 .ims { position: absolute; z-index: 6; right: 6px; display: flex; flex-direction: column; align-items: flex-end; gap: 7px; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; overscroll-behavior: contain; touch-action: pan-y; padding: 4px 4px 4px 12px; }
 .ims.left { right: auto; left: 6px; align-items: flex-start; padding: 4px 12px 4px 4px; }
 .ims::-webkit-scrollbar { display: none; }
+/* only the pills take touches: the gaps and the empty width of the column stay part of the photo (handles under it) */
+.ims { pointer-events: none; }
+.ims-i { pointer-events: auto; }
 .ims-i { position: relative; flex: none; display: flex; align-items: center; height: 40px; border-radius: 20px; background: rgba(14, 14, 16, 0.84); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: background 0.2s, border-color 0.2s, opacity 0.25s; }
 .ims.left .ims-i { flex-direction: row-reverse; }
 .ims-i .ic { width: 38px; height: 38px; display: grid; place-items: center; flex: none; }
@@ -221,7 +226,7 @@
 .imb-read .v { font-family: var(--mono); font-size: 21px; color: var(--text); min-width: 56px; text-align: center; padding: 2px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.05); font-variant-numeric: tabular-nums; }
 .imb-read .v.chg { color: var(--accent); }
 .imb-read .hint { font-size: 12.5px; color: var(--muted); margin-right: auto; }
-.imb-read .imb-eye { position: static; margin-left: auto; width: 32px; height: 32px; flex: none; }
+.imb-read .imb-eye { position: relative; /* its finger-sized ::after hit area must stay around it */ margin-left: auto; width: 32px; height: 32px; flex: none; }
 .imb-eye-sp { width: 32px; flex: none; margin-left: auto; }
 .imb-panel { padding: 6px 0 2px; }
 .imb-panel .cr-panel.compact { padding: 0 10px; }
@@ -298,3 +303,9 @@
 .im-more-head { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; min-width: 0; }
 .im-more-head b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .im-more-row { padding: 2px 8px 6px; }
+/* new editor: Retouch tools and the selected item's actions above the slider */
+.imb-rt { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 0; }
+.imb-rt-row { display: flex; gap: 6px; overflow-x: auto; padding: 0 10px; scrollbar-width: none; }
+.imb-rt-row::-webkit-scrollbar { display: none; }
+.imb-rt-row .mt-tool, .imb-rt-row .mt-item, .imb-rt-row .mt-act { height: 34px; padding: 0 11px; border-radius: 17px; }
+

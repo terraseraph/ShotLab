@@ -5,7 +5,7 @@
 //         [detail only] D -> small blur Bs (full size); D -> quarter size -> large blur Bl
 //         final: detail (sharpen, clarity, local blur) + vignette -> canvas
 import type { GeoView } from './geometry'
-import { DB_EV, FILL_SAMPLES, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, strokeSvgs, type Prepared, type Sampler, type Stroke } from './grade'
+import { DB_EV, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, edgeMask, gridOf, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
 
 // Source image rows are top-first; flip once when reading it so every framebuffer after is upright GL-style.
 const VERT_FLIP = `#version 300 es
@@ -18,22 +18,41 @@ out vec2 vUv;
 void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`
 
 const L4 = (MAX_LOCAL * LOCAL_STRIDE) / 4
+/** vec4s per local in uLocals. */
+const LV = LOCAL_STRIDE / 4
+/** Texture unit of the stop-at-edges masks (the passes bind their inputs from unit 0 up, the grade pass also 1 and 2). */
+const EDGE_UNIT = 5
 
 const COMMON = `
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 uniform vec2 uSize;
 uniform vec4 uLocals[${L4}];
 uniform int uLocalCount;
+// Stop-at-edges masks over the whole photo, one layer per local (edgeMask in grade.ts; GradeGL builds them).
+uniform highp sampler2DArray uEdge;
 // Weight of radial i at image-space pixel p (y down), as radialMask() in grade.ts.
 float radial(int i, vec2 p) {
-  vec4 a = uLocals[i * 4], b = uLocals[i * 4 + 1];
-  // oval: stretch in uLocals[i*4+2].w, angle in uLocals[i*4+3].w (radialMask in grade.ts)
-  float R = a.z * max(uSize.x, uSize.y), e = max(uLocals[i * 4 + 2].w, 1.0), an = uLocals[i * 4 + 3].w;
+  vec4 a = uLocals[i * ${LV}], b = uLocals[i * ${LV} + 1];
+  // oval: stretch in uLocals[i*${LV}+2].w, angle in uLocals[i*${LV}+3].w (radialMask in grade.ts)
+  float R = a.z * max(uSize.x, uSize.y), e = max(uLocals[i * ${LV} + 2].w, 1.0), an = uLocals[i * ${LV} + 3].w;
   float ca = cos(an), sa = sin(an);
   vec2 dv = p - a.xy * uSize;
   float d = length(vec2((dv.x * ca + dv.y * sa) / (R * e), (-dv.x * sa + dv.y * ca) / R));
   float m = a.w > 0.0 ? 1.0 - smoothstep(1.0 - a.w, 1.0, d) : (d <= 1.0 ? 1.0 : 0.0);
   return b.x > 0.5 ? 1.0 - m : m;
+}
+// Final weight of local i (localWeight in grade.ts): the radial, times the match on the pixel's linear source colour src,
+// times its stop-at-edges mask.
+float localW(int i, vec2 p, vec3 src) {
+  float k = radial(i, p);
+  if (k <= 0.0) return 0.0;
+  vec4 m = uLocals[i * ${LV} + 4];
+  if (m.w > 0.0) {
+    vec3 d = sqrt(max(src, 0.0)) - m.rgb;
+    k *= exp(-dot(d, d) / (2.0 * m.w * m.w));
+  }
+  if (uLocals[i * ${LV} + 5].w > 0.5) k *= textureLod(uEdge, vec3(p / uSize, float(i)), 0.0).r;
+  return k;
 }`
 
 const FRAG_GRADE = `#version 300 es
@@ -50,9 +69,9 @@ uniform float uVib;
 uniform float uSat;
 uniform vec3 uWheels[3];
 uniform float uBal;
-// "Show what this affects" (preview only): x = 0 off, 1 hue band (y = its centre), 2/3/4 shadows/midtones/highlights
-// (colour grade ranges), 5 whites, 6 blacks; 7+ are shown by the final pass (vignette, sharpen, clarity, glow).
-// The pixels it touches keep their colour, the rest goes dark grey.
+// "Show what this affects" (preview only; SHOW_MODES in grade.ts): x = 0 off, 1 hue band (y = its centre), 2/3/4
+// shadows/midtones/highlights (colour grade ranges), 5 whites, 6 blacks, 15 contrast, 16 exposure, 17 white balance,
+// 18 vibrance, 19 saturation; 7-14 are the final pass's. The pixels it touches keep their colour, the rest goes dark grey.
 uniform vec4 uShow;
 float showW = 0.0;
 // Tonal focus (applyPixel in grade.ts): x = range kept (2/3/4 as uShow), y darken 0..1, z desat 0..1
@@ -90,9 +109,30 @@ vec3 hslToRgb(float h, float s, float l) {
   return vec3(hue2(p, q, h + 1.0 / 3.0), hue2(p, q, h), hue2(p, q, h - 1.0 / 3.0));
 }
 
+// The tone sliders' contrast / highlights / shadows on a luminance (localTone in grade.ts).
+float localTone(float x, vec3 t) {
+  x = clamp(x, 0.0, 1.0);
+  float ws = pow(1.0 - x, 3.0) * x * 4.7, wl = pow(x, 3.0) * (1.0 - x) * 4.7;
+  x += t.z * 0.35 * ws + t.y * 0.35 * wl;
+  float c = t.x, mid = 0.46;
+  if (c != 0.0) {
+    float s = x < mid ? mid * pow(clamp(x / mid, 0.0, 1.0), 1.0 + abs(c)) : 1.0 - (1.0 - mid) * pow(clamp((1.0 - x) / (1.0 - mid), 0.0, 1.0), 1.0 + abs(c));
+    x = c > 0.0 ? s : x + (x - s) * 0.8;
+  }
+  return clamp(x, 0.0, 1.0);
+}
+
 vec3 grade(vec3 c, vec3 gm, float satMul) {
   c *= uGains * gm;
   c = vec3(T(toSrgb(sh(max(c.r, 0.0)))), T(toSrgb(sh(max(c.g, 0.0)))), T(toSrgb(sh(max(c.b, 0.0)))));
+  if (uShow.x >= 17.0) {
+    // white balance shows on the near-neutral tones; vibrance on the muted colours (less on skin, as it does); saturation on all colour
+    vec3 q = rgbToHsl(c);
+    float skin = max(0.0, 1.0 - hueDist(q.x, 25.0) / 35.0);
+    showW = uShow.x == 17.0 ? (1.0 - min(1.0, q.y * 2.5)) * smoothstep(0.03, 0.25, q.z)
+      : uShow.x == 18.0 ? min(1.0, q.y * 4.0) * (1.0 - q.y) * (1.0 - 0.6 * skin)
+      : min(1.0, q.y * 2.0);
+  }
   if (uBandCount > 0 || uVib != 0.0 || uSat != 1.0 || satMul != 1.0) {
     vec3 hsl = rgbToHsl(c);
     float h = hsl.x, s = hsl.y, l = hsl.z, dh = 0.0, ds = 0.0, dl = 0.0;
@@ -121,6 +161,8 @@ vec3 grade(vec3 c, vec3 gm, float satMul) {
   else if (uShow.x == 4.0) showW = mh;
   else if (uShow.x == 5.0) showW = smoothstep(0.6, 0.95, y + uBal);
   else if (uShow.x == 6.0) showW = 1.0 - smoothstep(0.05, 0.4, y + uBal);
+  else if (uShow.x == 15.0) showW = smoothstep(0.08, 0.4, abs(y + uBal - 0.46)); // away from contrast's mid grey
+  else if (uShow.x == 16.0) showW = smoothstep(0.0, 0.08, y + uBal) * (1.0 - smoothstep(0.93, 1.0, max(c.r, max(c.g, c.b)))); // not black or clipped
   vec3 g = clamp(c + uWheels[0] * ms + uWheels[1] * mm + uWheels[2] * mh, 0.0, 1.0);
   if (uFocus.x > 0.0) {
     float fw = uFocus.x == 2.0 ? ms : uFocus.x == 3.0 ? mm : mh;
@@ -134,6 +176,7 @@ void main() {
   vec2 n = uTile.xy + vUv * uTile.zw; // whole-photo position (ShotLab tiles; = vUv otherwise)
   vec2 p = n * uSize; // image pixels, y down
   vec3 c = texture(uImg, vUv).rgb;
+  vec3 src = c; // before spot fixes: the match reads this, as the final pass does
   // spot fixes (spotPixel in grade.ts): first spot that covers this pixel
   float longE = max(uSize.x, uSize.y);
   for (int i = 0; i < ${MAX_SPOTS}; i++) {
@@ -167,28 +210,36 @@ void main() {
     c = mix(c, src, 1.0 - smoothstep(a.w > 0.5 ? 0.75 : 0.6, 1.0, d));
     break;
   }
-  // radials (localMods in grade.ts): exposure, temperature, saturation
+  // radials (localMods in grade.ts): exposure, temperature, saturation, colour wash, tone
   vec3 gm = vec3(1.0);
   vec3 wash = vec3(0.0);
+  vec3 lt = vec3(0.0);
   float satMul = 1.0;
   for (int i = 0; i < ${MAX_LOCAL}; i++) {
     if (i >= uLocalCount) break;
-    float k = radial(i, p);
+    float k = localW(i, p, src);
     if (k <= 0.0) continue;
-    vec4 b = uLocals[i * 4 + 1], e = uLocals[i * 4 + 2], cw = uLocals[i * 4 + 3];
+    vec4 b = uLocals[i * ${LV} + 1], e = uLocals[i * ${LV} + 2], cw = uLocals[i * ${LV} + 3];
     float ex = exp2(b.y * k), t = (b.z / 100.0) * k, tn = (e.z / 100.0) * k;
     vec3 w = vec3(exp2(0.9 * t), exp2(-0.5 * tn), exp2(-0.9 * t));
     gm *= ex * w / lum(w);
     satMul *= 1.0 + (b.w / 100.0) * k;
     wash += cw.rgb * k;
+    lt += uLocals[i * ${LV} + 5].xyz * k;
   }
   // dodge & burn
   if (uDBOn == 1) {
     vec2 db = texture(uDB, n).rg;
     gm *= exp2(${DB_EV.toFixed(2)} * (db.r - db.g));
   }
-  vec3 o = clamp(grade(c, gm, satMul) + wash, 0.0, 1.0);
-  if (uShow.x > 0.0 && uShow.x < 7.0) o = mix(vec3(lum(o) * 0.22), o, clamp(showW, 0.0, 1.0));
+  vec3 o = grade(c, gm, satMul);
+  if (lt != vec3(0.0)) {
+    // local tone on the luminance, added to every channel so the colour stays put (applyPixel)
+    float l = lum(o);
+    o += localTone(l, lt) - l;
+  }
+  o = clamp(o + wash, 0.0, 1.0);
+  if ((uShow.x > 0.0 && uShow.x < 7.0) || uShow.x >= 15.0) o = mix(vec3(lum(o) * 0.22), o, clamp(showW, 0.0, 1.0));
   outColor = vec4(o, 1.0);
 }`
 
@@ -218,7 +269,11 @@ precision highp float;
 in vec2 vUv;
 out vec4 outColor;
 uniform sampler2D uSrc;
-void main() { outColor = texture(uSrc, vUv); }`
+uniform float uHi; // > 0: keep only what's brighter than this (halation's source), fading in up to white
+void main() {
+  vec4 c = texture(uSrc, vUv);
+  outColor = uHi > 0.0 ? vec4(c.rgb * smoothstep(uHi, 1.0, max(c.r, max(c.g, c.b))), 1.0) : c;
+}`
 
 /** Taps each side of the noise filter (per pass). */
 const NR_TAPS = 8
@@ -285,12 +340,20 @@ out vec4 outColor;
 uniform sampler2D uD;
 uniform sampler2D uBs;
 uniform sampler2D uBl;
+uniform sampler2D uHl; // the large blur of the highlights only (halation)
 uniform int uDetail;
 uniform float uSharpen;
 uniform float uClarity;
 uniform float uGlow;
+uniform float uHal;
+uniform float uFringe;
+uniform vec3 uFlare; // amount, light x, y in the final frame
 uniform vec3 uVig;
-uniform vec4 uShow; // 7 vignette, 8 sharpen, 9 clarity, 10 glow (see FRAG_GRADE)
+// 7 vignette, 8 sharpen, 9 clarity, 10 glow, 12 halation, 13 fringe, 14 flare (see FRAG_GRADE); 11 paints local y's
+// weight red over the photo.
+uniform vec4 uShow;
+// The working image (linear, before grading; the grade pass's tile): local match colour reads it.
+uniform sampler2D uSrc;
 // ShotLab geometry: output position (0..1, y down) -> source position. Off = the photo as it is.
 uniform int uGeoOn;
 uniform mat3 uGeo;
@@ -302,26 +365,58 @@ uniform int uBlWhole;
 // ShotLab: canvas position -> final (cropped) output position, for the vignette when the canvas isn't the final frame.
 uniform int uVigOn;
 uniform mat3 uVigMap;
+// The whole output's size in pixels (the flare's aspect).
+uniform vec2 uOutPx;
 ${COMMON}
+vec2 srcPos(vec2 o) { return uGeoOn == 1 ? (uGeo * vec3(o, 1.0)).xy : o; }
+vec2 dUv(vec2 img) { vec2 tl = (img - uTile.xy) / uTile.zw; return vec2(tl.x, 1.0 - tl.y); }
+// Lens flare light at final-frame position v (flareLight in grade.ts).
+float ghost(vec2 v, vec2 lp, float aspect, float t, float rad) {
+  return 0.14 * (1.0 - smoothstep(rad * 0.7, rad, length((v - (lp + (0.5 - lp) * t)) * vec2(aspect, 1.0))));
+}
+vec3 flareLight(vec2 v, float aspect, vec2 lp) {
+  vec2 d = (v - lp) * vec2(aspect, 1.0);
+  float d2 = dot(d, d);
+  float core = exp(-d2 / (2.0 * 0.05 * 0.05)) + 0.35 * exp(-sqrt(d2) / 0.25);
+  float streak = 0.3 * exp(-d.y * d.y / (2.0 * 0.006 * 0.006)) * exp(-abs(d.x) / 0.5);
+  vec3 f = (core + streak) * vec3(1.0, 0.82, 0.6);
+${FLARE_GHOSTS.map(([t, r, c]) => `  f += vec3(${c.map((v) => v.toFixed(3)).join(', ')}) * ghost(v, lp, aspect, ${t.toFixed(3)}, ${r.toFixed(3)});`).join('\n')}
+  return f;
+}
 void main() {
   vec2 o = uOutTile.xy + vec2(vUv.x, 1.0 - vUv.y) * uOutTile.zw; // output coordinates, y down
-  vec2 img = uGeoOn == 1 ? (uGeo * vec3(o, 1.0)).xy : o; // source image coordinates, y down
+  vec2 img = srcPos(o); // source image coordinates, y down
   if (img.x < 0.0 || img.y < 0.0 || img.x > 1.0 || img.y > 1.0) { outColor = vec4(0.05, 0.05, 0.05, 1.0); return; }
-  vec2 tl = (img - uTile.xy) / uTile.zw;
-  vec2 uv = vec2(tl.x, 1.0 - tl.y);
+  vec2 uv = dUv(img);
   vec3 c = texture(uD, uv).rgb;
+  vec3 src = texture(uSrc, (img - uTile.xy) / uTile.zw).rgb;
   float showW = 0.0;
+  // ShotLab: the final (cropped) frame's position, and its map back to the canvas, for the post-crop effects
+  vec2 vo = uVigOn == 1 ? (uVigMap * vec3(o, 1.0)).xy : o;
+  mat3 toCanvas = uVigOn == 1 ? inverse(uVigMap) : mat3(1.0);
+  // Fringe: red sampled nearer the frame's centre, blue farther out, by a share of the distance growing with its square.
+  // Taken from the graded image and added after the detail steps, so sharpening doesn't double it.
+  float fr = dot(vo - 0.5, vo - 0.5) * 2.0; // 0 at the centre, 1 in the corners
+  vec2 fd = vec2(0.0);
+  if (uFringe > 0.0) {
+    vec2 dv = (vo - 0.5) * uFringe * 0.008 * fr;
+    fd = vec2(texture(uD, dUv(srcPos((toCanvas * vec3(vo - dv, 1.0)).xy))).r - c.r, texture(uD, dUv(srcPos((toCanvas * vec3(vo + dv, 1.0)).xy))).b - c.b);
+  }
+  if (uShow.x == 13.0) showW = fr;
   if (uDetail == 1) {
-    vec3 bs = texture(uBs, uv).rgb, bl = texture(uBl, uBlWhole == 1 ? vec2(img.x, 1.0 - img.y) : uv).rgb;
+    vec2 wuv = uBlWhole == 1 ? vec2(img.x, 1.0 - img.y) : uv;
+    vec3 bs = texture(uBs, uv).rgb, bl = texture(uBl, wuv).rgb;
+    float hal = clamp(lum(texture(uHl, wuv).rgb) * 3.0, 0.0, 1.0);
     float y0 = lum(c), mid0 = 1.0 - (2.0 * y0 - 1.0) * (2.0 * y0 - 1.0);
     if (uShow.x == 8.0) showW = clamp(length(c - bs) * 14.0, 0.0, 1.0);
     else if (uShow.x == 9.0) showW = clamp(length(c - bl) * 5.0 * mid0, 0.0, 1.0);
     else if (uShow.x == 10.0) showW = smoothstep(0.45, 0.95, lum(bl));
+    else if (uShow.x == 12.0) showW = hal;
     float cl = uClarity, blur = 0.0;
     for (int i = 0; i < ${MAX_LOCAL}; i++) {
       if (i >= uLocalCount) break;
-      float k = radial(i, img * uSize);
-      vec4 e = uLocals[i * 4 + 2];
+      float k = localW(i, img * uSize, src);
+      vec4 e = uLocals[i * ${LV} + 2];
       cl += (e.x / 100.0) * k;
       blur += (e.y / 100.0) * k;
     }
@@ -332,9 +427,21 @@ void main() {
       float k = uGlow * smoothstep(0.45, 0.95, lum(bl)) * 0.9;
       c = 1.0 - (1.0 - c) * (1.0 - clamp(bl, 0.0, 1.0) * k);
     }
+    if (uHal > 0.0) {
+      // Halation: the highlights' halo screened back in red-orange (finishPixel)
+      float k = uHal * hal;
+      c = 1.0 - (1.0 - c) * (1.0 - vec3(${HALATION.map((v) => v.toFixed(3)).join(', ')}) * k);
+    }
+  }
+  c.rb += fd;
+  if (uFlare.x > 0.0 || uShow.x == 14.0) {
+    // in final-frame units, so preview, export and every tile agree; the aspect from the frame's size on the canvas
+    vec2 ax = (toCanvas * vec3(1.0, 0.0, 0.0)).xy * uOutPx, ay = (toCanvas * vec3(0.0, 1.0, 0.0)).xy * uOutPx;
+    vec3 f = flareLight(vo, length(ax) / length(ay), uFlare.yz);
+    if (uShow.x == 14.0) showW = clamp(lum(f), 0.0, 1.0);
+    c = 1.0 - (1.0 - c) * (1.0 - clamp(f * uFlare.x, 0.0, 1.0));
   }
   if (uVig.x != 0.0 || uShow.x == 7.0) {
-    vec2 vo = uVigOn == 1 ? (uVigMap * vec3(o, 1.0)).xy : o;
     vec2 d = (vo - 0.5) * 2.0; // ShotLab: post-crop vignette (follows the final frame, whatever the canvas shows)
     float rr = sqrt(dot(d, d) / 2.0);
     float e = smoothstep(uVig.y, min(1.4, uVig.y + max(0.05, uVig.z)), rr);
@@ -342,7 +449,13 @@ void main() {
     if (uVig.x != 0.0) c = uVig.x < 0.0 ? c * (1.0 + uVig.x * e) : c + (1.0 - c) * uVig.x * e;
   }
   c = clamp(c, 0.0, 1.0);
-  if (uShow.x >= 7.0) c = mix(vec3(lum(c) * 0.22), c, showW);
+  if (uShow.x >= 7.0 && uShow.x < 15.0 && uShow.x != 11.0) c = mix(vec3(lum(c) * 0.22), c, showW);
+  if (uShow.x == 11.0) {
+    // one local's final weight in red, the rest untouched (while it's moved or resized)
+    int li = int(uShow.y + 0.5);
+    float k = li >= 0 && li < uLocalCount ? localW(li, img * uSize, src) : 0.0;
+    c = mix(c, vec3(0.80, 0.09, 0.15), 0.62 * k);
+  }
   outColor = vec4(c, 1.0);
 }`
 
@@ -404,7 +517,7 @@ export class GradeGL {
   private tone: WebGLTexture
   private db: WebGLTexture
   private dbOn = false
-  private targets: Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl', Target> | null = null
+  private targets: Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl' | 'hl', Target> | null = null
   private size = { w: 0, h: 0 }
   private qDiv = 4
   // ShotLab tiles (see setTile / captureWholeBlur): null / whole-photo defaults draw exactly as before.
@@ -412,12 +525,22 @@ export class GradeGL {
   private tileSrc: [number, number, number, number] = [0, 0, 1, 1]
   private tileOut: [number, number, number, number] = [0, 0, 1, 1]
   private blWhole: Target | null = null
+  private hlWhole: Target | null = null
   /** ShotLab 16-bit export: when set before setImage, the passes render to half-float targets and the final pass to an
    *  RGBA16F target read by readPixels16 (needs EXT_color_buffer_float; without it readPixels16 widens the 8-bit canvas). */
   deep = false
   private outT: Target | null = null
-  /** "Show what this affects" mode for the preview (see uShow): [mode, hue]. */
+  /** "Show what this affects" mode for the preview (see uShow and SHOW_MODES): [mode, hue], or [11, i] to paint the
+   *  weight of local i (its index among the visible locals: recipe.local without the `off` ones). */
   show: [number, number] = [0, 0]
+  // Stop at edges: masks cut from the last whole-photo image (setImage outside tiles), one texture layer per local,
+  // re-cut only when a local's geometry or match changes (edgeKeys per layer, edgeCache by key).
+  private edgeTex: WebGLTexture
+  private edgeSrc: Working | null = null
+  private grid: Grid | null = null
+  private gridId = 0
+  private edgeKeys: string[] = []
+  private edgeCache = new Map<string, Uint8Array>()
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true, antialias: false })
@@ -455,6 +578,48 @@ export class GradeGL {
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]))
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    this.edgeTex = gl.createTexture()!
+    this.edgeLayers(1, 1)
+  }
+
+  /** (Re)allocates the edge masks at w x h, every layer open (255) until a local cuts its own. */
+  private edgeLayers(w: number, h: number): void {
+    const gl = this.gl
+    gl.activeTexture(gl.TEXTURE0 + EDGE_UNIT)
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.edgeTex)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.R8, w, h, MAX_LOCAL, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(w * h * MAX_LOCAL).fill(255))
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    this.edgeKeys = []
+  }
+
+  /** Cuts (or takes from the cache) and uploads the stop-at-edges mask of every local that has it on. */
+  private updateEdges(p: Prepared): void {
+    const gl = this.gl, L = p.locals
+    for (let i = 0; i < p.localCount; i++) {
+      const o = i * LOCAL_STRIDE
+      if (L[o + 23] < 0.5 || !this.edgeSrc) continue
+      // all the mask depends on: position, radius, feather, invert, stretch, angle, match
+      const key = `${this.gridId}:${[0, 1, 2, 3, 4, 11, 15, 16, 17, 18, 19].map((j) => L[o + j]).join(',')}`
+      if (this.edgeKeys[i] === key) continue
+      if (!this.grid) {
+        this.grid = gridOf(workingSampler(this.edgeSrc), this.edgeSrc.width, this.edgeSrc.height)
+        this.edgeLayers(this.grid.w, this.grid.h)
+      }
+      let m = this.edgeCache.get(key)
+      if (!m) {
+        if (this.edgeCache.size >= 64) this.edgeCache.clear()
+        this.edgeCache.set(key, (m = edgeMask(p, i, this.grid)))
+      }
+      gl.activeTexture(gl.TEXTURE0 + EDGE_UNIT)
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.edgeTex)
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, this.grid.w, this.grid.h, 1, gl.RED, gl.UNSIGNED_BYTE, m)
+      this.edgeKeys[i] = key
+    }
   }
 
   /** Dodge (R) and burn (G) masks, any size (they're soft), or null for none. */
@@ -505,7 +670,7 @@ export class GradeGL {
     }
     if (!this.targets) return
     for (const t of Object.values(this.targets)) {
-      if (t === this.blWhole) continue // kept for the tiles (captureWholeBlur)
+      if (t === this.blWhole || t === this.hlWhole) continue // kept for the tiles (captureWholeBlur)
       this.gl.deleteTexture(t.tex)
       this.gl.deleteFramebuffer(t.fb)
     }
@@ -515,6 +680,14 @@ export class GradeGL {
   setImage(w: Working): void {
     const gl = this.gl
     this.size = { w: w.width, h: w.height }
+    if (!this.whole) {
+      // a whole photo (not a tile): the source of the stop-at-edges masks, cut lazily on the first draw that needs one
+      this.edgeSrc = w
+      this.grid = null
+      this.gridId++
+      this.edgeKeys = []
+      this.edgeCache.clear()
+    }
     this.canvas.width = w.width
     this.canvas.height = w.height
     gl.activeTexture(gl.TEXTURE0)
@@ -537,7 +710,8 @@ export class GradeGL {
       bs: this.target(w.width, w.height, f),
       q: this.target(qw, qh, f),
       blTmp: this.target(qw, qh, f),
-      bl: this.target(qw, qh, f)
+      bl: this.target(qw, qh, f),
+      hl: this.target(qw, qh, f)
     }
   }
 
@@ -570,6 +744,9 @@ export class GradeGL {
     gl.uniform2f(this.loc(prog, 'uSize'), s.w, s.h)
     gl.uniform4fv(this.loc(prog, 'uLocals'), p.locals)
     gl.uniform1i(this.loc(prog, 'uLocalCount'), p.localCount)
+    gl.activeTexture(gl.TEXTURE0 + EDGE_UNIT)
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.edgeTex)
+    gl.uniform1i(this.loc(prog, 'uEdge'), EDGE_UNIT)
   }
 
   /**
@@ -592,18 +769,32 @@ export class GradeGL {
     this.setImage(small)
     const t = this.targets!
     this.gradePass(p, t.d)
-    this.pass(this.progs.copy, t.q, [t.d.tex], ['uSrc'])
-    this.blur(t.q, t.blTmp, t.bl, (SIGMA_LARGE * Math.max(small.width, small.height)) / this.qDiv)
+    this.largeBlurs(p, Math.max(small.width, small.height))
     this.blWhole = t.bl
+    this.hlWhole = t.hl
   }
 
   releaseWholeBlur(): void {
-    const b = this.blWhole
-    this.blWhole = null
-    if (b && !Object.values(this.targets ?? {}).includes(b)) {
-      this.gl.deleteTexture(b.tex)
-      this.gl.deleteFramebuffer(b.fb)
+    for (const b of [this.blWhole, this.hlWhole]) {
+      if (b && !Object.values(this.targets ?? {}).includes(b)) {
+        this.gl.deleteTexture(b.tex)
+        this.gl.deleteFramebuffer(b.fb)
+      }
     }
+    this.blWhole = this.hlWhole = null
+  }
+
+  /** The large blur of D (clarity, glow, local blur) and, with halation, of its highlights only, on the reduced copy. */
+  private largeBlurs(p: Prepared, long: number): void {
+    const gl = this.gl, t = this.targets!, c = this.progs.copy, sigma = (SIGMA_LARGE * long) / this.qDiv
+    const run = (hi: number, out: Target): void => {
+      gl.useProgram(c)
+      gl.uniform1f(this.loc(c, 'uHi'), hi)
+      this.pass(c, t.q, [t.d.tex], ['uSrc'])
+      this.blur(t.q, t.blTmp, out, sigma)
+    }
+    run(0, t.bl)
+    if (p.halation > 0) run(HALATION_HI, t.hl)
   }
 
   /** The canvas as RGBA, top row first (for stitching tiles). */
@@ -628,15 +819,13 @@ export class GradeGL {
     }
     const gl = this.gl, t = this.targets, ws = this.whole ?? this.size, long = Math.max(ws.w, ws.h)
     // 0. noise reduction (ShotLab), then 1. grade
-    this.gradePass(p, t.d, this.denoised(p, long))
+    const src = this.denoised(p, long)
+    this.gradePass(p, t.d, src)
     // 2. blurred copies for detail (tiles share the whole photo's large blur)
-    const bl = this.blWhole ?? t.bl
+    const bl = this.blWhole ?? t.bl, hl = this.hlWhole ?? t.hl
     if (p.detail) {
       this.blur(t.d, t.bsTmp, t.bs, Math.max(0.8, SIGMA_SMALL * long))
-      if (!this.blWhole) {
-        this.pass(this.progs.copy, t.q, [t.d.tex], ['uSrc'])
-        this.blur(t.q, t.blTmp, t.bl, (SIGMA_LARGE * long) / this.qDiv)
-      }
+      if (!this.blWhole) this.largeBlurs(p, long)
     }
     // 3. final
     const f = this.progs.final
@@ -645,6 +834,10 @@ export class GradeGL {
     gl.uniform1f(this.loc(f, 'uSharpen'), p.sharpen)
     gl.uniform1f(this.loc(f, 'uClarity'), p.clarity)
     gl.uniform1f(this.loc(f, 'uGlow'), p.glow)
+    gl.uniform1f(this.loc(f, 'uHal'), p.halation)
+    gl.uniform1f(this.loc(f, 'uFringe'), p.fringe)
+    gl.uniform3f(this.loc(f, 'uFlare'), p.flare[0], p.flare[1], p.flare[2])
+    gl.uniform2f(this.loc(f, 'uOutPx'), ow / this.tileOut[2], oh / this.tileOut[3])
     gl.uniform4f(this.loc(f, 'uShow'), this.show[0], this.show[1], 0, 0)
     gl.uniform3f(this.loc(f, 'uVig'), p.vignette[0], p.vignette[1], p.vignette[2])
     gl.uniform1i(this.loc(f, 'uGeoOn'), view ? 1 : 0)
@@ -660,7 +853,8 @@ export class GradeGL {
       if (this.outT && (this.outT.w !== ow || this.outT.h !== oh)) this.freeOut()
       to = this.outT ??= this.target(ow, oh, true)
     }
-    this.pass(f, to, [t.d.tex, t.bs.tex, bl.tex], ['uD', 'uBs', 'uBl'])
+    this.pass(f, to, [t.d.tex, t.bs.tex, bl.tex, src, hl.tex], ['uD', 'uBs', 'uBl', 'uSrc', 'uHl'])
+
   }
 
   private freeOut(): void {
@@ -726,6 +920,7 @@ export class GradeGL {
   private gradePass(p: Prepared, to: Target, src: WebGLTexture = this.img): void {
     const gl = this.gl
     const g = this.progs.grade
+    this.updateEdges(p)
     gl.useProgram(g)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, this.tone)
@@ -784,6 +979,8 @@ export class GradeGL {
     this.gl.deleteTexture(this.img)
     this.gl.deleteTexture(this.tone)
     this.gl.deleteTexture(this.db)
+    this.gl.deleteTexture(this.edgeTex)
+
     for (const p of Object.values(this.progs)) this.gl.deleteProgram(p)
     if (!this.canvas.isConnected) this.gl.getExtension('WEBGL_lose_context')?.loseContext()
   }

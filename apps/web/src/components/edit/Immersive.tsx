@@ -36,7 +36,11 @@ const TRACKS: Record<string, string[]> = {
   shadows: ['#000000', '#8c8c8c'],
   whites: ['#9a9a9a', '#ffffff'],
   blacks: ['#000000', '#6a6a6a'],
-  glow: ['#3a3a3a', '#fff1cf']
+  glow: ['#3a3a3a', '#fff1cf'],
+  halation: ['#3a2a26', '#ff6a3d'],
+  fringe: ['#4a5cff', '#d8d8d8', '#ff4a6a'],
+  flare: ['#2e2a22', '#ffd27a'],
+  contrast: ['#7a7a7a', '#f0f0f0']
 }
 
 const fmtDefault = (v: number): string => (v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`)
@@ -53,7 +57,7 @@ const Svg = ({ d, size = 20 }: { d: string; size?: number }) => (
 // ---------------------------------------------------------------- the strip of settings (right, or left)
 const meas = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
 
-export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom }: {
+export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, quietStart }: {
   params: DialParam[]
   sel: string
   /** Settings switched off (tapped again: they come back to this value). */
@@ -64,15 +68,18 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom }: {
   side: 'right' | 'left'
   top: number
   bottom: number
+  /** No name flash when it appears (Retouch: it appears as an item is selected, over its handles). */
+  quietStart?: boolean
 }) {
   // Names show for a moment whenever the group changes, then fold to icons (the chosen one keeps its name).
-  const [flash, setFlash] = useState(true)
+  const [flash, setFlash] = useState(!quietStart)
   const sig = params.map((p) => p.key).join('|')
   useEffect(() => {
+    if (quietStart) return
     setFlash(true)
     const t = setTimeout(() => setFlash(false), 1500)
     return () => clearTimeout(t)
-  }, [sig])
+  }, [sig, quietStart])
   const wasNames = useRef(false)
   useEffect(() => {
     if (mode === 'names') wasNames.current = true
@@ -341,13 +348,15 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, pos, onPos, onSlide, dots, hint }: {
+export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, dots, hint }: {
   group: ImGroupId
   onGroup: (g: ImGroupId | 'more') => void
   /** The chosen setting (slider groups). */
   p: DialParam | null
   /** Retouch / Crop: their own controls in place of the readout and slider. */
   panel: ReactNode
+  /** Retouch: its tools and actions, above the readout and slider. */
+  top?: ReactNode
   pos: SliderPos
   onPos: () => void
   onSlide: (on: boolean) => void
@@ -362,6 +371,7 @@ export function ImBottom({ group, onGroup, p, panel, pos, onPos, onSlide, dots, 
       {p && pos !== 'center' && !panel && <CornerSlider p={p} side={pos} onDrag={onSlide} />}
       {panel ?? (
         <>
+          {top}
           <div className="imb-read">
             <button className="imb-pos" onClick={onPos} aria-label="Move the slider" title="Slider: across the bottom, or in the right or left corner">
               <Svg d="M7 16l-4-4 4-4M17 8l4 4-4 4M3 12h18" size={16} />
@@ -383,6 +393,8 @@ export function ImBottom({ group, onGroup, p, panel, pos, onPos, onSlide, dots, 
             )}
           </div>
           {p && pos === 'center' && <ArcSlider p={p} onDrag={onSlide} />}
+          {/* Retouch with nothing selected: keep the slider's room so the photo doesn't jump when one is */}
+          {!p && top && pos === 'center' && <div className="ims-arc" aria-hidden />}
         </>
       )}
       <nav className="imb-bar" aria-label="Edit groups">

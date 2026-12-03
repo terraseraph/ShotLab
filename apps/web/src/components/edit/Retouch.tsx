@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { MAX_LOCAL, MAX_SPOTS, MAX_STROKES, planSpot, snapSpot, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
+import { centreColour, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, planSpot, snapSpot, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
 
@@ -119,7 +119,7 @@ export function RetouchPanel(p: PanelProps) {
 
       <div className="rt-tools four">
         <button className={`tb ${p.adding === 'radial' ? 'on' : ''}`} disabled={locals.length >= MAX_LOCAL} onClick={() => p.setAdding(p.adding === 'radial' ? null : 'radial')}>
-          <Icon name="plus" size={13} /> Radial
+          <Icon name="plus" size={13} /> Local
         </button>
         <button className={`tb ${p.adding === 'spot' ? 'on' : ''}`} disabled={spots.length >= MAX_SPOTS} onClick={() => p.setAdding(p.adding === 'spot' ? null : 'spot')}>
           <Icon name="plus" size={13} /> Spot fix
@@ -131,7 +131,7 @@ export function RetouchPanel(p: PanelProps) {
           <span className="rt-sw burn" /> Burn
         </button>
       </div>
-      {p.adding === 'radial' && <p className="rt-hint">Click the photo to place a radial adjustment.</p>}
+      {p.adding === 'radial' && <p className="rt-hint">Click the photo to place a local adjustment.</p>}
       {p.adding === 'spot' && <p className="rt-hint">Click a mark or blemish. ShotDrop finds a matching patch nearby.</p>}
       {brushing && (
         <div className="rt-props">
@@ -149,7 +149,7 @@ export function RetouchPanel(p: PanelProps) {
       )}
 
       <div className="rt-list">
-        {locals.map((l, i) => item('local', i, l.label || `Radial ${i + 1}`, 'radial', 'local'))}
+        {locals.map((l, i) => item('local', i, l.label || `Local ${i + 1}`, 'radial', 'local'))}
         {spots.map((s, i) => item('spot', i, `${s.mode === 'fill' ? 'Fill' : 'Heal'} ${i + 1}`, 'spot', 'spots'))}
         {strokes.map((s, i) => item('stroke', i, `${s.amount > 0 ? 'Dodge' : 'Burn'} ${i + 1}`, s.amount > 0 ? 'dodge' : 'burn', 'strokes'))}
         {!locals.length && !spots.length && !strokes.length && <p className="lk-empty">No local edits yet. Add a radial, spot fix or dodge & burn, or ask AI.</p>}
@@ -274,9 +274,26 @@ interface OverlayProps {
   auto?: boolean
   /** Preview zoom (the overlay is scaled with the photo): handles are drawn this much smaller to stay the same on screen. */
   zoom?: number
+  /** The new phone editor: small dot handles, a label by the thumb while dragging. */
+  slim?: boolean
+  /** A local or spot is being moved or resized (null when let go): the editor highlights what it affects. */
+  onActive?: (a: { kind: 'local' | 'spot'; i: number } | null) => void
 }
 
-type Drag = { what: 'center' | 'edge' | 'inner' | 'spot' | 'source' | 'stretch' | 'size'; kind: 'local' | 'spot'; i: number }
+type Drag = { what: 'center' | 'edge' | 'inner' | 'spot' | 'source' | 'stretch' | 'size'; kind: 'local' | 'spot'; i: number; x0: number; y0: number; live: boolean }
+type Grab = Omit<Drag, 'x0' | 'y0' | 'live'>
+type Pinch = { kind: 'local' | 'spot'; i: number; d0: number; t0: number; r0: number; a0: number }
+
+// A finger must travel this far (px) before a handle moves: a tap only selects.
+const DEADZONE = 8
+const deg = (r: number): number => Math.round((r * 180) / Math.PI)
+/** Folds an angle into -90..90 (an oval turned 180 degrees is the same oval). */
+/** The point on an oval (centre, size R, stretch E, turned rad) in the screen direction th. */
+const onOval = (cx: number, cy: number, R: number, E: number, rad: number, th: number): [number, number] => {
+  const ph = th - rad, t = R / Math.hypot(Math.cos(ph) / E, Math.sin(ph))
+  return [cx + t * Math.cos(th), cy + t * Math.sin(th)]
+}
+const fold = (a: number): number => ((((a + 90) % 180) + 180) % 180) - 90
 
 /** Handles for the radials, spot fixes and dodge & burn strokes, drawn over the photo where object-fit: contain puts it. */
 export function RetouchOverlay(o: OverlayProps) {
@@ -286,6 +303,13 @@ export function RetouchOverlay(o: OverlayProps) {
   const [live, setLive] = useState<[number, number][] | null>(null)
   const drag = useRef<Drag | null>(null)
   const painting = useRef<[number, number][] | null>(null)
+  // Fingers on the overlay, a two-finger pinch / twist of the selected item, and a tap on the photo that deselects when lifted.
+  const pts = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<Pinch | null>(null)
+  const tapOff = useRef<number | null>(null)
+  const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
+  // Where each item's size handle sits (screen radians): it stays where the thumb left it.
+  const [hang, setHang] = useState<Record<string, number>>({})
 
   useEffect(() => {
     const el = box.current
@@ -313,10 +337,55 @@ export function RetouchOverlay(o: OverlayProps) {
   }
   // ShotLab: finger-sized handles on touch screens
   const hs = (COARSE ? 1.9 : 1) / Math.max(1, o.zoom ?? 1)
+  const zf = Math.max(1, o.zoom ?? 1)
+  /** A handle: a small dot with a finger-sized invisible target in the new phone editor, the classic round handle otherwise. */
+  const handle = (x: number, y: number, cls: string, g: Grab, r: number, title?: string) =>
+    o.slim ? (
+      <g className="hd" onPointerDown={start(g)}>
+        <circle cx={x} cy={y} r={20 / zf} className="hd-hit" />
+        <circle cx={x} cy={y} r={(cls === 'pin' ? 5 : 4.5) / zf} className={cls} />
+      </g>
+    ) : (
+      <circle cx={x} cy={y} r={r * hs} className={cls} onPointerDown={start(g)}>
+        {title && <title>{title}</title>}
+      </circle>
+    )
+  // The thumb label stays inside the photo's frame (it would be cut off at the sides).
+  const tipX = (t: { x: number; text: string }): number => {
+    const hw = (t.text.length * 3.9 + 16) / zf
+    return Math.min(Math.max(t.x, hw), size.cw - hw)
+  }
   const brushing = o.adding === 'dodge' || o.adding === 'burn'
   const plan = (s: Spot, keepSource = false): Spot => (o.sampler && s.mode !== 'fill' ? { ...s, ...planSpot(s, o.sampler.w, o.sampler.h, o.sampler.sample, keepSource) } : s)
 
+  const two = (): { d: number; t: number } => {
+    const [a, b] = [...pts.current.values()]
+    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, t: Math.atan2(b.y - a.y, b.x - a.x) }
+  }
+  /** A second finger while an item is held: pinch sizes it, twist turns it. */
+  const beginPinch = (e: React.PointerEvent): boolean => {
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const d = drag.current
+    if (!d || pts.current.size < 2) return false
+    const it = d.kind === 'local' ? o.recipe.local?.[d.i] : o.recipe.spots?.[d.i]
+    if (!it) return false
+    const g = two()
+    pinch.current = { kind: d.kind, i: d.i, d0: g.d, t0: g.t, r0: it.r, a0: it.a ?? 0 }
+    drag.current = null
+    if (!d.live) o.onActive?.({ kind: d.kind, i: d.i })
+    box.current?.setPointerCapture(e.pointerId)
+    e.stopPropagation()
+    return true
+  }
+  const tipAt = (e: React.PointerEvent, text: string): void => {
+    if (!text) return setTip(null)
+    const p = local(e)
+    setTip({ x: p.x, y: p.y, text })
+  }
+
   const down = (e: React.PointerEvent): void => {
+    if (beginPinch(e)) return
+    if (pts.current.size > 1) tapOff.current = null // two fingers on the photo: a zoom, not a tap
     const { x, y } = toImg(e)
     if (brushing) {
       if (x < 0 || x > 1 || y < 0 || y > 1) return
@@ -326,12 +395,14 @@ export function RetouchOverlay(o: OverlayProps) {
       return
     }
     if (!o.adding) {
-      o.setSel(null)
+      tapOff.current = e.pointerId
       return
     }
     if (x < 0 || x > 1 || y < 0 || y > 1) return
     if (o.adding === 'radial') {
-      o.update((r) => ({ ...r, local: [...(r.local ?? []), { x, y, r: 0.2, feather: 60, exposure: 0.3 }] }))
+      // Match colour is on by default (like Snapseed's control points): the local keeps to things like what's under it.
+      const mc = o.sampler ? centreColour(o.sampler.sample, o.sampler.w, o.sampler.h, x, y) : undefined
+      o.update((r) => ({ ...r, local: [...(r.local ?? []), { x, y, r: 0.2, feather: 60, exposure: 0.3, ...(mc && { match: 50, mc }) }] }))
       o.setSel({ kind: 'local', i: o.recipe.local?.length ?? 0 })
     } else if (o.adding === 'spot') {
       // Snap onto the mark under the click (and size to it); heal where the surroundings are busy, else fill.
@@ -343,17 +414,30 @@ export function RetouchOverlay(o: OverlayProps) {
     o.setAdding(null)
   }
 
-  const start = (d: Drag) => (e: React.PointerEvent): void => {
+  const start = (d: Grab) => (e: React.PointerEvent): void => {
     // While placing a tool, clicks on existing ones fall through to the photo: a spot can go inside a radial.
     if (brushing || o.adding) return
     e.stopPropagation()
-    drag.current = d
+    if (beginPinch(e)) return
+    drag.current = { ...d, x0: e.clientX, y0: e.clientY, live: false }
     o.setSel({ kind: d.kind, i: d.i })
     box.current?.setPointerCapture(e.pointerId)
   }
   const move = (e: React.PointerEvent): void => {
+    if (pts.current.has(e.pointerId)) pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const { x, y } = toImg(e)
     if (brushing) setCursor(local(e))
+    const pn = pinch.current
+    if (pn) {
+      if (pts.current.size < 2) return
+      const g = two(), k = g.d / pn.d0
+      const r = pn.kind === 'local' ? Math.min(1, Math.max(0.01, pn.r0 * k)) : Math.min(0.08, Math.max(0.003, pn.r0 * k))
+      const a = fold(pn.a0 + deg(g.t - pn.t0))
+      const list = pn.kind === 'local' ? 'local' : 'spots'
+      o.update((rc) => ({ ...rc, [list]: ((rc[list] as Spot[]) ?? []).map((it, j) => (j === pn.i ? { ...it, r, a } : it)) }))
+      tipAt(e, `Size ${(r * 100).toFixed(pn.kind === 'local' ? 0 : 1)}% · ${a}°`)
+      return
+    }
     if (painting.current) {
       const last = painting.current[painting.current.length - 1]
       // Keep points about a quarter brush apart: smooth strokes, small recipes.
@@ -365,44 +449,58 @@ export function RetouchOverlay(o: OverlayProps) {
     }
     const d = drag.current
     if (!d) return
+    if (!d.live) {
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < DEADZONE) return
+      d.live = true
+      o.onActive?.({ kind: d.kind, i: d.i })
+    }
+    const it = d.kind === 'local' ? o.recipe.local?.[d.i] : o.recipe.spots?.[d.i]
+    if (!it) return
     const cx = clamp01(x), cy = clamp01(y)
-    o.update((r) => {
-      if (d.kind === 'local') {
-        return {
-          ...r,
-          local: (r.local ?? []).map((l, j) => {
-            if (j !== d.i) return l
-            const dist = Math.hypot((x - l.x) * dw, (y - l.y) * dh)
-            // Side handle: the width (r). Stretch handle: the oval's length and angle.
-            if (d.what === 'edge') return { ...l, r: Math.min(1, Math.max(0.01, dist / long)) }
-            if (d.what === 'stretch') {
-              const e = Math.min(8, Math.max(1, dist / (l.r * long)))
-              return e < 1.05 ? { ...l, e: undefined, a: undefined } : { ...l, e: Math.round(e * 100) / 100, a: Math.round((Math.atan2((y - l.y) * dh, (x - l.x) * dw) * 180) / Math.PI) }
-            }
-            // The inner ring is where the effect is full strength: its size (along the long axis) sets the feather.
-            if (d.what === 'inner') return { ...l, feather: Math.round(Math.min(100, Math.max(0, 100 * (1 - dist / (l.r * (l.e ?? 1) * long))))) }
-            return { ...l, x: cx, y: cy }
-          })
-        }
-      }
-      return {
-        ...r,
-        spots: (r.spots ?? []).map((s, j) => {
-          if (j !== d.i) return s
-          if (d.what === 'source') return { ...s, sx: cx, sy: cy }
-          // The stretch handle sets the oval's length and angle; the side handle its width.
-          const px = (x - s.x) * dw, py = (y - s.y) * dh, dist = Math.hypot(px, py)
-          if (d.what === 'stretch') {
-            const e = Math.min(8, Math.max(1, dist / (s.r * long)))
-            return e < 1.05 ? { ...s, e: undefined, a: undefined } : { ...s, e: Math.round(e * 100) / 100, a: Math.round((Math.atan2(py, px) * 180) / Math.PI) }
-          }
-          if (d.what === 'size') return { ...s, r: Math.min(0.08, Math.max(0.003, dist / long)) }
-          return { ...s, x: cx, y: cy, sx: clamp01(s.sx + (cx - s.x)), sy: clamp01(s.sy + (cy - s.y)) }
-        })
-      }
-    })
+    const px = (x - it.x) * dw, py = (y - it.y) * dh, dist = Math.hypot(px, py), E = it.e ?? 1
+    const rad = ((it.a ?? 0) * Math.PI) / 180, ca = Math.cos(rad), sa = Math.sin(rad)
+    let patch: Partial<Radial & Spot> = {}, text = ''
+    if (d.what === 'edge' || d.what === 'size') {
+      // The oval passes through the thumb; the handle stays at the thumb's angle.
+      const u = px * ca + py * sa, v = -px * sa + py * ca, rr = Math.hypot(u / E, v) / long
+      const r = d.kind === 'local' ? Math.min(1, Math.max(0.01, rr)) : Math.min(0.08, Math.max(0.003, rr))
+      patch = { r }
+      text = `Size ${(r * 100).toFixed(d.kind === 'local' ? 0 : 1)}%`
+      setHang((h) => ({ ...h, [`${d.kind}${d.i}`]: Math.atan2(py, px) }))
+    } else if (d.what === 'stretch') {
+      // The stretch handle sets the oval's length and angle.
+      const e2 = Math.min(8, Math.max(1, dist / (it.r * long)))
+      patch = e2 < 1.05 ? { e: undefined, a: undefined } : { e: Math.round(e2 * 100) / 100, a: deg(Math.atan2(py, px)) }
+      text = e2 < 1.05 ? 'Round' : `${e2.toFixed(1)}× · ${fold(deg(Math.atan2(py, px)))}°`
+    } else if (d.what === 'inner') {
+      // The inner ring is where the effect is full strength: its size (along the long axis) sets the feather.
+      const f = Math.round(Math.min(100, Math.max(0, 100 * (1 - dist / (it.r * E * long)))))
+      patch = { feather: f }
+      text = `Feather ${f}`
+    } else if (d.what === 'source') patch = { sx: cx, sy: cy }
+    else if (d.kind === 'spot') {
+      const sp = it as Spot
+      patch = { x: cx, y: cy, sx: clamp01(sp.sx + (cx - sp.x)), sy: clamp01(sp.sy + (cy - sp.y)) }
+    } else patch = { x: cx, y: cy }
+    const list = d.kind === 'local' ? 'local' : 'spots'
+    o.update((rc) => ({ ...rc, [list]: ((rc[list] as Spot[]) ?? []).map((x2, j) => (j === d.i ? { ...x2, ...patch } : x2)) }))
+    if (o.slim) tipAt(e, text)
   }
   const up = (e: React.PointerEvent): void => {
+    pts.current.delete(e.pointerId)
+    if (tapOff.current === e.pointerId) {
+      tapOff.current = null
+      o.setSel(null)
+    }
+    if (pinch.current) {
+      if (pts.current.size < 2) {
+        pinch.current = null
+        setTip(null)
+        o.onActive?.(null)
+      }
+      box.current?.releasePointerCapture?.(e.pointerId)
+      return
+    }
     if (painting.current) {
       const pts = painting.current.slice(0, 400)
       painting.current = null
@@ -413,14 +511,19 @@ export function RetouchOverlay(o: OverlayProps) {
     const d = drag.current
     drag.current = null
     box.current?.releasePointerCapture?.(e.pointerId)
+    setTip(null)
+    if (d?.live) o.onActive?.(null)
     // A moved spot looks for a new source; a moved source keeps its place and just re-matches colour.
-    if (d?.kind === 'spot') o.update((r) => ({ ...r, spots: (r.spots ?? []).map((s, j) => (j === d.i ? plan(s, d.what === 'source') : s)) }))
+    const s = o.sampler
+    if (d?.kind === 'local' && d.what === 'center' && d.live && s)
+      o.update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === d.i && l.match ? { ...l, mc: centreColour(s.sample, s.w, s.h, l.x, l.y) } : l)) }))
+    if (d?.kind === 'spot' && d.live) o.update((r) => ({ ...r, spots: (r.spots ?? []).map((s, j) => (j === d.i ? plan(s, d.what === 'source') : s)) }))
   }
 
   return (
     <svg
       ref={box}
-      className={`rt-overlay ${o.adding ? 'adding' : ''} ${brushing ? 'brushing' : ''} ${o.auto && !o.adding ? 'auto' : ''}`}
+      className={`rt-overlay ${o.adding ? 'adding' : ''} ${brushing ? 'brushing' : ''} ${o.auto && !o.adding ? 'auto' : ''} ${o.slim ? 'slim' : ''}`}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -457,30 +560,19 @@ export function RetouchOverlay(o: OverlayProps) {
           const on = o.sel?.kind === 'local' && o.sel.i === i
           const R = l.r * long, E = l.e ?? 1, ang = l.a ?? 0, rad = (ang * Math.PI) / 180, ca = Math.cos(rad), sa = Math.sin(rad)
           const cx = X(l.x), cy = Y(l.y), inner = 1 - (l.feather ?? 50) / 100
-          const oval = (k: number, cls: string, d?: Drag) => (
+          const oval = (k: number, cls: string, d?: Grab) => (
             <ellipse cx={cx} cy={cy} rx={R * E * k} ry={R * k} transform={`rotate(${ang} ${cx} ${cy})`} className={cls} onPointerDown={d ? start(d) : undefined} />
           )
+          const [ex, ey] = onOval(cx, cy, R, E, rad, hang[`local${i}`] ?? rad + Math.PI / 2)
           return (
             <g key={`l${i}`} className={`rt-radial ${on ? 'on' : ''} ${l.invert ? 'inv' : ''}`}>
               {oval(1, 'ring')}
               {oval(1, 'hit', { what: 'center', kind: 'local', i })}
               {(l.feather ?? 50) > 0 && oval(inner, 'feather')}
-              {on && (
-                <circle cx={cx - R * E * inner * ca} cy={cy - R * E * inner * sa} r={(5) * hs} className="inner" onPointerDown={start({ what: 'inner', kind: 'local', i })}>
-                  <title>Drag to set where the effect fades out (feather)</title>
-                </circle>
-              )}
-              <circle cx={cx} cy={cy} r={(on ? 7 : 5) * hs} className="pin" onPointerDown={start({ what: 'center', kind: 'local', i })} />
-              {on && (
-                <>
-                  <circle cx={cx + R * E * ca} cy={cy + R * E * sa} r={(6) * hs} className="stretch" onPointerDown={start({ what: 'stretch', kind: 'local', i })}>
-                    <title>Drag to stretch into an oval and turn it</title>
-                  </circle>
-                  <circle cx={cx - R * sa} cy={cy + R * ca} r={(6) * hs} className="edge" onPointerDown={start({ what: 'edge', kind: 'local', i })}>
-                    <title>Drag to change the size</title>
-                  </circle>
-                </>
-              )}
+              {on && handle(cx - R * E * inner * ca, cy - R * E * inner * sa, 'inner', { what: 'inner', kind: 'local', i }, 5, 'Drag to set where the effect fades out (feather)')}
+              {handle(cx, cy, 'pin', { what: 'center', kind: 'local', i }, on ? 7 : 5)}
+              {on && handle(cx + R * E * ca, cy + R * E * sa, 'stretch', { what: 'stretch', kind: 'local', i }, 6, 'Drag to stretch into an oval and turn it')}
+              {on && handle(ex, ey, 'edge', { what: 'edge', kind: 'local', i }, 6, 'Drag to change the size')}
             </g>
           )
         })}
@@ -489,9 +581,10 @@ export function RetouchOverlay(o: OverlayProps) {
           const on = o.sel?.kind === 'spot' && o.sel.i === i
           const R = Math.max(4, s.r * long), E = s.e ?? 1, ang = s.a ?? 0, rad = (ang * Math.PI) / 180
           const ca = Math.cos(rad), sa = Math.sin(rad)
-          const oval = (x: number, y: number, cls: string, d: Drag) => (
+          const oval = (x: number, y: number, cls: string, d: Grab) => (
             <ellipse cx={x} cy={y} rx={R * E} ry={R} transform={`rotate(${ang} ${x} ${y})`} className={cls} onPointerDown={start(d)} />
           )
+          const [ex, ey] = onOval(X(s.x), Y(s.y), R, E, rad, hang[`spot${i}`] ?? rad + Math.PI / 2)
           return (
             <g key={`s${i}`} className={`rt-spot ${on ? 'on' : ''} ${s.mode === 'fill' ? 'fill' : ''}`}>
               {on && s.mode !== 'fill' && <line x1={X(s.x)} y1={Y(s.y)} x2={X(s.sx)} y2={Y(s.sy)} className="link" />}
@@ -499,19 +592,17 @@ export function RetouchOverlay(o: OverlayProps) {
               {/* ShotLab: a finger-sized grab area (a small spot's ring is only a few pixels: it couldn't be tapped again) */}
               <circle cx={X(s.x)} cy={Y(s.y)} r={Math.max(R * E, 16 * hs)} className="grab" onPointerDown={start({ what: 'spot', kind: 'spot', i })} />
               {oval(X(s.x), Y(s.y), 'ring', { what: 'spot', kind: 'spot', i })}
-              {on && (
-                <>
-                  <circle cx={X(s.x) + R * E * ca} cy={Y(s.y) + R * E * sa} r={(5.5) * hs} className="stretch" onPointerDown={start({ what: 'stretch', kind: 'spot', i })}>
-                    <title>Drag to stretch into an oval and turn it</title>
-                  </circle>
-                  <circle cx={X(s.x) - R * sa} cy={Y(s.y) + R * ca} r={(4.5) * hs} className="size" onPointerDown={start({ what: 'size', kind: 'spot', i })}>
-                    <title>Drag to change the width</title>
-                  </circle>
-                </>
-              )}
+              {on && handle(X(s.x) + R * E * ca, Y(s.y) + R * E * sa, 'stretch', { what: 'stretch', kind: 'spot', i }, 5.5, 'Drag to stretch into an oval and turn it')}
+              {on && handle(ex, ey, 'size', { what: 'size', kind: 'spot', i }, 4.5, 'Drag to change the size')}
             </g>
           )
         })}
+      {tip && (
+        <g className="rt-tip" transform={`translate(${tipX(tip)} ${tip.y - 64 / zf > 24 ? tip.y - 64 / zf : tip.y + 64 / zf}) scale(${1 / zf})`}>
+          <rect x={-tip.text.length * 3.9 - 10} y={-14} width={tip.text.length * 7.8 + 20} height={28} rx={14} />
+          <text x={0} y={5} textAnchor="middle">{tip.text}</text>
+        </g>
+      )}
       {brushing && cursor && <circle className={`rt-brush ${o.adding}`} cx={cursor.x} cy={cursor.y} r={((o.brush.size / 100) * long) / 2} />}
     </svg>
   )

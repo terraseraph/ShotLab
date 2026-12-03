@@ -1,4 +1,4 @@
-import { BASE_JPEG, BASE_RAW, prepare, type GeoView, type Recipe } from '@shotlab/grade'
+import { BASE_JPEG, BASE_RAW, fringeReach, prepare, type GeoView, type Recipe } from '@shotlab/grade'
 import { GradeGL, nrReach, parseWorking, strokeMask, type Working } from '@shotlab/grade/gl'
 import { shrinkLinear, toSdw1, WORK_EDGE, type Linear16 } from './decode'
 
@@ -100,8 +100,9 @@ export async function renderTiles(img: Linear16, recipe: Recipe, geo: GeoView | 
   const lim = gpuLimits()
   const ow = geo?.w ?? img.width, oh = geo?.h ?? img.height
   const p = prepare(recipe, img.raw ? BASE_RAW : BASE_JPEG)
-  // The sharpen blur's reach plus the noise filter's (both read neighbouring source pixels).
-  const apron = APRON + nrReach(p.denoise, Math.max(img.width, img.height))
+  // The sharpen blur's reach plus the noise filter's and the colour fringe's (all read neighbouring source pixels).
+  const long = Math.max(img.width, img.height)
+  const apron = APRON + nrReach(p.denoise, long) + fringeReach(p, long)
   // A rotated tile reads a larger, tilted area: keep its source inside the GPU's limit too.
   const size = Math.max(256, Math.min(tile, Math.floor((lim.maxSize - 2 * apron) / 1.45)))
   const cols = Math.ceil(ow / size), rows = Math.ceil(oh / size)

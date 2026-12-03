@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { planSpot, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, type Radial, type Recipe, type Sampler, type Spot } from '@shared/grade'
+import { centreColour, planSpot, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, type Radial, type Recipe, type Sampler, type Spot } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Eye } from './Eye'
 import { ParamIcon } from './ParamIcon'
@@ -93,8 +93,10 @@ const HUE = 'linear-gradient(90deg,hsl(0 70% 50%),hsl(60 70% 50%),hsl(120 70% 50
 const pm2 = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 const stretchFmt = (v: number): string => (v <= 1.02 ? 'Round' : `${v.toFixed(1)}×`)
 
-/** Local tool on a phone: pick the tool (Radial, Spot fix, Dodge, Burn), then that tool's parameters as chips + ruler. */
-export function MobileLocal(p: LocalProps) {
+type LocalBase = Omit<LocalProps, 'param' | 'setParam' | 'more'>
+
+/** The Retouch tool for a phone screen: the selected item's settings, its actions, a hint, the tool buttons and the item chips. */
+export function localTool(p: LocalBase) {
   const locals = p.recipe.local ?? [], spots = p.recipe.spots ?? [], strokes = p.recipe.strokes ?? []
   const brushing = p.adding === 'dodge' || p.adding === 'burn'
   const setLocal = (i: number, patch: Partial<Radial>): void => p.update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === i ? { ...l, ...patch } : l)) }))
@@ -122,13 +124,18 @@ export function MobileLocal(p: LocalProps) {
       { key: 'bsoft', label: 'Softness', value: p.brush.soft, min: 0, max: 100, reset: 60, fmt: (v) => `${Math.round(v)}`, onChange: (v) => p.setBrush({ ...p.brush, soft: v }) }
     ]
     hint = `Paint on the photo to ${p.adding === 'dodge' ? 'lighten' : 'darken'}.`
-  } else if (p.adding === 'radial') hint = 'Tap the photo to place a radial adjustment.'
+  } else if (p.adding === 'radial') hint = 'Tap the photo to place a local adjustment.'
   else if (p.adding === 'spot') hint = 'Tap a mark or blemish. A matching patch is found nearby.'
   else if (sl) {
     params = [
       { key: 'exposure', label: 'Exposure', value: sl.exposure ?? 0, min: -3, max: 3, step: 0.05, fmt: pm2, onChange: (v) => setLocal(i, { exposure: v }) },
+      { key: 'contrast', label: 'Contrast', value: sl.contrast ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { contrast: v }) },
+      { key: 'highlights', label: 'Highlights', value: sl.highlights ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { highlights: v }) },
+      { key: 'shadows', label: 'Shadows', value: sl.shadows ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { shadows: v }) },
       { key: 'size', label: 'Size', value: Math.round(sl.r * 100), min: 1, max: 100, reset: 20, fmt: (v) => `${v}%`, onChange: (v) => setLocal(i, { r: v / 100 }) },
       { key: 'feather', label: 'Feather', value: sl.feather ?? 50, min: 0, max: 100, reset: 50, fmt: (v) => `${Math.round(v)}`, onChange: (v) => setLocal(i, { feather: v }) },
+      // Match colour: only pixels like the one under the centre (0 = off); the target is read from the photo.
+      { key: 'match', label: 'Match colour', value: sl.match ?? 0, min: 0, max: 100, fmt: (v) => (v ? `${Math.round(v)}` : 'Off'), onChange: (v) => setLocal(i, v ? { match: v, mc: sl.mc ?? (p.sampler ? centreColour(p.sampler.sample, p.sampler.w, p.sampler.h, sl.x, sl.y) : undefined) } : { match: undefined, mc: undefined }) },
       { key: 'temp', label: 'Temp', value: sl.temp ?? 0, min: -100, max: 100, track: TEMP, onChange: (v) => setLocal(i, { temp: v }) },
       { key: 'tint', label: 'Tint', value: sl.tint ?? 0, min: -100, max: 100, track: TINT, onChange: (v) => setLocal(i, { tint: v }) },
       { key: 'saturation', label: 'Saturation', value: sl.saturation ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { saturation: v }) },
@@ -141,6 +148,7 @@ export function MobileLocal(p: LocalProps) {
     ]
     actions = (
       <>
+        <button className={`mt-act ${sl.edges ? 'on' : ''}`} onClick={() => setLocal(i, { edges: !sl.edges || undefined })} aria-pressed={!!sl.edges} title="Stop at edges">Edges</button>
         <button className={`mt-act ${sl.invert ? 'on' : ''}`} onClick={() => setLocal(i, { invert: !sl.invert })} aria-pressed={!!sl.invert}>Outside</button>
         <button className={`mt-act ${sl.off ? 'on' : ''}`} onClick={() => toggleOff('local', i)} aria-pressed={!!sl.off}>{sl.off ? 'Show' : 'Hide'}</button>
         <button className="mt-act bad" onClick={() => remove('local', i)}>Delete</button>
@@ -177,7 +185,7 @@ export function MobileLocal(p: LocalProps) {
         <button className="mt-act bad" onClick={() => remove('strokes', i)}>Delete</button>
       </>
     )
-  } else hint = locals.length || spots.length || strokes.length ? 'Pick a tool above, or select an edit to adjust it.' : 'Pick a tool to start: radial, spot fix, dodge or burn.'
+  } else hint = locals.length || spots.length || strokes.length ? 'Pick a tool above, or select an edit to adjust it.' : 'Pick a tool to start: spot fix, local, dodge or burn.'
 
   const toolBtn = (id: Exclude<Adding, null>, label: string, full: boolean, icon: ReactNode) => (
     <button key={id} className={`mt-tool ${p.adding === id ? 'on' : ''}`} disabled={full} onClick={() => p.setAdding(p.adding === id ? null : id)} aria-pressed={p.adding === id}>
@@ -190,18 +198,30 @@ export function MobileLocal(p: LocalProps) {
     </button>
   )
 
+  const tools = [
+    toolBtn('spot', 'Spot fix', spots.length >= MAX_SPOTS, <Icon name="plus" size={12} />),
+    toolBtn('radial', 'Local', locals.length >= MAX_LOCAL, <span className="rt-sw local" />),
+    toolBtn('dodge', 'Dodge', strokes.length >= MAX_STROKES, <span className="rt-sw dodge" />),
+    toolBtn('burn', 'Burn', strokes.length >= MAX_STROKES, <span className="rt-sw burn" />)
+  ]
+  const items = [
+    ...spots.map((s, n) => itemChip('spot', n, `${s.mode === 'fill' ? 'Fill' : 'Heal'} ${n + 1}`, s.off)),
+    ...locals.map((l, n) => itemChip('local', n, l.label || `Local ${n + 1}`, l.off)),
+    ...strokes.map((s, n) => itemChip('stroke', n, `${s.amount > 0 ? 'Dodge' : 'Burn'} ${n + 1}`, s.off))
+  ]
+  return { params, actions, hint, tools, items }
+}
+
+/** Local tool on a phone: pick the tool (Spot fix, Local, Dodge, Burn), then that tool's parameters as chips + ruler. */
+export function MobileLocal(p: LocalProps) {
+  const { params, actions, hint, tools, items } = localTool(p)
   const key = params.some((x) => x.key === p.param) ? p.param : params[0]?.key
   return (
     <div className="mt mt-local">
       <div className="mt-chips mt-tools">
-        {toolBtn('radial', 'Radial', locals.length >= MAX_LOCAL, <Icon name="plus" size={12} />)}
-        {toolBtn('spot', 'Spot fix', spots.length >= MAX_SPOTS, <Icon name="plus" size={12} />)}
-        {toolBtn('dodge', 'Dodge', strokes.length >= MAX_STROKES, <span className="rt-sw dodge" />)}
-        {toolBtn('burn', 'Burn', strokes.length >= MAX_STROKES, <span className="rt-sw burn" />)}
-        {(locals.length > 0 || spots.length > 0 || strokes.length > 0) && <span className="mt-sep" aria-hidden />}
-        {locals.map((l, n) => itemChip('local', n, l.label || `Radial ${n + 1}`, l.off))}
-        {spots.map((s, n) => itemChip('spot', n, `${s.mode === 'fill' ? 'Fill' : 'Heal'} ${n + 1}`, s.off))}
-        {strokes.map((s, n) => itemChip('stroke', n, `${s.amount > 0 ? 'Dodge' : 'Burn'} ${n + 1}`, s.off))}
+        {tools}
+        {items.length > 0 && <span className="mt-sep" aria-hidden />}
+        {items}
         {p.more}
       </div>
       {params.length > 0 ? <MobileAdjust params={params} sel={key ?? ''} onSel={p.setParam} actions={actions} hint={hint} /> : <p className="mt-hint">{hint}</p>}
