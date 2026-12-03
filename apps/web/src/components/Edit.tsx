@@ -23,7 +23,7 @@ import { RenderTiles } from './edit/Tiles'
 import { AiDenoise, useDenoiseChip } from './edit/AiDenoise'
 // ShotLab: phone adjustment area and touch gestures
 import { MobileAdjust, MobileLocal, localTool } from './edit/MobileTools'
-import { ImBottom, ImDrawer, ImEdits, ImStrip, SLIDER_GROUPS, type ImGroupId, type SliderPos } from './edit/Immersive'
+import { ImBottom, ImDrawer, ImEdits, ImGestureTip, ImStrip, SLIDER_GROUPS, type ImGroupId, type SliderPos } from './edit/Immersive'
 import { useTouchGestures } from './edit/Touch'
 import { SwipeList } from './edit/SwipeList'
 import { FullscreenButton } from '../Fullscreen'
@@ -96,6 +96,7 @@ const PHONE_UI_KEY = 'shotlab.edit.phoneEditor'
 const SLIDER_POS_KEY = 'shotlab.edit.sliderPos'
 type SliderGroup = 'light' | 'colour' | 'detail' | 'effects'
 const SWIPE_KEY = 'shotlab.edit.swipeUsed'
+const TIP_KEY = 'shotlab.edit.gestureTipShown'
 const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', local: 'Local adjustments', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'AI' }
 
 const pm = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
@@ -193,6 +194,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imMore, setImMore] = useState(false)
   // A tap on the photo dims the strip and the Edits button; choosing a group or a setting brings them back.
   const [imDim, setImDim] = useState(false)
+  // The gesture tip: by itself the first few times the editor opens, and from ⋯ › Gestures any time.
+  const [imTip, setImTip] = useState(false)
+  const closeTip = useCallback(() => setImTip(false), [])
   useEffect(() => setImDim(false), [imGroup, imSel])
   const offVals = useRef<Record<string, number>>({})
   const [, bumpOff] = useState(0)
@@ -1302,8 +1306,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     const t = setTimeout(() => setSwipeHint(false), 5000)
     return () => clearTimeout(t)
   }, [swipeOn, swipeTool])
+  const hasWork = !!work
+  useEffect(() => {
+    if (!im || !hasWork || Number(store.get(TIP_KEY, '0')) >= 3) return
+    store.set(TIP_KEY, String(Number(store.get(TIP_KEY, '0')) + 1))
+    setImTip(true)
+  }, [im, hasWork])
   const swiping = !!touch.hud
   useEffect(() => {
+    if (swiping) setImTip(false)
     if (!swiping) return
     setSwipeHint(false)
     store.set(SWIPE_KEY, String(Number(store.get(SWIPE_KEY, '0')) + 1))
@@ -1971,6 +1982,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                         <button role="menuitem" disabled={!edited} onClick={() => (setImMore(false), update(() => ({})))}>
                           Reset all <span className="ed-menu-note">every edit on this photo</span>
                         </button>
+                        <button role="menuitem" onClick={() => (setImMore(false), setImGroup((g) => (isSliderGroup(g) ? g : 'light')), setImTip(true))}>
+                          Gestures <span className="ed-menu-note">how to use the photo</span>
+                        </button>
                         <button role="menuitem" onClick={() => (setImMore(false), setPhoneUi('classic'))}>
                           Classic editor <span className="ed-menu-note">the dock and panels</span>
                         </button>
@@ -2180,6 +2194,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             </button>
           )}
           {im && touch.hud?.mode === 'val' && touch.hud.fine && <span className="ims-fine">FINE</span>}
+          <AnimatePresence>{im && imTip && isSliderGroup(imGroup) && !imDrawer && <ImGestureTip key="tip" onClose={closeTip} />}</AnimatePresence>
           <div className={`ed-canvas-actions ${im ? 'im-hide' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
             {work && !splitOn && (
               <span className="ed-zoom" role="group" aria-label="Zoom">

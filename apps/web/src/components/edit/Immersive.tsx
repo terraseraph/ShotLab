@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { DialParam } from './Dial'
 import { ParamIcon, paramColour } from './ParamIcon'
 import { Eye } from './Eye'
@@ -113,6 +113,7 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, params.map((p) => fmtP(p)).join('|')])
   const box = useRef<HTMLDivElement>(null)
+  const reduce = useReducedMotion()
   // keep the chosen setting in view when the strip scrolls
   useEffect(() => {
     const el = box.current?.querySelector<HTMLElement>('.ims-i.on')
@@ -121,26 +122,38 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
     b.scrollTo({ top: el.offsetTop - b.clientHeight / 2 + el.offsetHeight / 2, behavior: 'smooth' })
   }, [sel])
   return (
-    <div
+    <motion.div
+      layoutScroll
       ref={box}
       className={`ims ${side} ${mode === 'quiet' ? 'quiet' : ''} ${mode === 'names' || flash ? 'names' : ''}`}
       style={{ ['--nmw' as string]: `${nmw}px`, top, maxHeight: Math.max(120, bottom - top) }}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      {params.map((p) => {
+      {params.map((p, i) => {
         const changed = p.value !== (p.reset ?? 0)
         return (
-          <button key={p.key} className={`ims-i ${p.key === sel ? 'on' : ''} ${changed ? 'chg' : ''} ${off[p.key] !== undefined ? 'off' : ''}`} onClick={() => onPick(p.key)} aria-pressed={p.key === sel} aria-label={`${p.label} ${fmtP(p)}`}>
+          <motion.button
+            key={p.key}
+            className={`ims-i ${p.key === sel ? 'on' : ''} ${changed ? 'chg' : ''} ${off[p.key] !== undefined ? 'off' : ''}`}
+            onClick={() => onPick(p.key)}
+            aria-pressed={p.key === sel}
+            aria-label={`${p.label} ${fmtP(p)}`}
+            // transform only: the pills' own opacity (quiet, off) stays with the CSS
+            initial={reduce ? false : { transform: `translateX(${side === 'right' ? 56 : -56}px)` }}
+            animate={{ transform: 'translateX(0px)' }}
+            transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.12, delay: Math.min(i, 10) * 0.025 }}
+          >
+            {p.key === sel && <motion.span layoutId="ims-ring" className="ims-ring" transition={{ type: 'spring', visualDuration: 0.24, bounce: 0.15 }} />}
             <span className="nm">
               <span>{p.label}</span>
               <b>{fmtP(p)}</b>
             </span>
             <span className="ic"><ParamIcon k={p.key} size={18} /></span>
             {changed && <i className="dot" />}
-          </button>
+          </motion.button>
         )
       })}
-    </div>
+    </motion.div>
   )
 }
 
@@ -164,7 +177,15 @@ function Stepper({ p, x, y, onClose }: { p: DialParam; x: number; y: number; onC
     rearm()
   }
   return (
-    <div className="ims-step" style={{ left: clamp(x, 92, window.innerWidth - 92), top: y }} onPointerDown={(e) => e.stopPropagation()}>
+    <motion.div
+      className="ims-step"
+      style={{ left: clamp(x, 92, window.innerWidth - 92), top: y, x: '-50%', y: '-100%', transformOrigin: '50% 100%' }}
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.94, transition: { duration: 0.12 } }}
+      transition={{ type: 'spring', visualDuration: 0.22, bounce: 0.2 }}
+      onPointerDown={(e) => e.stopPropagation()}
+    >
       <button onClick={() => nudge(-1)} aria-label={`Less ${p.label}`}>−</button>
       {typing ? (
         <span>
@@ -196,7 +217,7 @@ function Stepper({ p, x, y, onClose }: { p: DialParam; x: number; y: number; onC
         </span>
       )}
       <button onClick={() => nudge(1)} aria-label={`More ${p.label}`}>+</button>
-    </div>
+    </motion.div>
   )
 }
 
@@ -387,7 +408,10 @@ export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, d
             </button>
             {p ? (
               <>
-                <span className="l"><ParamIcon k={p.key} size={16} />{p.label}</span>
+                <motion.span key={p.key} className="l" initial={{ opacity: 0, transform: 'translateY(4px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.18, ease: 'easeOut' }}>
+                  <ParamIcon k={p.key} size={16} />
+                  {p.label}
+                </motion.span>
                 <button
                   className={`v ${p.value !== (p.reset ?? 0) ? 'chg' : ''}`}
                   onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setStep({ x: r.left + r.width / 2, y: r.top - 6 }) }}
@@ -410,6 +434,7 @@ export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, d
         {IM_GROUPS.map((g) => (
           <span key={g.id} className="imb-gw">
             <button className={g.id === group ? 'on' : ''} onClick={() => onGroup(g.id)} aria-pressed={g.id === group}>
+              {g.id === group && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
               <Svg d={g.icon} />
               {g.label}
               {dots[g.id] && <i className="dot" />}
@@ -424,7 +449,7 @@ export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, d
           </button>
         </span>
       </nav>
-      {step && p && <Stepper key={p.key} p={p} x={step.x} y={step.y} onClose={() => setStep(null)} />}
+      <AnimatePresence>{step && p && <Stepper key={p.key} p={p} x={step.x} y={step.y} onClose={() => setStep(null)} />}</AnimatePresence>
     </div>
   )
 }
@@ -484,5 +509,59 @@ export function ImEdits({ items, off, onToggle, onResetAll }: {
       })}
       <button className="ime-reset" onClick={onResetAll}>Reset all</button>
     </div>
+  )
+}
+
+// ---------------------------------------------------------------- the gesture tip
+const TIPS: { text: string; demo: 'x' | 'y' | 'pinch' | 'tap' }[] = [
+  { text: 'Slide sideways on the photo to adjust', demo: 'x' },
+  { text: 'Slide up or down to switch setting', demo: 'y' },
+  { text: 'Two fingers to zoom and move', demo: 'pinch' },
+  { text: 'Tap the photo to hide the controls', demo: 'tap' }
+]
+
+/** One quiet line over the photo, cycling through the gestures with a tiny moving finger. Tap it to close. */
+export function ImGestureTip({ onClose }: { onClose: () => void }) {
+  const [i, setI] = useState(0)
+  const reduce = useReducedMotion()
+  useEffect(() => {
+    // Twice round, then it goes by itself.
+    if (i >= TIPS.length * 2) return onClose()
+    const t = setTimeout(() => setI((n) => n + 1), 2600)
+    return () => clearTimeout(t)
+  }, [i, onClose])
+  const tip = TIPS[i % TIPS.length]
+  const loop = { duration: 1.3, repeat: Infinity, repeatDelay: 0.25, ease: 'easeInOut' } as const
+  const dot = (anim: Record<string, string[]>, k?: string) => (
+    <motion.i key={k} className="igt-dot" animate={reduce ? undefined : anim} transition={loop} />
+  )
+  return (
+    <motion.button
+      className="igt"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={onClose}
+      aria-label={`${tip.text}. Tap to close`}
+      initial={{ opacity: 0, transform: 'translate(-50%, 8px)' }}
+      animate={{ opacity: 1, transform: 'translate(-50%, 0px)' }}
+      exit={{ opacity: 0, transform: 'translate(-50%, 4px)' }}
+      transition={{ duration: 0.25, ease: 'easeOut' }}
+    >
+      <span className="igt-demo" aria-hidden>
+        {tip.demo === 'x' && dot({ transform: ['translateX(-6px)', 'translateX(6px)', 'translateX(-6px)'] }, 'x')}
+        {tip.demo === 'y' && dot({ transform: ['translateY(-6px)', 'translateY(6px)', 'translateY(-6px)'] }, 'y')}
+        {tip.demo === 'pinch' && (
+          <>
+            {dot({ transform: ['translate(-3px, 3px)', 'translate(-8px, 7px)', 'translate(-3px, 3px)'] }, 'p1')}
+            {dot({ transform: ['translate(3px, -3px)', 'translate(8px, -7px)', 'translate(3px, -3px)'] }, 'p2')}
+          </>
+        )}
+        {tip.demo === 'tap' && dot({ transform: ['scale(1)', 'scale(0.6)', 'scale(1)'], opacity: ['1', '0.6', '1'] }, 't')}
+      </span>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={tip.text} className="igt-t" initial={{ opacity: 0, transform: 'translateY(5px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} exit={{ opacity: 0, transform: 'translateY(-5px)' }} transition={{ duration: 0.18 }}>
+          {tip.text}
+        </motion.span>
+      </AnimatePresence>
+    </motion.button>
   )
 }

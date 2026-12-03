@@ -208,7 +208,9 @@
 .ims.quiet .ims-i .nm { width: 0 !important; padding: 0 !important; opacity: 0 !important; }
 .ims.quiet .ims-i:not(.on) { opacity: 0.55; }
 /* the chosen one: a dark amber, so its name reads over bright parts of the photo */
-.ims-i.on { background: rgba(38, 29, 10, 0.92); border-color: var(--accent); }
+.ims-i.on { background: rgba(38, 29, 10, 0.92); border-color: transparent; }
+/* the selection ring (it glides from pill to pill) */
+.ims-ring { position: absolute; inset: -1px; border-radius: inherit; border: 1px solid var(--accent); pointer-events: none; }
 .ims-i.off .ic svg { opacity: 0.4; }
 .ims-i.off .nm span { text-decoration: line-through; color: var(--muted); }
 .ims-i .dot { position: absolute; top: -2px; right: -2px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px rgba(12, 12, 12, 0.9); }
@@ -233,7 +235,10 @@
 .imb-bar { display: flex; padding: 2px 4px 6px; }
 .imb-gw { flex: 1; display: flex; align-items: stretch; min-width: 0; }
 .imb-bar button { position: relative; flex: 1; min-width: 0; height: 50px; border-radius: 12px; display: grid; place-items: center; align-content: center; gap: 2px; font-size: 9.5px; color: var(--muted); transition: color 0.2s, background 0.2s; }
-.imb-bar button.on { color: var(--accent); background: var(--accent-dim); }
+.imb-bar button.on { color: var(--accent); }
+/* the chosen group's highlight (it glides between groups) */
+.imb-hl { position: absolute; inset: 0; border-radius: inherit; background: var(--accent-dim); z-index: -1; }
+.imb-bar button { isolation: isolate; }
 .imb-bar .sep { width: 1px; margin: 12px 1px; background: var(--line-2); flex: none; }
 .imb-bar .dot { position: absolute; top: 5px; right: calc(50% - 15px); width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 
@@ -250,7 +255,7 @@
 .ims-corner.left { left: 0; }
 .ims-corner .hit { fill: none; stroke: transparent; stroke-width: 60; pointer-events: stroke; }
 .ims-loupe { position: fixed; z-index: 40; width: 150px; height: 46px; margin-left: -75px; border-radius: 14px; background: rgba(12, 12, 12, 0.92); border: 1px solid var(--accent-line); pointer-events: none; }
-.ims-step { position: fixed; z-index: 45; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(14, 14, 16, 0.96); border: 1px solid var(--line-2); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5); transform: translate(-50%, -100%); }
+.ims-step { position: fixed; z-index: 45; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 999px; background: rgba(14, 14, 16, 0.96); border: 1px solid var(--line-2); box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5); }
 .ims-step > button { width: 44px; height: 38px; border-radius: 999px; font-size: 20px; color: var(--text); background: rgba(255, 255, 255, 0.06); }
 .ims-step > span { min-width: 78px; text-align: center; font-family: var(--mono); font-size: 14px; color: var(--accent); cursor: text; }
 .ims-step small { display: block; font-family: var(--font); font-size: 10px; color: var(--muted); }
@@ -312,3 +317,8 @@
 /* a tap on the photo dims the strip and the Edits button (still tappable); another tap brings them back */
 .ims, .ims-edits { transition: opacity 0.3s ease; }
 .ed.im-dim .ims, .ed.im-dim .ims-edits { opacity: 0.18; }
+/* the gesture tip: one quiet line at the foot of the photo */
+.igt { position: absolute; left: 50%; bottom: 12px; z-index: 7; display: inline-flex; align-items: center; gap: 9px; max-width: calc(100% - 24px); padding: 6px 12px 6px 8px; border-radius: 999px; background: rgba(10, 10, 12, 0.62); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.82); font-size: 11.5px; white-space: nowrap; }
+.igt-demo { position: relative; flex: none; width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, 0.07); display: grid; place-items: center; }
+.igt-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px rgba(240, 180, 58, 0.6); }
+.igt-t { display: inline-block; overflow: hidden; text-overflow: ellipsis; }
