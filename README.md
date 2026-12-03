@@ -9,9 +9,7 @@
   A RAW photo editor that runs on your device, in the browser or as a desktop app.
 </p>
 
-<p align="center">
-  <a href="https://shotlab.terraseraph.net/"><img src="https://img.shields.io/badge/Open%20the%20editor%20in%20your%20browser-phone%20or%20PC-f5a524?style=for-the-badge" alt="Open the editor in your browser: phone or PC" height="40"></a>
-</p>
+<h3 align="center"><a href="https://shotlab.terraseraph.net/">Open the editor in your browser (phone or PC)</a></h3>
 
 <p align="center">
   <a href="https://github.com/terraseraph/ShotLab/releases/latest"><b>Download for Windows (.exe)</b></a> &nbsp;·&nbsp;
