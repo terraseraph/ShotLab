@@ -16,6 +16,8 @@ interface Props {
   zoom: Zoom
   /** Move the view (a new pan; the caller clamps it). */
   onPan: (x: number, y: number) => void
+  /** Faded out (and not touchable) until the next zoom or pan. */
+  hidden?: boolean
 }
 
 const WIDTH = 168
@@ -59,7 +61,7 @@ export function MiniMap(p: Props) {
 
   return (
     <div
-      className="ed-minimap"
+      className={`ed-minimap ${p.hidden ? 'hide' : ''}`}
       style={{ width: mw, height: mh }}
       onPointerDown={(e) => {
         e.stopPropagation()

@@ -194,6 +194,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imMore, setImMore] = useState(false)
   // A tap on the photo dims the strip and the Edits button; choosing a group or a setting brings them back.
   const [imDim, setImDim] = useState(false)
+  // The zoom minimap shows while zooming or panning and fades a moment after (the new phone editor: less clutter).
+  const [mmIdle, setMmIdle] = useState(false)
+  useEffect(() => {
+    setMmIdle(false)
+    const t = setTimeout(() => setMmIdle(true), 1200)
+    return () => clearTimeout(t)
+  }, [zoom.s, zoom.x, zoom.y])
   // The gesture tip: by itself the first few times the editor opens, and from ⋯ › Gestures any time.
   const [imTip, setImTip] = useState(false)
   const closeTip = useCallback(() => setImTip(false), [])
@@ -2160,6 +2167,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               stageH={stage.current.clientHeight}
               zoom={zoom}
               onPan={(x, y) => setZoom((z) => clampZoom({ ...z, x, y }))}
+              hidden={im && mmIdle}
             />
           )}
           {im && imCurP && isSliderGroup(imGroup) && (

@@ -340,3 +340,5 @@
 /* the zoom minimap: a top corner, clear of the thumbs (gestures, the slider) and of the strip; under the Edits button */
 .ed.im .ed-minimap { top: 48px; bottom: auto; left: 12px; right: auto; }
 .ed.im.im-pos-right .ed-minimap { top: 8px; left: auto; right: 12px; }
+.ed-minimap { transition: opacity 0.35s ease; }
+.ed-minimap.hide { opacity: 0; pointer-events: none; }
