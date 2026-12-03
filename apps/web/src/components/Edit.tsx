@@ -1872,9 +1872,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                 )}
               </AnimatePresence>
             </div>
-            {mobile && canShare && !isVideo && !im && (
-              <button className="ed-mini" onClick={() => void runShare()} disabled={!work || !!busy} title="Share to another app" aria-label="Share to another app">
+            {mobile && canShare && !isVideo && (
+              <button className="ed-mini im-share" onClick={() => void runShare()} disabled={!work || !!busy} title="Share to another app" aria-label="Share to another app">
                 {busy === 'share' ? <span className="spin" /> : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" /></svg>}
+              </button>
+            )}
+            {/* ShotLab: the way back from the classic phone editor, in plain sight */}
+            {mobile && !im && (
+              <button className="ed-mini ed-to-new" onClick={() => setPhoneUi('new')} title="Switch to the new phone editor">
+                New editor
               </button>
             )}
             <div className="ed-save-wrap">
@@ -1947,11 +1953,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                         {onFlag && (
                           <button role="menuitem" onClick={() => onFlag(shot.flag === 1 ? 0 : 1)}>
                             {shot.flag === 1 ? 'Picked' : 'Pick this photo'} <span className="ed-menu-note">{shot.flag === 1 ? 'tap to unpick' : 'for culling'}</span>
-                          </button>
-                        )}
-                        {canShare && !isVideo && (
-                          <button role="menuitem" disabled={!work || !!busy} onClick={() => (setImMore(false), void runShare())}>
-                            Share <span className="ed-menu-note">to another app</span>
                           </button>
                         )}
                         <button role="menuitem" disabled={!edited} onClick={() => (setImMore(false), setImDrawer('looks'))}>
