@@ -379,7 +379,7 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, dots, hint }: {
+export function ImBottom({ group, onGroup, p, panel, top, tools, editCount, pos, onPos, onSlide, dots, hint }: {
   group: ImGroupId
   onGroup: (g: ImGroupId | 'more') => void
   /** The chosen setting (slider groups). */
@@ -388,6 +388,10 @@ export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, d
   panel: ReactNode
   /** Retouch: its tools and actions, above the readout and slider. */
   top?: ReactNode
+  /** The group's extra tools, beside the eye (white balance picker, mixer, tonal focus). */
+  tools?: ReactNode
+  /** How many edits: shown on the bar's Edits button. */
+  editCount: number
   pos: SliderPos
   onPos: () => void
   onSlide: (on: boolean) => void
@@ -420,7 +424,8 @@ export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, d
                 >
                   {fmtP(p)}
                 </button>
-                {p.eye ? <Eye eye={p.eye} className="imb-eye" /> : <span className="imb-eye-sp" />}
+                {tools && <span className="imb-tools">{tools}</span>}
+                {p.eye ? <Eye eye={p.eye} className={`imb-eye ${tools ? 'with-tools' : ''}`} /> : <span className="imb-eye-sp" />}
               </>
             ) : (
               <span className="hint">{hint ?? 'Pick a setting on the right'}</span>
@@ -444,9 +449,10 @@ export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, d
           </span>
         ))}
         <span className="imb-gw">
-          <button onClick={() => onGroup('more')}>
-            <Svg d="M5 12h.01M12 12h.01M19 12h.01" />
-            More
+          <button onClick={() => onGroup('more')} aria-label={`Edits: ${editCount}`}>
+            <Svg d="M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10" />
+            Edits
+            {editCount > 0 && <b className="cnt">{editCount}</b>}
           </button>
         </span>
       </nav>

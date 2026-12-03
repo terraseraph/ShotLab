@@ -97,6 +97,7 @@ const SLIDER_POS_KEY = 'shotlab.edit.sliderPos'
 type SliderGroup = 'light' | 'colour' | 'detail' | 'effects'
 const SWIPE_KEY = 'shotlab.edit.swipeUsed'
 const TIP_KEY = 'shotlab.edit.gestureTipShown'
+const IM_HIST_KEY = 'shotlab.edit.imHistogram'
 const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', local: 'Local adjustments', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'AI' }
 
 const pm = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
@@ -188,7 +189,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const im = mobile && phoneUi === 'new'
   const [imGroup, setImGroup] = useState<ImGroupId>('light')
   const [imSel, setImSel] = useState<Record<SliderGroup, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow' })
-  const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai'>(null)
+  const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai' | 'colour' | 'focus' | 'export'>(null)
   const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'center'); return v === 'right' || v === 'left' ? v : 'center' })
   const [imSliding, setImSliding] = useState(false)
   const [imMore, setImMore] = useState(false)
@@ -196,6 +197,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imDim, setImDim] = useState(false)
   // The zoom minimap shows while zooming or panning and fades a moment after (the new phone editor: less clutter).
   const [mmIdle, setMmIdle] = useState(false)
+  const [imHist, setImHist] = useState(() => store.get(IM_HIST_KEY, '0') === '1')
   useEffect(() => {
     setMmIdle(false)
     const t = setTimeout(() => setMmIdle(true), 1200)
@@ -1411,6 +1413,45 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
   /** ShotLab: phones: the quick adjustment area (chips + ruler) for Light, Colour, Detail and Local; "More" opens the full panel. */
   const quick = mobile && !more && (tool === 'light' || tool === 'colour' || tool === 'detail' || tool === 'local')
+  // The Tonal focus section and the Colour mixer + grade, shared by the classic panels and the new editor's drawers.
+  const tonalFocus = (
+    <section className="tf">
+      <div className="tf-h">
+        <span>Tonal focus</span>
+        {recipe.focus && <Eye eye={eyeFor(FOCUS_MODE[recipe.focus.range], 0, `${recipe.focus.range} (focus)`)} className="sl-eye" />}
+      </div>
+      <div className="seg tf-range" role="radiogroup" aria-label="Tonal range to keep">
+        {(['off', 'shadows', 'midtones', 'highlights'] as const).map((r) => {
+          const on = r === 'off' ? !recipe.focus : recipe.focus?.range === r
+          return (
+            <button key={r} role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => setFocus(r === 'off' ? null : { range: r })}>
+              {r === 'off' ? 'Off' : r[0].toUpperCase() + r.slice(1)}
+            </button>
+          )
+        })}
+      </div>
+      {recipe.focus && (
+        <div className="ed-sliders tf-sliders">
+          <Slider label="Darken the rest" value={recipe.focus.darken} min={0} max={100} reset={60} onChange={(v) => setFocus({ darken: v })} />
+          <Slider label="Desaturate the rest" value={recipe.focus.desat} min={0} max={100} reset={80} onChange={(v) => setFocus({ desat: v })} />
+        </div>
+      )}
+      <p className="tf-note">Keeps one tonal range in full colour and sinks the rest toward dark grey. Highlights gives a lit-only, low-key look.</p>
+    </section>
+  )
+  const mixerGrade = (
+    <>
+      <Group title="Colour mixer" count={Object.keys(recipe.hsl ?? {}).length}>
+        <Mixer recipe={recipe} onChange={setHsl} eye={(b) => eyeFor(1, HSL_CENTERS[b], `${BAND_LABEL[b].toLowerCase()} (mixer)`)} />
+      </Group>
+      <Group title="Colour grade" count={Object.keys(recipe.grade ?? {}).length}>
+        {(['shadows', 'midtones', 'highlights'] as const).map((w) => (
+          <WheelRow key={w} label={w[0].toUpperCase() + w.slice(1)} wheel={recipe.grade?.[w]} onChange={(p) => setWheel(w, p)} eye={eyeFor(w === 'shadows' ? 2 : w === 'midtones' ? 3 : 4, 0, `${w} (grade)`)} />
+        ))}
+        <Slider label="Balance" value={recipe.grade?.balance ?? 0} onChange={(v) => update((r) => ({ ...r, grade: { ...r.grade, balance: v } }))} />
+      </Group>
+    </>
+  )
   const sheetBody = (t: Tool): React.ReactNode => {
     if (quick && (t === 'light' || t === 'colour' || t === 'detail'))
       return (
@@ -1468,44 +1509,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               ))}
             </div>
           )}
-          {t === 'detail' && (
-            <section className="tf">
-              <div className="tf-h">
-                <span>Tonal focus</span>
-                {recipe.focus && <Eye eye={eyeFor(FOCUS_MODE[recipe.focus.range], 0, `${recipe.focus.range} (focus)`)} className="sl-eye" />}
-              </div>
-              <div className="seg tf-range" role="radiogroup" aria-label="Tonal range to keep">
-                {(['off', 'shadows', 'midtones', 'highlights'] as const).map((r) => {
-                  const on = r === 'off' ? !recipe.focus : recipe.focus?.range === r
-                  return (
-                    <button key={r} role="radio" aria-checked={on} className={on ? 'on' : ''} onClick={() => setFocus(r === 'off' ? null : { range: r })}>
-                      {r === 'off' ? 'Off' : r[0].toUpperCase() + r.slice(1)}
-                    </button>
-                  )
-                })}
-              </div>
-              {recipe.focus && (
-                <div className="ed-sliders tf-sliders">
-                  <Slider label="Darken the rest" value={recipe.focus.darken} min={0} max={100} reset={60} onChange={(v) => setFocus({ darken: v })} />
-                  <Slider label="Desaturate the rest" value={recipe.focus.desat} min={0} max={100} reset={80} onChange={(v) => setFocus({ desat: v })} />
-                </div>
-              )}
-              <p className="tf-note">Keeps one tonal range in full colour and sinks the rest toward dark grey. Highlights gives a lit-only, low-key look.</p>
-            </section>
-          )}
-          {t === 'colour' && (
-            <>
-              <Group title="Colour mixer" count={Object.keys(recipe.hsl ?? {}).length}>
-                <Mixer recipe={recipe} onChange={setHsl} eye={(b) => eyeFor(1, HSL_CENTERS[b], `${BAND_LABEL[b].toLowerCase()} (mixer)`)} />
-              </Group>
-              <Group title="Colour grade" count={Object.keys(recipe.grade ?? {}).length}>
-                {(['shadows', 'midtones', 'highlights'] as const).map((w) => (
-                  <WheelRow key={w} label={w[0].toUpperCase() + w.slice(1)} wheel={recipe.grade?.[w]} onChange={(p) => setWheel(w, p)} eye={eyeFor(w === 'shadows' ? 2 : w === 'midtones' ? 3 : 4, 0, `${w} (grade)`)} />
-                ))}
-                <Slider label="Balance" value={recipe.grade?.balance ?? 0} onChange={(v) => update((r) => ({ ...r, grade: { ...r.grade, balance: v } }))} />
-              </Group>
-            </>
-          )}
+          {t === 'detail' && tonalFocus}
+          {t === 'colour' && mixerGrade}
         </>
       )
     }
@@ -1709,6 +1714,23 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       }}
       p={imCurP ?? imLocalP}
       panel={imPanel}
+      editCount={imEditCount}
+      tools={
+        imGroup === 'colour' ? (
+          <>
+            <button className={`imb-tool ${picking ? 'on' : ''}`} disabled={!work} onClick={() => setPicking((v) => !v)} aria-pressed={picking} aria-label="Pick white balance: tap something white or grey" title="White balance picker">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m2 22 1-1h3l9-9M3 21v-3l9-9M14.5 5.5l4 4M17 3a2.1 2.1 0 0 1 3 3l-2 2-3-3 2-2Z" /></svg>
+            </button>
+            <button className={`imb-tool ${Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length ? 'chg' : ''}`} onClick={() => setImDrawer('colour')} aria-label="Colour mixer and grade" title="Colour mixer and grade">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v9l7.8 4.5M12 12l-7.8 4.5" /></svg>
+            </button>
+          </>
+        ) : imGroup === 'effects' ? (
+          <button className={`imb-tool ${recipe.focus ? 'chg' : ''}`} onClick={() => setImDrawer('focus')} aria-label="Tonal focus" title="Tonal focus: keep one tonal range, sink the rest">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3v2M5.6 5.6 7 7M18.4 5.6 17 7M6 15a6 6 0 0 1 12 0ZM3 19h18" /></svg>
+          </button>
+        ) : undefined
+      }
       top={imTop}
       hint={imGroup === 'retouch' ? imLocal.hint : undefined}
       pos={imPos}
@@ -1731,9 +1753,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     />
   )
   const imDrawerEl = (
-    <ImDrawer open={!!imDrawer} title={imDrawer === 'looks' ? 'Looks' : imDrawer === 'ai' ? 'AI' : 'Edits'} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0}>
+    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', focus: 'Tonal focus', export: 'Export' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0}>
       {imDrawer === 'looks' && sheetBody('looks')}
       {imDrawer === 'ai' && assistant(true)}
+      {imDrawer === 'colour' && <div className="imd-panel">{mixerGrade}</div>}
+      {imDrawer === 'focus' && <div className="imd-panel">{tonalFocus}</div>}
+      {imDrawer === 'export' && <div className="imd-panel">{sheetBody('export')}</div>}
       {imDrawer === 'edits' && (
         <>
           <h3 className="imd-t">Edits</h3>
@@ -1762,7 +1787,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
 
   return (
-    <div className={`${im && imDim ? 'im-dim ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
+    <div className={`${im && imDim ? 'im-dim ' : ''}${im && imHist ? 'im-hist ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
       {!mobile && dock}
       <div className="ed-stage">
         <div className="ed-top">
@@ -1888,7 +1913,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                     <button role="menuitem" onClick={() => (setExportMenu(false), copySettings())}>Copy settings <span className="key">Ctrl+Shift+C</span></button>
                     <button role="menuitem" onClick={() => (setExportMenu(false), pasteSettings())}>Paste settings <span className="key">Ctrl+Shift+V</span></button>
                     <div className="ed-menu-sep" />
-                    <button role="menuitem" onClick={() => (setExportMenu(false), setTool('export'))}>Batch apply / export… <span className="ed-menu-note">more photos</span></button>
+                    <button role="menuitem" onClick={() => (setExportMenu(false), im ? setImDrawer('export') : setTool('export'))}>Batch apply / export… <span className="ed-menu-note">more photos</span></button>
                     {mobile && (
                       <button role="menuitem" onClick={() => (setExportMenu(false), setPhoneUi(im ? 'classic' : 'new'))}>
                         {im ? 'Classic editor' : 'New phone editor'} <span className="ed-menu-note">{im ? 'the dock and panels' : 'strip, curved slider'}</span>
@@ -1991,6 +2016,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                         <button role="menuitem" disabled={!edited} onClick={() => (setImMore(false), update(() => ({})))}>
                           Reset all <span className="ed-menu-note">every edit on this photo</span>
                         </button>
+                        <button role="menuitem" onClick={() => (setImMore(false), setImHist((v) => (store.set(IM_HIST_KEY, v ? '0' : '1'), !v)))}>
+                          Histogram <span className="ed-menu-note">{imHist ? 'on' : 'off'}</span>
+                        </button>
+                        <button role="menuitem" disabled={!work} onClick={() => (setImMore(false), setZoom({ s: 1, x: 0, y: 0 }), setSplitOn(true))}>
+                          Compare side by side <span className="ed-menu-note">drag the line</span>
+                        </button>
                         <button role="menuitem" onClick={() => (setImMore(false), setImGroup((g) => (isSliderGroup(g) ? g : 'light')), setImTip(true))}>
                           Gestures <span className="ed-menu-note">how to use the photo</span>
                         </button>
@@ -2028,6 +2059,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               return startPan(e)
             }
             if (picking) {
+              touch.cancel(e) // a pick is not a tap (it would dim the controls)
               if (e.button === 0) pickWhite(e)
               return
             }
@@ -2134,7 +2166,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           {hoverLook && !before && <span className="badge chipx lit edit-previewing">Previewing: {hoverLook.name}</span>}
           {picking && (
             <span className="badge chipx lit edit-picking">
-              Click something that should be white or grey · <span className="key">Esc</span> to cancel
+              {mobile ? 'Tap something that should be white or grey' : <>Click something that should be white or grey · <span className="key">Esc</span> to cancel</>}
             </span>
           )}
           {show && show.mode !== 11 && !before && (
@@ -2197,10 +2229,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               bottom={(stage.current?.clientHeight ?? 500) - 52}
             />
           )}
-          {im && (
-            <button className="ims-edits" onPointerDown={(e) => e.stopPropagation()} onClick={() => setImDrawer('edits')} aria-label="All edits">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" aria-hidden><path d="M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10" /></svg>
-              Edits <b>{imEditCount}</b>
+          {im && splitOn && (
+            <button className="badge chipx lit im-split-x" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSplitOn(false)}>
+              Close compare
             </button>
           )}
           {im && touch.hud?.mode === 'val' && touch.hud.fine && <span className="ims-fine">FINE</span>}

@@ -349,3 +349,20 @@
 .lk-pill.knob { border-color: color-mix(in srgb, var(--pc) 32%, var(--line-2)); }
 .lk-pill.knob.changed b { color: var(--pc); }
 .lk-pill.knob.on { border-color: var(--pc); background: color-mix(in srgb, var(--pc) 14%, transparent); color: var(--text); }
+/* new editor: a group's extra tools beside the eye (white balance picker, mixer & grade, tonal focus) */
+.imb-tools { display: inline-flex; gap: 4px; margin-left: auto; }
+.imb-read .imb-eye.with-tools { margin-left: 0; }
+.imb-tool { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.05); position: relative; }
+.imb-tool.on { color: var(--accent-ink); background: var(--accent); }
+.imb-tool.chg::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.imb-tool:disabled { opacity: 0.4; }
+/* the bar's Edits button: its count */
+.imb-bar .cnt { position: absolute; top: 2px; left: calc(50% + 2px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center; font-size: 9.5px; font-weight: 700; color: var(--accent-ink); background: var(--accent); }
+/* drawers holding classic panels */
+.imd-panel { padding-top: 2px; }
+/* the histogram, when switched on from the menu: top centre, clear of the strip */
+.ed.mobile.im.im-hist .edit-hist { display: block; right: auto; left: 50%; top: 8px; transform: translateX(-50%) scale(0.8); transform-origin: top center; }
+/* side-by-side compare's way out */
+.im-split-x { position: absolute; z-index: 8; left: 50%; top: 10px; transform: translateX(-50%); }
+/* with the Edits pill gone, the minimap takes the top-left corner */
+.ed.im .ed-minimap { top: 8px; }
