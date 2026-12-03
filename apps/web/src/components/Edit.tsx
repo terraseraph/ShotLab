@@ -181,7 +181,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [aiChips, setAiChips] = useState<Chip[]>([])
   const [sel, setSel] = useState<Sel>(null)
   const [adding, setAdding] = useState<Adding>(null)
-  const [brush, setBrush] = useState<Brush>({ size: 3, strength: 30, soft: 60 })
+  // Dodge & burn marks start hidden: the photo shows the effect, not a tangle of lines (the eye / M shows them).
+  const [brush, setBrush] = useState<Brush>({ size: 3, strength: 30, soft: 60, marks: false })
   // ShotLab: phones: "More" opens a tool's full panel instead of the quick chips + ruler; the Local tool's selected parameter.
   const [more, setMore] = useState(false)
   // ShotLab: the new phone editor (see edit/Immersive): which group, which setting in each, which drawer is open,
@@ -1705,6 +1706,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             </>
           ) : (
             imLocal.tools
+          )}
+          {(adding === 'dodge' || adding === 'burn' || (recipe.strokes?.length ?? 0) > 0) && (
+            <button className={`mt-act rt-marks-eye ${brush.marks !== false ? 'on' : ''}`} onClick={() => setBrush({ ...brush, marks: brush.marks === false })} aria-pressed={brush.marks !== false} aria-label="Show the dodge and burn strokes" title="Show the dodge & burn strokes">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />{brush.marks === false && <path d="M4 20 20 4" />}</svg>
+            </button>
           )}
           {imLocal.items.length > 0 && <span className="mt-sep" aria-hidden />}
           {imLocal.items}
