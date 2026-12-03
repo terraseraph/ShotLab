@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { DialParam } from './Dial'
 import { ParamIcon, paramColour } from './ParamIcon'
+import { tick } from './Touch'
 import { Eye } from './Eye'
 
 // ShotLab: the phone editor ("I" in the mockups). The photo takes the screen; drag on it sideways for the value and up
@@ -292,7 +293,7 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
     if (fine !== drag.fine) buzz(fine ? 12 : 6)
     const acc = drag.acc + ((e.clientX - drag.last) / ((x1 - x0) / (p.max - p.min))) * (fine ? 0.12 : 1)
     const nv = snap(p, drag.base + acc)
-    if (nv !== p.value) { if (nv === reset || Math.floor(nv / 10) !== Math.floor(p.value / 10)) buzz(nv === reset ? 16 : 4); p.onChange(nv) }
+    if (nv !== p.value) { tick(p, p.value, nv); p.onChange(nv) }
     setDrag({ ...drag, acc, last: e.clientX, fine })
     const r = box.current!.getBoundingClientRect()
     setLoupe(fine ? { x: e.clientX, y: r.top + yAt(clamp(e.clientX - r.left, x0, x1)) - 66 } : null)
@@ -352,7 +353,7 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
     if (fine !== drag.fine) buzz(fine ? 12 : 6)
     const acc = drag.acc + (tt - drag.lastT) * (p.max - p.min) * (fine ? 0.12 : 1)
     const nv = snap(p, drag.base + acc)
-    if (nv !== p.value) { if (nv === reset || Math.floor(nv / 10) !== Math.floor(p.value / 10)) buzz(nv === reset ? 16 : 4); p.onChange(nv) }
+    if (nv !== p.value) { tick(p, p.value, nv); p.onChange(nv) }
     setDrag({ ...drag, acc, lastT: tt, fine })
     setLoupe(fine ? { x: e.clientX - (right ? 90 : -90), y: e.clientY - 70 } : null)
   }

@@ -5,6 +5,14 @@ import { useRef, useState } from 'react'
 
 type Z = { s: number; x: number; y: number }
 
+/** The value ticks felt while sliding (curved sliders and photo swipes alike): a firm one landing on the setting's
+ *  zero, a light one each twentieth of the range. */
+export function tick(p: { min: number; max: number; reset?: number }, from: number, to: number): void {
+  const r = p.reset ?? 0, step = (p.max - p.min) / 20, band = (v: number): number => Math.floor((v - p.min) / step)
+  if (to === r) navigator.vibrate?.(16)
+  else if (band(to) !== band(from)) navigator.vibrate?.(4)
+}
+
 export interface SwipeParam { key: string; label: string; value: number; min: number; max: number; step?: number; fmt?: (v: number) => string; onChange: (v: number) => void }
 export interface SwipeSpec { params: SwipeParam[]; sel: string; setSel: (key: string) => void }
 /** Shown while a swipe is held: x / y = where the finger went down, `anchor` = the parameter that row stands for. */
@@ -126,13 +134,19 @@ export function useTouchGestures(opts: Opts) {
       s.acc += ((e.clientX - s.lastX) / (w * 1.5)) * range * (fine ? 0.2 : 1)
       s.lastX = e.clientX
       const nv = Math.min(p.max, Math.max(p.min, Math.round((s.base + s.acc) / step) * step))
-      if (nv !== p.value) p.onChange(nv)
+      if (nv !== p.value) {
+        tick(p, p.value, nv)
+        p.onChange(nv)
+      }
       show({ mode: 'val', x: s.x, y: s.y, anchor: p.key, key: p.key, fine })
     } else {
       const i = Math.min(s.keys.length - 1, Math.max(0, s.idx + Math.round((e.clientY - s.y) / 34)))
       const p = sp.params.find((x) => x.key === s.keys[i])
       if (p) {
-        if (p.key !== sp.sel) sp.setSel(p.key)
+        if (p.key !== sp.sel) {
+          navigator.vibrate?.(8)
+          sp.setSel(p.key)
+        }
         show({ mode: 'sel', x: s.x, y: s.y, anchor: s.keys[s.idx], key: p.key })
       }
     }
