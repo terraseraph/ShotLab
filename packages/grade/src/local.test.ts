@@ -156,3 +156,15 @@ describe('effects', () => {
     for (const v of Object.values(SHOW_MODES)) expect(v >= 2 && v <= 19 && v !== 11).toBe(true)
   })
 })
+
+describe('dodge & burn sessions', () => {
+  it('keeps the extra paths of a stroke and draws each one additively', async () => {
+    const { sanitize, strokeSvgs, DB_STACK } = await import('./grade')
+    const r = sanitize({ strokes: [{ pts: [[0.1, 0.1], [0.2, 0.2]], more: [[[0.3, 0.3]], 'x', []], amount: -40 }] })
+    expect(r.strokes?.[0].more).toEqual([[[0.3, 0.3]]])
+    const { burn } = strokeSvgs(r.strokes, 100, 100)
+    expect(burn.match(/<polyline/g)).toHaveLength(2)
+    expect(burn).toContain('mix-blend-mode:plus-lighter')
+    expect(burn).toContain(`stroke-opacity="${(0.4 / DB_STACK).toFixed(4)}"`)
+  })
+})

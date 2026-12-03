@@ -5,7 +5,7 @@
 //         [detail only] D -> small blur Bs (full size); D -> quarter size -> large blur Bl
 //         final: detail (sharpen, clarity, local blur) + vignette -> canvas
 import type { GeoView } from './geometry'
-import { DB_EV, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, edgeMask, gridOf, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
+import { DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, edgeMask, gridOf, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
 
 // Source image rows are top-first; flip once when reading it so every framebuffer after is upright GL-style.
 const VERT_FLIP = `#version 300 es
@@ -230,7 +230,7 @@ void main() {
   // dodge & burn
   if (uDBOn == 1) {
     vec2 db = texture(uDB, n).rg;
-    gm *= exp2(${DB_EV.toFixed(2)} * (db.r - db.g));
+    gm *= exp2(${(DB_EV * DB_STACK).toFixed(2)} * (db.r - db.g));
   }
   vec3 o = grade(c, gm, satMul);
   if (lt != vec3(0.0)) {

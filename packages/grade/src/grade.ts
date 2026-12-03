@@ -120,10 +120,16 @@ export interface Spot {
 }
 
 /** A dodge (amount > 0, lighten) or burn (amount < 0, darken) brush stroke. Points normalised like Radial x/y. */
-export interface Stroke { pts: [number, number][]; r: number; amount: number; soft?: number; off?: boolean }
+/** A dodge (amount > 0) or burn: one brushed path, plus `more` paths painted with the same brush (one painting session). */
+export interface Stroke { pts: [number, number][]; more?: [number, number][][]; r: number; amount: number; soft?: number; off?: boolean }
 export const MAX_STROKES = 40
+/** Paths in one stroke beyond the first. */
+export const MAX_STROKE_PATHS = 60
 /** Exposure at a full-strength dodge or burn, in EV. */
 export const DB_EV = 1.2
+/** Strokes add up where they overlap: the mask holds 1/DB_STACK per full-strength layer, so up to this many layers
+ *  build up (DB_STACK x DB_EV in all) before it tops out. */
+export const DB_STACK = 4
 
 export const MAX_LOCAL = 12
 export const MAX_SPOTS = 24
@@ -260,16 +266,22 @@ export function sanitize(r: unknown): Recipe {
   if (Array.isArray(x.strokes)) {
     const strokes = (x.strokes as any[])
       .filter((t) => t && typeof t === 'object' && Array.isArray(t.pts) && t.pts.length)
-      .map((t): Stroke => ({
-        pts: (t.pts as any[])
-          .filter((q) => Array.isArray(q) && q.length === 2)
-          .slice(0, 400)
-          .map((q) => [num(q[0], 0, 1) ?? 0, num(q[1], 0, 1) ?? 0] as [number, number]),
+      .map((t): Stroke => {
+        const path = (p: any[]): [number, number][] =>
+          p
+            .filter((q) => Array.isArray(q) && q.length === 2)
+            .slice(0, 400)
+            .map((q) => [num(q[0], 0, 1) ?? 0, num(q[1], 0, 1) ?? 0] as [number, number])
+        const more = Array.isArray(t.more) ? (t.more as any[]).filter(Array.isArray).map(path).filter((p) => p.length).slice(0, MAX_STROKE_PATHS) : []
+        return {
+        pts: path(t.pts as any[]),
+        ...(more.length ? { more } : {}),
         r: num(t.r, 0.003, 0.2) ?? 0.03,
         amount: num(t.amount, -100, 100) ?? 0,
         soft: num(t.soft, 0, 100) ?? 60,
         ...(t.off === true ? { off: true } : {})
-      }))
+        }
+      })
       .filter((t) => t.pts.length && t.amount)
       .slice(0, MAX_STROKES)
     if (strokes.length) out.strokes = strokes
@@ -975,11 +987,16 @@ export function strokeSvgs(strokes: Stroke[] | undefined, W: number, H: number):
     let n = 0
     for (const s of strokes ?? []) {
       if (s.off || Math.sign(s.amount) !== sign) continue
-      const pts = s.pts.length === 1 ? [s.pts[0], s.pts[0]] : s.pts
       const width = Math.max(1, 2 * s.r * long)
       const blur = Math.max(0.01, s.r * long * ((s.soft ?? 60) / 100) * 0.6)
-      body += `<filter id="f${n}" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="${blur.toFixed(2)}"/></filter>`
-      body += `<polyline filter="url(#f${n})" fill="none" stroke="#fff" stroke-opacity="${(Math.abs(s.amount) / 100).toFixed(3)}" stroke-width="${width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" points="${pts.map(([x, y]) => `${(x * W).toFixed(1)},${(y * H).toFixed(1)}`).join(' ')}"/>`
+      // The blur's region is the whole mask: one sized to the stroke's box would be empty for a straight horizontal or
+      // vertical drag, or a tap (a box with no height or width), and the stroke would vanish.
+      body += `<filter id="f${n}" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><feGaussianBlur stdDeviation="${blur.toFixed(2)}"/></filter>`
+      // Each path adds onto the mask (plus-lighter), so going over an area again builds the effect up.
+      for (const p of [s.pts, ...(s.more ?? [])]) {
+        const pts = p.length === 1 ? [p[0], p[0]] : p
+        body += `<polyline filter="url(#f${n})" style="mix-blend-mode:plus-lighter" fill="none" stroke="#fff" stroke-opacity="${(Math.abs(s.amount) / 100 / DB_STACK).toFixed(4)}" stroke-width="${width.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round" points="${pts.map(([x, y]) => `${(x * W).toFixed(1)},${(y * H).toFixed(1)}`).join(' ')}"/>`
+      }
       n++
     }
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><rect width="${W}" height="${H}" fill="#000"/>${body}</svg>`

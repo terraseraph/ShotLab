@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { centreColour, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, planSpot, snapSpot, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
+import { centreColour, MAX_LOCAL, MAX_SPOTS, MAX_STROKE_PATHS, MAX_STROKES, planSpot, snapSpot, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
 import type { GeoView } from '@shotlab/grade/geometry'
@@ -312,6 +312,12 @@ export function RetouchOverlay(o: OverlayProps) {
   const tapOff = useRef<number | null>(null)
   // After a two-finger zoom, the finger left on the photo doesn't start painting.
   const blocked = useRef(false)
+  // A painting session: drags with the same tool and brush go into one stroke (a new tool or brush setting starts the next).
+  const session = useRef<{ i: number; key: string } | null>(null)
+  const bkey = `${o.adding}|${o.brush.size}|${o.brush.strength}|${o.brush.soft}`
+  useEffect(() => {
+    session.current = null
+  }, [o.adding])
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
   // Where each item's size handle sits (screen radians): it stays where the thumb left it.
   const [hang, setHang] = useState<Record<string, number>>({})
@@ -533,7 +539,13 @@ export function RetouchOverlay(o: OverlayProps) {
       painting.current = null
       setLive(null)
       const stroke: Stroke = { pts, r: o.brush.size / 100 / 2, amount: (o.adding === 'burn' ? -1 : 1) * o.brush.strength, soft: o.brush.soft }
-      o.update((r) => ({ ...r, strokes: [...(r.strokes ?? []), stroke] }))
+      const list = o.recipe.strokes ?? [], ss = session.current, cur = ss ? list[ss.i] : undefined
+      if (ss && cur && ss.key === bkey && !cur.off && Math.sign(cur.amount) === Math.sign(stroke.amount) && (cur.more?.length ?? 0) < MAX_STROKE_PATHS)
+        o.update((r) => ({ ...r, strokes: (r.strokes ?? []).map((s, j) => (j === ss.i ? { ...s, more: [...(s.more ?? []), pts] } : s)) }))
+      else {
+        session.current = { i: list.length, key: bkey }
+        o.update((r) => ({ ...r, strokes: [...(r.strokes ?? []), stroke] }))
+      }
     }
     const d = drag.current
     drag.current = null
@@ -564,11 +576,11 @@ export function RetouchOverlay(o: OverlayProps) {
           const marks = o.brush.marks !== false
           if (!marks && !on) return null
           // With the marks hidden, the selected stroke is just its dashed path: its effect stays in view.
-          return (
+          return [s.pts, ...(s.more ?? [])].map((path, pi) => (
             <polyline
-              key={`k${i}`}
+              key={`k${i}-${pi}`}
               className={`rt-stroke ${s.amount > 0 ? 'dodge' : 'burn'} ${on && marks ? 'on' : ''}`}
-              points={(s.pts.length === 1 ? [s.pts[0], s.pts[0]] : s.pts).map(([x, y]) => `${X(x)},${Y(y)}`).join(' ')}
+              points={(path.length === 1 ? [path[0], path[0]] : path).map(([x, y]) => `${X(x)},${Y(y)}`).join(' ')}
               strokeWidth={on && marks ? Math.max(2, s.r * 2 * long) : 1.5 / zf}
               onPointerDown={(e) => {
                 if (brushing || o.adding) return
@@ -576,7 +588,7 @@ export function RetouchOverlay(o: OverlayProps) {
                 o.setSel({ kind: 'stroke', i })
               }}
             />
-          )
+          ))
         })}
       {live && (
         <polyline
