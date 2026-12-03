@@ -392,3 +392,5 @@
 .imd-panel .ep-sl-track input::-webkit-slider-runnable-track { height: 40px; }
 .imd-panel .ep-sl-track input::-webkit-slider-thumb { width: 24px; height: 24px; margin-top: 8px; border-width: 3px; }
 .imd-panel .ep-sl-track input::-moz-range-thumb { width: 22px; height: 22px; }
+/* the setting's one-liner sits at the top of the photo, clear of the thumb, the corner slider and the strip's foot */
+.ed.im .imb-desc { position: fixed; top: calc(env(safe-area-inset-top) + 62px); bottom: auto; }
