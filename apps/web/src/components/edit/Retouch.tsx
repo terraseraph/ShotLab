@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { centreColour, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, planSpot, snapSpot, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
+import type { GeoView } from '@shotlab/grade/geometry'
 
 export type Sel = { kind: 'local' | 'spot' | 'stroke'; i: number } | null
 export type Adding = 'radial' | 'spot' | 'dodge' | 'burn' | null
@@ -276,6 +277,8 @@ interface OverlayProps {
   zoom?: number
   /** The new phone editor: small dot handles, a label by the thumb while dragging. */
   slim?: boolean
+  /** The photo is shown cropped / straightened (the preview's geometry): the handles follow it. Null: the whole photo. */
+  geo?: GeoView | null
   /** A local or spot is being moved or resized (null when let go): the editor highlights what it affects. */
   onActive?: (a: { kind: 'local' | 'spot'; i: number } | null) => void
 }
@@ -321,21 +324,35 @@ export function RetouchOverlay(o: OverlayProps) {
     return () => ro.disconnect()
   }, [])
 
-  const a = o.w / o.h
+  // The handles are drawn in the photo's own space (source pixels at display scale, `vw` x `vh`), inside a group whose
+  // transform places that space on screen: through the crop, rotation and flips when the preview shows them. The scale
+  // is the same either way, so sizes and angles in the recipe need no conversion.
+  const g = o.geo ?? null
+  const a = g ? g.w / g.h : o.w / o.h
   const dw = size.cw / size.ch > a ? size.ch * a : size.cw
   const dh = dw / a
   const ox = (size.cw - dw) / 2, oy = (size.ch - dh) / 2
-  const long = Math.max(dw, dh)
-  const X = (x: number): number => ox + x * dw
-  const Y = (y: number): number => oy + y * dh
+  const k = dw / (g ? g.w : o.w)
+  const vw = o.w * k, vh = o.h * k
+  const long = Math.max(vw, vh)
+  const X = (x: number): number => x * vw
+  const Y = (y: number): number => y * vh
+  // Screen = M * (photo space). Without geometry it's a plain offset; with it, the inverse of the preview's output -> source map.
+  const M = ((): [number, number, number, number, number, number] => {
+    if (!g) return [1, 0, 0, 1, ox, oy]
+    const m = g.m, A = m[0], D = m[1], B = m[3], E = m[4], C = m[6], F = m[7], det = A * E - B * D || 1
+    const ia = E / det, ib = -B / det, id = -D / det, ie = A / det, ic = (B * F - E * C) / det, jf = (D * C - A * F) / det
+    return [(dw * ia) / vw, (dh * id) / vw, (dw * ib) / vh, (dh * ie) / vh, ox + dw * ic, oy + dh * jf]
+  })()
   // The overlay is CSS-scaled with the photo when zoomed: client pixels -> its own layout pixels.
   const local = (e: React.PointerEvent): { x: number; y: number } => {
     const r = box.current!.getBoundingClientRect(), k = r.width / (size.cw || r.width)
     return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }
   }
   const toImg = (e: React.PointerEvent): { x: number; y: number } => {
-    const p = local(e)
-    return { x: (p.x - ox) / dw, y: (p.y - oy) / dh }
+    const p = local(e), [ma, mb, mc, md, me, mf] = M, det = ma * md - mc * mb || 1
+    const qx = p.x - me, qy = p.y - mf
+    return { x: ((md * qx - mc * qy) / det) / vw, y: ((ma * qy - mb * qx) / det) / vh }
   }
   // ShotLab: finger-sized handles on touch screens
   const hs = (COARSE ? 1.9 : 1) / Math.max(1, o.zoom ?? 1)
@@ -451,7 +468,7 @@ export function RetouchOverlay(o: OverlayProps) {
     if (painting.current && pts.current.size < 2 && !blocked.current) {
       const last = painting.current[painting.current.length - 1]
       // Keep points about a quarter brush apart: smooth strokes, small recipes.
-      if (Math.hypot((x - last[0]) * dw, (y - last[1]) * dh) > Math.max(2, (o.brush.size / 100) * long * 0.25)) {
+      if (Math.hypot((x - last[0]) * vw, (y - last[1]) * vh) > Math.max(2, (o.brush.size / 100) * long * 0.25)) {
         painting.current = [...painting.current, [clamp01(x), clamp01(y)]]
         setLive(painting.current)
       }
@@ -467,7 +484,7 @@ export function RetouchOverlay(o: OverlayProps) {
     const it = d.kind === 'local' ? o.recipe.local?.[d.i] : o.recipe.spots?.[d.i]
     if (!it) return
     const cx = clamp01(x), cy = clamp01(y)
-    const px = (x - it.x) * dw, py = (y - it.y) * dh, dist = Math.hypot(px, py), E = it.e ?? 1
+    const px = (x - it.x) * vw, py = (y - it.y) * vh, dist = Math.hypot(px, py), E = it.e ?? 1
     const rad = ((it.a ?? 0) * Math.PI) / 180, ca = Math.cos(rad), sa = Math.sin(rad)
     let patch: Partial<Radial & Spot> = {}, text = ''
     if (d.what === 'edge' || d.what === 'size') {
@@ -540,6 +557,7 @@ export function RetouchOverlay(o: OverlayProps) {
       onPointerCancel={up}
       onPointerLeave={() => setCursor(null)}
     >
+      <g transform={`matrix(${M.join(' ')})`}>
       {size.cw > 0 &&
         (o.recipe.strokes ?? []).map((s, i) => {
           const on = o.sel?.kind === 'stroke' && o.sel.i === i
@@ -609,6 +627,7 @@ export function RetouchOverlay(o: OverlayProps) {
             </g>
           )
         })}
+      </g>
       {tip && (
         <g className="rt-tip" transform={`translate(${tipX(tip)} ${tip.y - 64 / zf > 24 ? tip.y - 64 / zf : tip.y + 64 / zf}) scale(${1 / zf})`}>
           <rect x={-tip.text.length * 3.9 - 10} y={-14} width={tip.text.length * 7.8 + 20} height={28} rx={14} />

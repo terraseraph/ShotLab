@@ -431,7 +431,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const prepared = useMemo(() => prepare(shown, base), [shown, base])
   // ShotLab geometry: the Crop tool shows the whole straightened frame; Local and the pickers need the photo as it is
   // (their overlays work in the photo's own coordinates); everything else shows the final crop.
-  const geoMode = tool === 'crop' ? 'frame' : tool === 'local' || picking || pointing ? null : 'final'
+  // ShotLab: Retouch shows the crop too (its handles follow the geometry); picking and pins work on the whole photo.
+  const geoMode = tool === 'crop' ? 'frame' : picking || pointing ? null : 'final'
   const geoKey = JSON.stringify(recipe.geometry ?? null)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const geo = useMemo(() => (work && geoMode ? geoView(recipe.geometry, work.width, work.height, geoMode) : null), [work, geoMode, geoKey])
@@ -2136,7 +2137,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             )}
             {tool === 'crop' && work && !before && !splitOn && <CropOverlay w={work.width} h={work.height} recipe={recipe} update={update} zoom={zoom.s} />}
             {tool === 'local' && work && !before && !splitOn && (
-              <RetouchOverlay w={work.width} h={work.height} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} brush={brush} sampler={sampler} auto={!pinOutlines && !mobile} zoom={zoom.s} slim={im}
+              <RetouchOverlay w={work.width} h={work.height} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} brush={brush} sampler={sampler} auto={!pinOutlines && !mobile} zoom={zoom.s} slim={im} geo={geo}
                 // ShotLab: while a local moves or changes size, what it affects shows in red (index among the visible locals)
                 onActive={(a) => {
                   const l = a?.kind === 'local' ? recipe.local?.[a.i] : undefined
