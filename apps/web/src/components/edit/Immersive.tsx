@@ -482,7 +482,8 @@ export function ImDrawer({ open, title, onClose, children, start = 0 }: { open: 
     <AnimatePresence>
       {open && (
         <>
-          <motion.div className="imd-scrim" initial={{ opacity: 0 }} animate={{ opacity: [0.15, 0.55, 1][snap] }} exit={{ opacity: 0 }} onClick={onClose} />
+          {/* see-through: the photo stays at full brightness; a tap above the drawer closes it */}
+          <div className="imd-scrim" onClick={onClose} />
           <motion.div
             className="imd"
             role="dialog"
