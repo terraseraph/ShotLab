@@ -455,21 +455,65 @@ export function ImBottom({ group, onGroup, p, panel, top, pos, onPos, onSlide, d
 }
 
 // ---------------------------------------------------------------- the drawer and the edits list
-export function ImDrawer({ open, title, onClose, children }: { open: boolean; title?: string; onClose: () => void; children: ReactNode }) {
-  const drag = useRef<number | null>(null)
-  const [dy, setDy] = useState(0)
+/** Drawer heights, as a share of the screen: a peek with most of the photo showing, half, and nearly all of it. */
+const SNAPS = [0.36, 0.5, 0.92]
+const vh = (): number => window.innerHeight
+
+export function ImDrawer({ open, title, onClose, children, start = 0 }: { open: boolean; title?: string; onClose: () => void; children: ReactNode; start?: number }) {
+  const [snap, setSnap] = useState(start)
+  // While the handle is held: the drawer's height in px follows the finger.
+  const [held, setHeld] = useState<number | null>(null)
+  const drag = useRef<{ y: number; h: number; ly: number; lt: number; v: number } | null>(null)
+  useEffect(() => {
+    if (open) setSnap(start)
+  }, [open, start])
+  const target = SNAPS[snap] * vh()
   return (
     <AnimatePresence>
       {open && (
         <>
-          <motion.div className="imd-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
-          <motion.div className="imd" role="dialog" aria-label={title} initial={{ y: '105%' }} animate={{ y: dy }} exit={{ y: '105%' }} transition={dy ? { duration: 0 } : { type: 'spring', visualDuration: 0.36, bounce: 0.15 }}>
+          <motion.div className="imd-scrim" initial={{ opacity: 0 }} animate={{ opacity: [0.15, 0.55, 1][snap] }} exit={{ opacity: 0 }} onClick={onClose} />
+          <motion.div
+            className="imd"
+            role="dialog"
+            aria-label={title}
+            initial={{ height: 0 }}
+            animate={{ height: held ?? target }}
+            exit={{ height: 0 }}
+            transition={held !== null ? { duration: 0 } : { type: 'spring', visualDuration: 0.34, bounce: 0.12 }}
+          >
             <div
               className="imd-h"
-              onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); drag.current = e.clientY }}
-              onPointerMove={(e) => drag.current !== null && setDy(Math.max(0, e.clientY - drag.current))}
-              onPointerUp={() => { if (dy > 70) onClose(); drag.current = null; setDy(0) }}
-              onPointerCancel={() => { drag.current = null; setDy(0) }}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture(e.pointerId)
+                drag.current = { y: e.clientY, h: target, ly: e.clientY, lt: e.timeStamp, v: 0 }
+                setHeld(target)
+              }}
+              onPointerMove={(e) => {
+                const d = drag.current
+                if (!d) return
+                const dt = Math.max(1, e.timeStamp - d.lt)
+                d.v = (e.clientY - d.ly) / dt
+                d.ly = e.clientY
+                d.lt = e.timeStamp
+                setHeld(Math.min(vh() * 0.95, Math.max(0, d.h - (e.clientY - d.y))))
+              }}
+              onPointerUp={() => {
+                const d = drag.current
+                drag.current = null
+                if (!d || held === null) return setHeld(null)
+                // Where a flick would carry it, then the nearest height; well below the lowest one closes it.
+                const h = held - d.v * 140
+                setHeld(null)
+                if (h < SNAPS[0] * vh() - 90) return onClose()
+                let best = 0
+                for (let i = 1; i < SNAPS.length; i++) if (Math.abs(SNAPS[i] * vh() - h) < Math.abs(SNAPS[best] * vh() - h)) best = i
+                setSnap(best)
+              }}
+              onPointerCancel={() => {
+                drag.current = null
+                setHeld(null)
+              }}
             >
               <i />
             </div>

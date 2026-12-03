@@ -1722,7 +1722,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     />
   )
   const imDrawerEl = (
-    <ImDrawer open={!!imDrawer} title={imDrawer === 'looks' ? 'Looks' : imDrawer === 'ai' ? 'AI' : 'Edits'} onClose={() => setImDrawer(null)}>
+    <ImDrawer open={!!imDrawer} title={imDrawer === 'looks' ? 'Looks' : imDrawer === 'ai' ? 'AI' : 'Edits'} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0}>
       {imDrawer === 'looks' && sheetBody('looks')}
       {imDrawer === 'ai' && assistant(true)}
       {imDrawer === 'edits' && (
