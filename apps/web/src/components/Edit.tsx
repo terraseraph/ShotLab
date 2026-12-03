@@ -1320,6 +1320,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     setImTip(true)
   }, [im, hasWork])
   const swiping = !!touch.hud
+  // The minimap also goes as soon as something is edited or a swipe adjusts (it's only for zooming and panning).
+  useEffect(() => setMmIdle(true), [recipe, swiping])
   useEffect(() => {
     if (swiping) setImTip(false)
     if (!swiping) return
