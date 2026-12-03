@@ -77,6 +77,13 @@ Drop a radial on the part you want to change and only that part changes: here th
 ![Four local radials on a back portrait in the editor: one on each shoulder, one on the middle of the back and one on the lower back, with the selected radial's sliders in the panel](docs/media/local-radials.png)
 ![The same photo with the Candlelight look, before and after the four local edits](docs/media/local-before-after.jpg)
 
+The same edits on a phone: pick the look from the drawer, then Retouch → Local, tap the photo where you want a radial and
+set it with the slider. The rail beside the photo switches between exposure, size, warmth, saturation and the rest.
+
+| | | |
+|---|---|---|
+| <img src="docs/media/phone-back-1-look.png" alt="On a phone: the Candlelight look picked from the Looks drawer" width="260"> | <img src="docs/media/phone-back-2-warm.png" alt="On a phone: a radial on one shoulder, warmed with the Temp slider" width="260"> | <img src="docs/media/phone-back-3-local.png" alt="On a phone: four radials on the back, the lower one darkened with the Exposure slider" width="260"> |
+
 ### AI looks
 
 Type a style and AI designs four looks for the photo. "pin-up":
