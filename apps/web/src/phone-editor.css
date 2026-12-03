@@ -280,7 +280,13 @@
 .ime-r .tg small { margin-left: 6px; font-size: 11.5px; color: var(--faint); }
 .ime-r b { grid-area: v; font-family: var(--mono); font-weight: 500; color: var(--accent); }
 .ime-r .x { grid-area: x; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.05); }
-.ime-r .sl { grid-area: sl; width: 100%; height: 28px; margin: 0; accent-color: var(--accent); }
+.ime-r .sl { grid-area: sl; width: 100%; height: 28px; margin: 0; -webkit-appearance: none; appearance: none; background: transparent; touch-action: pan-y; }
+/* coloured like the curved sliders: the setting's own track, bright from zero to the value */
+.ime-r .sl::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--trk); }
+.ime-r .sl::-moz-range-track { height: 8px; border-radius: 4px; background: var(--trk); }
+.ime-r .sl::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: -7px; border-radius: 50%; background: #fff; border: 3px solid var(--thumb); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.ime-r .sl::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid var(--thumb); }
+.ime-r.off .sl { opacity: 0.45; }
 .ime-r.off .tg, .ime-r.off b { opacity: 0.45; }
 .ime-reset { justify-self: start; margin-top: 10px; height: 36px; padding: 0 14px; border-radius: 999px; font-size: 13px; color: var(--reject-text); background: var(--reject-dim); border: 1px solid rgba(229, 72, 77, 0.3); }
 
@@ -322,3 +328,12 @@
 .igt-demo { position: relative; flex: none; width: 22px; height: 22px; border-radius: 50%; background: rgba(255, 255, 255, 0.07); display: grid; place-items: center; }
 .igt-dot { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px rgba(240, 180, 58, 0.6); }
 .igt-t { display: inline-block; overflow: hidden; text-overflow: ellipsis; }
+/* sideways rows: a soft fade and chevron at an end with more to show */
+.hs { position: relative; min-width: 0; }
+.hs-ch { position: absolute; top: 0; bottom: 4px; width: 38px; display: grid; place-items: center; color: rgba(255, 255, 255, 0.85); opacity: 0; pointer-events: none; transition: opacity 0.25s ease; z-index: 2; }
+.hs-ch.on { opacity: 1; pointer-events: auto; }
+.hs-ch.l { left: 0; justify-items: start; background: linear-gradient(270deg, transparent, var(--hs-bg, var(--panel)) 75%); }
+.hs-ch.r { right: 0; justify-items: end; background: linear-gradient(90deg, transparent, var(--hs-bg, var(--panel)) 75%); }
+.hs-ch svg { filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8)); }
+.imd { --hs-bg: #101012; }
+.lk-pinned { --hs-bg: var(--panel); }

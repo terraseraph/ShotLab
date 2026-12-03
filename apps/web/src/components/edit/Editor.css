@@ -396,3 +396,5 @@
 /* the pin chip's text button is text-sized (the × rule above sizes its buttons to 16px) */
 .ab-tag .ab-pin-t { width: auto; height: auto; border-radius: 0; opacity: 1; display: inline; padding: 0; white-space: nowrap; }
 .ab-tag .ab-pin-t:hover { background: none; text-decoration: underline; }
+.ab-getkey { justify-self: start; font-size: 12px; color: var(--accent); text-decoration: none; padding: 2px 0; }
+.ab-getkey:hover { text-decoration: underline; }

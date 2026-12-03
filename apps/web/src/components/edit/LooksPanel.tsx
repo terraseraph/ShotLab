@@ -7,6 +7,7 @@ import { GradeGL, shrinkWorking, type Working } from '../../grade/gl'
 import { geoView } from '@shotlab/grade/geometry'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
+import { HScroll } from './HScroll'
 import { DEFAULT_KIND, SaveKind, type PresetKind } from './EditsPanel'
 
 export interface AiLook { name: string; description: string; recipe: Recipe }
@@ -160,7 +161,7 @@ export function LooksPanel(p: Props) {
   }, [small, key, p.base, JSON.stringify(p.recipe.geometry ?? null)])
 
   const grid = (cards: Card[], cls = '') => (
-    <div className={`lk-grid ${cls}`}>
+    <HScroll className={`lk-grid ${cls}`}>
       {cards.map((c) => {
         const on = c.id.startsWith('tone-') ? c.id === `tone-${tone.id}` : p.applied === c.id
         return (
@@ -194,7 +195,7 @@ export function LooksPanel(p: Props) {
           </button>
         )
       })}
-    </div>
+    </HScroll>
   )
 
   return (
@@ -213,7 +214,7 @@ export function LooksPanel(p: Props) {
         const k = knobOpen ? knobs.find((x) => x.id === knob) : undefined
         return (
           <section className="lk-sec lk-knobs">
-            <div className="lk-pills">
+            <HScroll className="lk-pills">
               {knobs.map((x) => (
                 <button key={x.id} className={`lk-pill ${x.id === k?.id ? 'on' : ''} ${x.value !== x.reset ? 'changed' : ''}`} onClick={() => (x.id === k?.id ? setKnobOpen(false) : (setKnob(x.id), setKnobOpen(true)))} aria-expanded={x.id === k?.id}>
                   {x.label} <b>{x.fmt(x.value)}</b>
@@ -224,7 +225,7 @@ export function LooksPanel(p: Props) {
                 <button key={g.id} className="lk-pill jump" onClick={() => jump(g.id)}>{g.title}</button>
               ))}
               {mine.length > 0 && <button className="lk-pill jump" onClick={() => jump('mine')}>My looks</button>}
-            </div>
+            </HScroll>
             <AnimatePresence initial={false}>
               {k && (
                 <motion.div className="lk-knob-sl" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.16 }}>

@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { AnimatePresence, motion } from 'motion/react'
 import { api, isRemote, type AiState } from '../../api'
 import { Icon } from '../Icon'
+import { KEY_PAGES } from '../../lab/assist/llm'
 
 /** One turn of the conversation: what was asked, what the AI did (Undo restores the recipe before it). */
 export interface Turn { id: number; ask: string; reply?: string; error?: string; undone?: boolean }
@@ -112,7 +113,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
   const closed = p.inline ? 'suggest' : 'none'
   const [pop, setPop] = useState<'none' | 'suggest' | 'history' | 'settings' | 'denoise'>(closed)
   const [hideLast, setHideLast] = useState<number | null>(null)
-  const [provider, setProvider] = useState<'anthropic' | 'nous'>('anthropic')
+  const [provider, setProvider] = useState<'anthropic' | 'openai' | 'nous'>('anthropic')
   const [key, setKey] = useState('')
   const [passes, setPasses] = useState(() => {
     try {
@@ -353,15 +354,19 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
                   none && <p className="ab-hint">Add an AI key on the ShotDrop computer to use AI here.</p>
                 ) : (
                   <div className="ab-keys">
-                    <span>{none ? 'Add your Anthropic or Nous API key to use the AI tools. It stays in this browser and is sent only to that provider, with a small preview of the photo when you ask.' : 'API keys'}</span>
+                    <span>{none ? 'Add your Anthropic (Claude), OpenAI (ChatGPT) or Nous (Hermes) API key to use the AI tools. It stays in this browser and is sent only to that provider, with a small preview of the photo when you ask.' : 'API keys'}</span>
                     <div className="ab-keys-row">
-                      <select value={provider} onChange={(e) => setProvider(e.target.value as 'anthropic' | 'nous')} aria-label="Provider">
-                        <option value="anthropic">Anthropic{p.ai?.providers.anthropic.configured ? ' ✓' : ''}</option>
-                        <option value="nous">Nous{p.ai?.providers.nous.configured ? ' ✓' : ''}</option>
+                      <select value={provider} onChange={(e) => setProvider(e.target.value as 'anthropic' | 'openai' | 'nous')} aria-label="Provider">
+                        <option value="anthropic">Claude{p.ai?.providers.anthropic.configured ? ' ✓' : ''}</option>
+                        <option value="openai">ChatGPT{p.ai?.providers.openai?.configured ? ' ✓' : ''}</option>
+                        <option value="nous">Hermes (Nous){p.ai?.providers.nous.configured ? ' ✓' : ''}</option>
                       </select>
                       <input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="API key" autoComplete="off" aria-label="API key" />
                       <button className="tb" disabled={!key.trim()} onClick={() => void saveKey()}>Save</button>
                     </div>
+                    <a className="ab-getkey" href={KEY_PAGES[provider]} target="_blank" rel="noopener noreferrer">
+                      Get {provider === 'anthropic' ? 'a Claude' : provider === 'openai' ? 'an OpenAI' : 'a Nous'} API key ↗
+                    </a>
                   </div>
                 )}
               </div>

@@ -3,13 +3,13 @@
  * vision model, which answers with a bounded recipe (slider values, local tools, a short reason), never pixels.
  * Ported from ShotDrop's server (src/main/core/ai-grade.ts); the prompts are kept identical so both apps edit alike.
  *
- * Providers: the Anthropic API and Nous Portal (OpenAI-style), with the user's OWN API key, kept in this browser's
+ * Providers: the Anthropic API, the OpenAI API and Nous Portal (both OpenAI-style), with the user's OWN API key, kept in this browser's
  * storage and sent only to that provider. (Signing in with a ChatGPT/Claude account instead of a key is a later step.)
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { HSL_BANDS, sanitize, type GradeStats, type Recipe } from '@shotlab/grade'
 
-export type Provider = 'anthropic' | 'nous'
+export type Provider = 'anthropic' | 'openai' | 'nous'
 export interface AiModel { id: string; provider: Provider; model: string; label: string }
 export interface AiState { providers: Record<Provider, { configured: boolean; fromEnv: boolean }>; models: AiModel[] }
 
@@ -17,6 +17,37 @@ const ANTHROPIC_MODELS = ['claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-
 // Vision models on Nous Portal (same ids as OpenRouter).
 const NOUS_MODELS = ['anthropic/claude-sonnet-5.5', 'anthropic/claude-haiku-5.5', 'google/gemini-3.8-flash', 'openai/gpt-6-luna', 'qwen/qwen3.8-flash']
 const NOUS_URL = 'https://inference-api.nousresearch.com/v1'
+const OPENAI_URL = 'https://api.openai.com/v1'
+// OpenAI's model names change often: the list comes from the user's key when it's saved (newest first).
+const OPENAI_MODELS_KEY = 'shotlab.ai.openaiModels'
+
+/** Where each provider makes API keys (Nous: the portal, keys are in its dashboard after sign-in). */
+export const KEY_PAGES: Record<Provider, string> = {
+  anthropic: 'https://platform.claude.com/settings/keys',
+  openai: 'https://platform.openai.com/api-keys',
+  nous: 'https://portal.nousresearch.com/'
+}
+
+/** Checks an OpenAI key and remembers the newest chat models it can use (it throws on a bad key). */
+export async function loadOpenAiModels(key: string): Promise<void> {
+  const res = await fetch(`${OPENAI_URL}/models`, { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000) })
+  const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; data?: { id: string; created: number }[] }
+  if (!res.ok) throw new Error(`OpenAI: ${data.error?.message || res.statusText}`)
+  const ids = (data.data ?? [])
+    .filter((m) => /^gpt-\d/.test(m.id) && !/(audio|realtime|transcribe|tts|image|search|instruct|codex|\d{4}-\d{2}-\d{2})/.test(m.id))
+    .sort((a, b) => b.created - a.created)
+    .slice(0, 4)
+    .map((m) => m.id)
+  if (!ids.length) throw new Error('OpenAI: this key has no GPT chat models')
+  localStorage.setItem(OPENAI_MODELS_KEY, JSON.stringify(ids))
+}
+const openAiModels = (): string[] => {
+  try {
+    return JSON.parse(localStorage.getItem(OPENAI_MODELS_KEY) ?? '[]') as string[]
+  } catch {
+    return []
+  }
+}
 
 const KEY = 'shotlab.ai.keys'
 function keys(): Partial<Record<Provider, string>> {
@@ -43,9 +74,10 @@ export function setKey(p: Provider, key: string): void {
 export function aiState(): AiState {
   const models: AiModel[] = []
   if (keyOf('anthropic')) for (const m of ANTHROPIC_MODELS) models.push({ id: `anthropic:${m}`, provider: 'anthropic', model: m, label: `${m} · Anthropic` })
+  if (keyOf('openai')) for (const m of openAiModels()) models.push({ id: `openai:${m}`, provider: 'openai', model: m, label: `${m} · OpenAI` })
   if (keyOf('nous')) for (const m of NOUS_MODELS) models.push({ id: `nous:${m}`, provider: 'nous', model: m, label: `${m.split('/').pop()} · Nous` })
   const p = (x: Provider): { configured: boolean; fromEnv: boolean } => ({ configured: !!keyOf(x), fromEnv: false })
-  return { providers: { anthropic: p('anthropic'), nous: p('nous') }, models }
+  return { providers: { anthropic: p('anthropic'), openai: p('openai'), nous: p('nous') }, models }
 }
 
 /** The model calls, one per AI feature (each sends one JPEG, base64, plus the photo's context). */
@@ -53,7 +85,7 @@ class Grader {
   /** Sends one image + text to the chosen (or first) model and returns its JSON reply. */
   async ask(modelId: string | undefined, system: string, text: string, jpeg: string, maxTokens = 1500): Promise<{ json: any; model: string }> {
     const models = aiState().models
-    if (!models.length) throw new Error('Add an Anthropic or Nous API key to use AI editing')
+    if (!models.length) throw new Error('Add an Anthropic, OpenAI or Nous API key to use AI editing')
     const m = models.find((x) => x.id === modelId) ?? models[0]
     // Models sometimes answer in words (or decline): one retry with a firmer reminder, then a message saying why.
     let r = await callModel(m, keyOf(m.provider)!, system, text, jpeg, maxTokens)
@@ -226,14 +258,15 @@ async function callModel(m: AiModel, key: string, system: string, text: string, 
     if (!res.ok) throw new Error(`Anthropic: ${data.error?.message || res.statusText}`)
     return { text: (data.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join(''), stop: data.stop_reason }
   }
-  const res = await fetch(`${NOUS_URL}/chat/completions`, {
+  // OpenAI and Nous both take OpenAI-style chat requests (Nous adds its own reasoning option and app title).
+  const openai = m.provider === 'openai'
+  const res = await fetch(`${openai ? OPENAI_URL : NOUS_URL}/chat/completions`, {
     method: 'POST',
     signal,
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, 'x-title': 'ShotLab' },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}`, ...(openai ? {} : { 'x-title': 'ShotLab' }) },
     body: JSON.stringify({
       model: m.model,
-      max_tokens: Math.max(4000, maxTokens),
-      reasoning: { effort: 'low' },
+      ...(openai ? { max_completion_tokens: Math.max(4000, maxTokens) } : { max_tokens: Math.max(4000, maxTokens), reasoning: { effort: 'low' } }),
       messages: [
         { role: 'system', content: system },
         { role: 'user', content: [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } }, { type: 'text', text }] }
@@ -241,7 +274,7 @@ async function callModel(m: AiModel, key: string, system: string, text: string, 
     })
   })
   const data = (await res.json().catch(() => ({}))) as { error?: { message?: string }; message?: string; choices?: { message?: { content?: string }; finish_reason?: string }[] }
-  if (!res.ok || data.error) throw new Error(`Nous: ${data.error?.message || data.message || res.statusText}`)
+  if (!res.ok || data.error) throw new Error(`${openai ? 'OpenAI' : 'Nous'}: ${data.error?.message || data.message || res.statusText}`)
   const choice = data.choices?.[0]
   if (!choice?.message?.content && choice?.finish_reason === 'length') throw new Error(`${m.model} ran out of tokens before answering — try again or pick another model`)
   return { text: choice?.message?.content ?? '', stop: choice?.finish_reason }

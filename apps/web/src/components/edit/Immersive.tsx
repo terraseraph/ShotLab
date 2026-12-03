@@ -541,13 +541,27 @@ export function ImDrawer({ open, title, onClose, children, start = 0 }: { open: 
   )
 }
 
+/** The same colours as the curved sliders for a plain range input: the setting's track, bright from its zero to the value. */
+function trackStyle(p: DialParam, v: number): React.CSSProperties {
+  const pc = (x: number): number => ((clamp(x, p.min, p.max) - p.min) / (p.max - p.min)) * 100
+  const r = p.reset ?? 0, lo = pc(Math.min(v, r)), hi = pc(Math.max(v, r)), tr = stops(p), col = paramColour(p.key)
+  const dim = 'rgba(16, 16, 18, 0.55)'
+  const base = tr ? `linear-gradient(90deg, ${tr.join(', ')})` : `linear-gradient(90deg, #3a3a3e 0 ${lo}%, ${col} ${lo}% ${hi}%, #3a3a3e ${hi}% 100%)`
+  const mask = tr ? `linear-gradient(90deg, ${dim} 0 ${lo}%, transparent ${lo}% ${hi}%, ${dim} ${hi}% 100%), ` : ''
+  return { ['--trk' as string]: mask + base, ['--thumb' as string]: col }
+}
+
 export function ImEdits({ items, off, onToggle, onResetAll }: {
   items: { group: string; p: DialParam }[]
   off: Record<string, number>
   onToggle: (p: DialParam) => void
   onResetAll: () => void
 }) {
-  const shown = items.filter(({ p }) => p.value !== (p.reset ?? 0) || off[p.key] !== undefined)
+  // A row stays while the list is open, even when its slider passes back through zero (it would vanish under the
+  // finger); × and Reset all take rows away.
+  const keep = useRef(new Set<string>())
+  const shown = items.filter(({ p }) => p.value !== (p.reset ?? 0) || off[p.key] !== undefined || keep.current.has(p.key))
+  for (const { p } of shown) keep.current.add(p.key)
   if (!shown.length) return <p className="imd-none">Nothing changed yet. Edits you make show up here, each with its own slider.</p>
   return (
     <div className="ime">
@@ -560,14 +574,14 @@ export function ImEdits({ items, off, onToggle, onResetAll }: {
               <span>{p.label}<small>{group}</small></span>
             </button>
             <b>{isOff ? `${fmtP(p, off[p.key]!)} off` : fmtP(p)}</b>
-            <button className="x" onClick={() => p.onChange(p.reset ?? 0)} aria-label={`Reset ${p.label}`}>
+            <button className="x" onClick={() => (keep.current.delete(p.key), p.onChange(p.reset ?? 0))} aria-label={`Reset ${p.label}`}>
               <Svg d="M6 6l12 12M18 6 6 18" size={14} />
             </button>
-            <input className="sl" type="range" min={p.min} max={p.max} step={p.step ?? 1} value={isOff ? off[p.key] : p.value} onChange={(e) => p.onChange(Number(e.target.value))} aria-label={p.label} />
+            <input className="sl" type="range" min={p.min} max={p.max} step={p.step ?? 1} value={isOff ? off[p.key] : p.value} onChange={(e) => p.onChange(Number(e.target.value))} aria-label={p.label} style={trackStyle(p, isOff ? off[p.key]! : p.value)} />
           </div>
         )
       })}
-      <button className="ime-reset" onClick={onResetAll}>Reset all</button>
+      <button className="ime-reset" onClick={() => (keep.current.clear(), onResetAll())}>Reset all</button>
     </div>
   )
 }

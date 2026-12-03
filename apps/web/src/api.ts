@@ -12,14 +12,14 @@ import { allIds, entry, maybeEntry, source } from './lab/library'
 import { idb } from './lab/idb'
 import { photoImage } from './useBlobUrl'
 import * as assist from './lab/assist/assist'
-import { aiState, setKey } from './lab/assist/llm'
+import { aiState, loadOpenAiModels, setKey } from './lab/assist/llm'
 
 export type { GradeState, Version } from './lab/edits'
 export interface VideoState { duration: number; width: number; height: number; fps: number; t: number; keys: number[] }
 export interface Preset { id: number; name: string; recipe: Recipe; full?: boolean }
 export interface GradeJob { id: number; kind: 'apply' | 'export'; total: number; done: number; failed: number; errors: string[]; status: 'running' | 'done' | 'cancelled'; paths: string[] }
-export interface AiModel { id: string; provider: 'anthropic' | 'nous'; model: string; label: string }
-export interface AiState { providers: Record<'anthropic' | 'nous', { configured: boolean; fromEnv: boolean }>; models: AiModel[] }
+export interface AiModel { id: string; provider: 'anthropic' | 'openai' | 'nous'; model: string; label: string }
+export interface AiState { providers: Record<'anthropic' | 'openai' | 'nous', { configured: boolean; fromEnv: boolean }>; models: AiModel[] }
 
 /** ShotDrop's Electron bridge (native Save dialog, reveal in folder). ShotLab saves through its sources instead. */
 export const desktop: { saveAs?: (name: string) => Promise<string | null>; reveal: (path: string) => Promise<void> } | null = null
@@ -190,7 +190,9 @@ export const api = {
     return { ok: true }
   },
   aiState: async (): Promise<AiState> => aiState(),
-  async setAiKey(provider: 'anthropic' | 'nous', key: string): Promise<AiState> {
+  async setAiKey(provider: 'anthropic' | 'openai' | 'nous', key: string): Promise<AiState> {
+    // An OpenAI key is checked first (its model list comes from the key).
+    if (provider === 'openai' && key.trim()) await loadOpenAiModels(key.trim())
     setKey(provider, key)
     return aiState()
   },
