@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { DialParam } from './Dial'
 import { ParamIcon, paramColour } from './ParamIcon'
@@ -44,6 +44,45 @@ const TRACKS: Record<string, string[]> = {
   contrast: ['#7a7a7a', '#f0f0f0']
 }
 
+/** One line on what each setting does, shown for a moment when it's chosen. */
+const DESCRIBE: Record<string, string> = {
+  exposure: 'Overall brightness',
+  contrast: 'Difference between the darks and the lights',
+  highlights: 'Brightness of the bright areas',
+  shadows: 'Brightness of the dark areas',
+  whites: 'Where the brightest tones sit',
+  blacks: 'Where the darkest tones sit',
+  temp: 'Cooler (blue) or warmer (yellow)',
+  tint: 'Greener or more magenta',
+  vibrance: 'Livens muted colours, gentle on skin',
+  saturation: 'Strength of every colour',
+  sharpen: 'Crisper fine detail',
+  clarity: 'Punchier texture; below zero softens',
+  nrLuma: 'Smooths grain',
+  nrColor: 'Removes coloured speckles',
+  glow: 'Soft light blooming from the bright areas',
+  halation: 'Film look: a red-orange glow around bright highlights',
+  fringe: 'Red and blue edges toward the corners, like an old lens',
+  vignette: 'Darker (or lighter) corners',
+  midpoint: 'How far in the vignette reaches',
+  feather: 'How soft the edge is',
+  focus: 'Keep one tonal range in colour, sink the rest',
+  focusDarken: 'How dark the rest goes',
+  focusDesat: 'How grey the rest goes',
+  size: 'How big it is',
+  match: 'Only colours like the one under the centre',
+  stretch: 'Stretch it into an oval',
+  angle: 'Turn the oval',
+  blur: 'Softens the area',
+  wash: 'Tints the area toward a colour',
+  hue: 'The tint colour',
+  bsize: 'Brush size',
+  bstr: 'How strong each stroke is',
+  bsoft: 'How soft the brush edge is',
+  strength: 'How strong the stroke is',
+  soft: 'How soft the stroke edge is'
+}
+
 const fmtDefault = (v: number): string => (v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`)
 export const fmtP = (p: DialParam, v = p.value): string => (p.fmt ?? fmtDefault)(v)
 const clamp = (v: number, a: number, b: number): number => Math.min(b, Math.max(a, v))
@@ -56,9 +95,11 @@ const Svg = ({ d, size = 20 }: { d: string; size?: number }) => (
 )
 
 // ---------------------------------------------------------------- the strip of settings (right, or left)
-const meas = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
 
-export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, quietStart }: {
+/** A tool in the strip that does something instead of holding a value (the white balance picker, a drawer). */
+export interface StripTool { key: string; label: string; on?: boolean; dot?: boolean; run: () => void }
+
+export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, quietStart, tools = [] }: {
   params: DialParam[]
   sel: string
   /** Settings switched off (tapped again: they come back to this value). */
@@ -71,6 +112,8 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
   bottom: number
   /** No name flash when it appears (Retouch: it appears as an item is selected, over its handles). */
   quietStart?: boolean
+  /** Tools after the settings, named the same way. */
+  tools?: StripTool[]
 }) {
   // Names show for a moment whenever the group changes, then fold to icons (the chosen one keeps its name).
   const [flash, setFlash] = useState(!quietStart)
@@ -100,20 +143,18 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
       return () => clearTimeout(t)
     }
   }, [mode])
-  // One width for every name in the group, so the strip stays even.
-  const nmw = useMemo(() => {
-    if (!meas) return 96
-    let w = 0
-    for (const p of params) {
-      meas.font = '500 12.5px system-ui'
-      const a = meas.measureText(p.label).width
-      meas.font = '11.5px monospace'
-      w = Math.max(w, a + 10 + meas.measureText(fmtP(p) + '0').width)
-    }
-    return Math.ceil(w)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sig, params.map((p) => fmtP(p)).join('|')])
+  // One width for every name in the group, so the strip stays even: measured from the names as drawn (label + value).
   const box = useRef<HTMLDivElement>(null)
+  const [nmw, setNmw] = useState(96)
+  const vals = params.map((p) => fmtP(p)).join('|')
+  useLayoutEffect(() => {
+    let w = 0
+    for (const nm of box.current?.querySelectorAll<HTMLElement>('.ims-i .nm') ?? []) {
+      const kids = [...nm.children] as HTMLElement[]
+      w = Math.max(w, kids.reduce((t, c) => t + c.scrollWidth, 0) + 8 * (kids.length - 1) + 2)
+    }
+    if (w) setNmw(Math.ceil(w))
+  }, [sig, vals, tools.length])
   const reduce = useReducedMotion()
   // keep the chosen setting in view when the strip scrolls
   useEffect(() => {
@@ -154,6 +195,22 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
           </motion.button>
         )
       })}
+      {tools.map((t, i) => (
+        <motion.button
+          key={t.key}
+          className={`ims-i tool ${t.on ? 'on' : ''}`}
+          onClick={t.run}
+          aria-pressed={t.on}
+          aria-label={t.label}
+          initial={reduce ? false : { transform: `translateX(${side === 'right' ? 56 : -56}px)` }}
+          animate={{ transform: 'translateX(0px)' }}
+          transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.12, delay: Math.min(params.length + i, 10) * 0.025 }}
+        >
+          <span className="nm"><span>{t.label}</span></span>
+          <span className="ic"><ParamIcon k={t.key} size={18} /></span>
+          {t.dot && <i className="dot" />}
+        </motion.button>
+      ))}
     </motion.div>
   )
 }
@@ -379,7 +436,7 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, top, tools, editCount, pos, onPos, onSlide, dots, hint }: {
+export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint }: {
   group: ImGroupId
   onGroup: (g: ImGroupId | 'more') => void
   /** The chosen setting (slider groups). */
@@ -388,8 +445,6 @@ export function ImBottom({ group, onGroup, p, panel, top, tools, editCount, pos,
   panel: ReactNode
   /** Retouch: its tools and actions, above the readout and slider. */
   top?: ReactNode
-  /** The group's extra tools, beside the eye (white balance picker, mixer, tonal focus). */
-  tools?: ReactNode
   /** How many edits: shown on the bar's Edits button. */
   editCount: number
   pos: SliderPos
@@ -401,8 +456,25 @@ export function ImBottom({ group, onGroup, p, panel, top, tools, editCount, pos,
 }) {
   const [step, setStep] = useState<{ x: number; y: number } | null>(null)
   useEffect(() => setStep(null), [p?.key])
+  // What the chosen setting does, for a moment after choosing it (icons alone don't say).
+  const [desc, setDesc] = useState<string | null>(null)
+  const pk = p?.key
+  useEffect(() => {
+    const d = pk ? DESCRIBE[pk] : undefined
+    setDesc(d ?? null)
+    if (!d) return
+    const t = setTimeout(() => setDesc(null), 2600)
+    return () => clearTimeout(t)
+  }, [pk])
   return (
     <div className="imb" onPointerDown={(e) => e.stopPropagation()}>
+      <AnimatePresence>
+        {desc && !panel && !step && (
+          <motion.p key={desc} className="imb-desc" initial={{ opacity: 0, transform: 'translate(-50%, 6px)' }} animate={{ opacity: 1, transform: 'translate(-50%, 0px)' }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+            {desc}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {p && pos !== 'center' && !panel && <CornerSlider p={p} side={pos} onDrag={onSlide} />}
       {panel ?? (
         <>
@@ -424,8 +496,7 @@ export function ImBottom({ group, onGroup, p, panel, top, tools, editCount, pos,
                 >
                   {fmtP(p)}
                 </button>
-                {tools && <span className="imb-tools">{tools}</span>}
-                {p.eye ? <Eye eye={p.eye} className={`imb-eye ${tools ? 'with-tools' : ''}`} /> : <span className="imb-eye-sp" />}
+                {p.eye ? <Eye eye={p.eye} className="imb-eye" /> : <span className="imb-eye-sp" />}
               </>
             ) : (
               <span className="hint">{hint ?? 'Pick a setting on the right'}</span>

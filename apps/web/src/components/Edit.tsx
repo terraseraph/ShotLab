@@ -195,7 +195,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const im = mobile && phoneUi === 'new'
   const [imGroup, setImGroup] = useState<ImGroupId>('light')
   const [imSel, setImSel] = useState<Record<SliderGroup, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow' })
-  const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai' | 'colour' | 'focus' | 'export'>(null)
+  const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai' | 'colour' | 'export'>(null)
   const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'center'); return v === 'right' || v === 'left' ? v : 'center' })
   const [imSliding, setImSliding] = useState(false)
   const [imMore, setImMore] = useState(false)
@@ -661,7 +661,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       num('glow', 'Glow', 0, 100),
       num('halation', 'Halation', 0, 100),
       num('fringe', 'Fringe', 0, 100),
-      num('flare', 'Lens flare', 0, 100),
       { key: 'vignette', label: 'Vignette', value: recipe.vignette?.amount ?? 0, min: -100, max: 100, onChange: (v) => setVignette({ amount: v }), eye: eyeFor(7, 0, 'vignette') },
       { key: 'midpoint', label: 'Midpoint', value: recipe.vignette?.midpoint ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ midpoint: v }) },
       { key: 'feather', label: 'Feather', value: recipe.vignette?.feather ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ feather: v }) },
@@ -671,13 +670,25 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     ]
   }
 
+  // Tonal focus as sliders: which range to keep (Off / Shadows / Midtones / Highlights), then how dark and grey the rest goes.
+  const RANGES = ['shadows', 'midtones', 'highlights'] as const
+  const fr = recipe.focus
+  const focusParams: DialParam[] = [
+    { key: 'focus', label: 'Tonal focus', value: fr ? RANGES.indexOf(fr.range) + 1 : 0, min: 0, max: 3, reset: 0, fmt: (v) => ['Off', 'Shadows', 'Midtones', 'Highlights'][Math.round(v)], onChange: (v) => setFocus(v < 0.5 ? null : { range: RANGES[Math.round(v) - 1] }), eye: fr ? eyeFor(FOCUS_MODE[fr.range], 0, `${fr.range} (focus)`) : undefined },
+    ...(fr
+      ? [
+          { key: 'focusDarken', label: 'Darken rest', value: fr.darken, min: 0, max: 100, reset: 60, onChange: (v: number) => setFocus({ darken: v }) },
+          { key: 'focusDesat', label: 'Grey rest', value: fr.desat, min: 0, max: 100, reset: 80, onChange: (v: number) => setFocus({ desat: v }) }
+        ]
+      : [])
+  ]
   // ShotLab: the new phone editor's groups. Moving a setting by hand forgets it was "switched off".
   const imWrap = (p: DialParam): DialParam => ({ ...p, onChange: (v) => { delete offVals.current[p.key]; p.onChange(v) } })
   const imParams: Record<SliderGroup, DialParam[]> = {
     light: params.light.map(imWrap),
     colour: params.colour.map(imWrap),
     detail: params.detail.filter((p) => ['sharpen', 'clarity', 'nrLuma', 'nrColor'].includes(p.key)).map(imWrap),
-    effects: params.detail.filter((p) => ['glow', 'halation', 'fringe', 'flare', 'vignette', 'midpoint', 'feather'].includes(p.key)).map(imWrap)
+    effects: [...params.detail.filter((p) => ['glow', 'halation', 'fringe', 'vignette', 'midpoint', 'feather'].includes(p.key)), ...focusParams].map(imWrap)
   }
   const isSliderGroup = (g: ImGroupId): g is SliderGroup => (SLIDER_GROUPS as string[]).includes(g)
   const imSelOf = (g: SliderGroup): string => (imParams[g].some((p) => p.key === imSel[g]) ? imSel[g] : imParams[g][0]?.key ?? '')
@@ -1733,22 +1744,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       p={imCurP ?? imLocalP}
       panel={imPanel}
       editCount={imEditCount}
-      tools={
-        imGroup === 'colour' ? (
-          <>
-            <button className={`imb-tool ${picking ? 'on' : ''}`} disabled={!work} onClick={() => setPicking((v) => !v)} aria-pressed={picking} aria-label="Pick white balance: tap something white or grey" title="White balance picker">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m2 22 1-1h3l9-9M3 21v-3l9-9M14.5 5.5l4 4M17 3a2.1 2.1 0 0 1 3 3l-2 2-3-3 2-2Z" /></svg>
-            </button>
-            <button className={`imb-tool ${Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length ? 'chg' : ''}`} onClick={() => setImDrawer('colour')} aria-label="Colour mixer and grade" title="Colour mixer and grade">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v9l7.8 4.5M12 12l-7.8 4.5" /></svg>
-            </button>
-          </>
-        ) : imGroup === 'effects' ? (
-          <button className={`imb-tool ${recipe.focus ? 'chg' : ''}`} onClick={() => setImDrawer('focus')} aria-label="Tonal focus" title="Tonal focus: keep one tonal range, sink the rest">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M12 3v2M5.6 5.6 7 7M18.4 5.6 17 7M6 15a6 6 0 0 1 12 0ZM3 19h18" /></svg>
-          </button>
-        ) : undefined
-      }
       top={imTop}
       hint={imGroup === 'retouch' ? imLocal.hint : undefined}
       pos={imPos}
@@ -1772,11 +1767,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
   const dnGlow = mobile && !!work?.raw && !!denoiseChip && !denoiseChip.on && (iso ?? 0) >= DN_ISO && !!shot && !dnSeen.includes(shot.id)
   const imDrawerEl = (
-    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', focus: 'Tonal focus', export: 'Export' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0}>
+    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', export: 'Export' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0}>
       {imDrawer === 'looks' && sheetBody('looks')}
       {imDrawer === 'ai' && assistant(true)}
       {imDrawer === 'colour' && <div className="imd-panel">{mixerGrade}</div>}
-      {imDrawer === 'focus' && <div className="imd-panel">{tonalFocus}</div>}
       {imDrawer === 'export' && <div className="imd-panel">{sheetBody('export')}</div>}
       {imDrawer === 'edits' && (
         <>
@@ -2241,6 +2235,14 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               side={imPos === 'right' ? 'left' : 'right'}
               top={52}
               bottom={(stage.current?.clientHeight ?? 500) - 52}
+              tools={
+                imGroup === 'colour'
+                  ? [
+                      { key: 'wbpick', label: 'Pick white', on: picking, run: () => setPicking((v) => !v) },
+                      { key: 'mixer', label: 'Mixer & grade', dot: Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length > 0, run: () => setImDrawer('colour') }
+                    ]
+                  : undefined
+              }
             />
           )}
           {im && imGroup === 'retouch' && imLocalP && (

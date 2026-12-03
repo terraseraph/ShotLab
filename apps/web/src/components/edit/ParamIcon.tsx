@@ -26,6 +26,12 @@ const L: Record<string, Look> = {
   fringe: { c: '#8f9cf7', d: 'M9 5a7 7 0 1 0 0 14M15 5a7 7 0 1 1 0 14' },
   flare: { c: '#f7d38a', d: 'M6 7a2 2 0 1 0 0 .01M6 7l12 10M13 12.8a1.5 1.5 0 1 0 0 .01M18 17a3 3 0 1 0 0 .01' },
   match: { c: '#f58bbf', d: 'M8 8a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM16 6a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z' },
+  // Colour tools and Tonal focus
+  wbpick: { c: '#e8e2d4', d: 'm2 22 1-1h3l9-9M3 21v-3l9-9M14.5 5.5l4 4M17 3a2.1 2.1 0 0 1 3 3l-2 2-3-3 2-2Z' },
+  mixer: { c: '#f58bbf', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v9l7.8 4.5M12 12l-7.8 4.5' },
+  focus: { c: '#f2c55c', d: 'M12 3v2M5.6 5.6 7 7M18.4 5.6 17 7M6 15a6 6 0 0 1 12 0ZM3 19h18' },
+  focusDarken: { c: '#8fa6ee', d: 'M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z' },
+  focusDesat: { c: '#9aa0aa', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM7 17 17 7' },
   // Looks: colour pop (accent colours brighter)
   pop: { c: '#ef7fb8', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM18 3l.7 1.8L20.5 5.5l-1.8.7L18 8l-.7-1.8-1.8-.7 1.8-.7Z' },
   vignette: { c: '#b9ae9e', d: 'M3 5h18v14H3zM12 8.5c-3 0-5 1.6-5 3.5s2 3.5 5 3.5 5-1.6 5-3.5-2-3.5-5-3.5Z' },

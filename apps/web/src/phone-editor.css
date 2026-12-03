@@ -349,13 +349,6 @@
 .lk-pill.knob { border-color: color-mix(in srgb, var(--pc) 32%, var(--line-2)); }
 .lk-pill.knob.changed b { color: var(--pc); }
 .lk-pill.knob.on { border-color: var(--pc); background: color-mix(in srgb, var(--pc) 14%, transparent); color: var(--text); }
-/* new editor: a group's extra tools beside the eye (white balance picker, mixer & grade, tonal focus) */
-.imb-tools { display: inline-flex; gap: 4px; margin-left: auto; }
-.imb-read .imb-eye.with-tools { margin-left: 0; }
-.imb-tool { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.05); position: relative; }
-.imb-tool.on { color: var(--accent-ink); background: var(--accent); }
-.imb-tool.chg::after { content: ''; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
-.imb-tool:disabled { opacity: 0.4; }
 /* the bar's Edits button: its count */
 .imb-bar .cnt { position: absolute; top: 2px; left: calc(50% + 2px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center; font-size: 9.5px; font-weight: 700; color: var(--accent-ink); background: var(--accent); }
 /* drawers holding classic panels */
@@ -376,3 +369,9 @@
 .ed.mobile.im .ed-dn .ab-dn-s { display: none; }
 .ed.mobile.im .ed-export-wrap { flex: none; }
 .ed.mobile.im .im-more-wrap { margin-left: auto; }
+/* what the chosen setting does: a short line above the readout for a moment */
+.imb-desc { position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 6; max-width: calc(100% - 24px); margin: 0; padding: 6px 12px; border-radius: 999px; background: rgba(10, 10, 12, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.86); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+/* strip tools (they act instead of holding a value) */
+.ims-i.tool .nm { justify-content: flex-start; }
+.ims-i.tool.on { background: var(--accent); }
+.ims-i.tool.on .ic svg { stroke: var(--accent-ink); }
