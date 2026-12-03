@@ -10,7 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="https://shotlab.terraseraph.net/"><b>Open the editor</b></a> &nbsp;·&nbsp;
+  <a href="https://shotlab.terraseraph.net/"><img src="https://img.shields.io/badge/Open%20the%20editor%20in%20your%20browser-phone%20or%20PC-f5a524?style=for-the-badge" alt="Open the editor in your browser: phone or PC" height="40"></a>
+</p>
+
+<p align="center">
   <a href="https://github.com/terraseraph/ShotLab/releases/latest"><b>Download for Windows (.exe)</b></a> &nbsp;·&nbsp;
   <a href="docs/media/walkthrough.mp4">Watch the walkthrough</a>
 </p>
@@ -23,7 +26,11 @@
 </p>
 
 <p align="center">
-  <a href="https://shotlab.terraseraph.net/"><img src="docs/media/hero.png" alt="ShotLab at shotlab.terraseraph.net: a Nikon RAW open in the editor with the Chiaroscuro look, the Looks panel on the right and the shoot in the filmstrip" width="960"></a>
+  <a href="docs/media/walkthrough.mp4"><img src="docs/media/walkthrough.gif" alt="ShotLab in a browser and on a phone side by side: opening a folder of Nikon RAWs, developing one with exposure, highlights and shadows, trying looks, comparing with the original, then the colour panel and the next folder" width="960"></a>
+</p>
+
+<p align="center">
+  <img src="docs/media/09-spot-edits.png" alt="Spot edits on a RAW: two radials brightening the face and the glass, two heal spots, a dodge and a burn stroke" width="960">
 </p>
 
 > **If you don't know how to edit photos (like me), this will get you most of the way there.** Pick a look, or let AI
@@ -52,9 +59,9 @@ came from. Originals are never modified.
 
 ## See it
 
-![ShotLab on desktop and phone side by side: opening a folder of Nikon RAWs, developing one with exposure, highlights and shadows, trying looks, comparing with the original, then the colour panel and the next folder](docs/media/walkthrough.gif)
-
-<p align="center"><sub>▶ <a href="docs/media/walkthrough.mp4">Full-quality video</a></sub></p>
+<p align="center">
+  <a href="https://shotlab.terraseraph.net/"><img src="docs/media/hero.png" alt="ShotLab at shotlab.terraseraph.net: a Nikon RAW open in the editor with the Chiaroscuro look, the Looks panel on the right and the shoot in the filmstrip" width="960"></a>
+</p>
 
 ### Looks
 
@@ -75,12 +82,6 @@ The same photo, "moody boudoir":
 ![Four looks AI designed for "moody boudoir" on the same RAW: Velvet Noir, Rose Smoke, Midnight Neon and Silver Shadow](docs/media/ai-moody-boudoir.jpg)
 
 ![The Looks panel: "pin-up" typed in the style box and the four looks AI designed, applied to the photo](docs/media/10-ai-design.png)
-
-### Spot edits
-
-Radials, heal spots, dodge and burn.
-
-![Local adjustments on a RAW: two radials brightening the face and the glass, two heal spots, a dodge and a burn stroke](docs/media/09-spot-edits.png)
 
 ### Desktop
 
