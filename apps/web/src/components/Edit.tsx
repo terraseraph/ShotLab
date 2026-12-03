@@ -191,6 +191,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'center'); return v === 'right' || v === 'left' ? v : 'center' })
   const [imSliding, setImSliding] = useState(false)
   const [imMore, setImMore] = useState(false)
+  // A tap on the photo dims the strip and the Edits button; choosing a group or a setting brings them back.
+  const [imDim, setImDim] = useState(false)
+  useEffect(() => setImDim(false), [imGroup, imSel])
   const offVals = useRef<Record<string, number>>({})
   const [, bumpOff] = useState(0)
   const [localParam, setLocalParam] = useState('exposure')
@@ -1260,6 +1263,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     clampZoom,
     stage: () => stage.current,
     canDoubleTap: () => !picking && !pointing && tool !== 'crop' && !(tool === 'local' && adding),
+    onTap: () => {
+      if (im && isSliderGroup(imGroup) && !imDrawer) setImDim((d) => !d)
+    },
     onDoubleTap: (cx, cy) => {
       if (zoom.s > 1.001) return setZoom({ s: 1, x: 0, y: 0 })
       const r = stage.current?.getBoundingClientRect()
@@ -1736,7 +1742,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
 
   return (
-    <div className={`ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
+    <div className={`${im && imDim ? 'im-dim ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
       {!mobile && dock}
       <div className="ed-stage">
         <div className="ed-top">
@@ -1993,7 +1999,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               return
             }
             // Pan: Space+drag or middle button anywhere; a plain drag too when zoomed in (outside Local and picking).
-            if (!splitOn && (e.button === 1 || (spaceDown && e.button === 0) || (zoom.s > 1 && e.button === 0 && tool !== 'local' && !picking))) {
+            // ShotLab: on a touch screen one finger never pans (it adjusts); two fingers zoom and pan.
+            if (!splitOn && (e.button === 1 || (spaceDown && e.button === 0) || (zoom.s > 1 && e.button === 0 && e.pointerType !== 'touch' && tool !== 'local' && !picking))) {
               e.preventDefault()
               return startPan(e)
             }

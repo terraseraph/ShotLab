@@ -80,6 +80,17 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
     const t = setTimeout(() => setFlash(false), 1500)
     return () => clearTimeout(t)
   }, [sig, quietStart])
+  // Picking a setting shows the names for a moment too; idle, even the chosen one is just its icon.
+  const firstSel = useRef(true)
+  useEffect(() => {
+    if (firstSel.current) {
+      firstSel.current = false
+      return
+    }
+    setFlash(true)
+    const t = setTimeout(() => setFlash(false), 1200)
+    return () => clearTimeout(t)
+  }, [sel])
   const wasNames = useRef(false)
   useEffect(() => {
     if (mode === 'names') wasNames.current = true

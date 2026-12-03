@@ -19,8 +19,10 @@ interface Opts {
   /** Double-tap may toggle the zoom (not while placing something or in Crop). */
   canDoubleTap: () => boolean
   onDoubleTap: (cx: number, cy: number) => void
-  /** Set while an adjustment is open and the photo is at Fit. */
+  /** Set while an adjustment is open (zoomed in too: one finger adjusts, two fingers zoom and pan). */
   swipe: () => SwipeSpec | null
+  /** A single tap on the photo (not part of a double-tap). */
+  onTap?: () => void
 }
 
 type G =
@@ -36,6 +38,7 @@ export function useTouchGestures(opts: Opts) {
   const pts = useRef(new Map<number, { x: number; y: number }>())
   const g = useRef<G | null>(null)
   const last = useRef<{ t: number; x: number; y: number } | null>(null)
+  const tapTimer = useRef(0)
   /** The thumb list: where the swipe started (stage-independent client px), the row under the start, the chosen key. */
   const [hud, setHud] = useState<SwipeHud | null>(null)
   const hudRef = useRef<SwipeHud | null>(null)
@@ -57,6 +60,11 @@ export function useTouchGestures(opts: Opts) {
   /** True when the gesture layer consumed the event (the caller skips its own handling). */
   const down = (e: React.PointerEvent): boolean => {
     if (!o.current.enabled || e.pointerType !== 'touch') return false
+    // The first finger of a new touch: forget any finger whose lift we never saw (a stale one would freeze the pinch).
+    if (e.isPrimary) {
+      pts.current.clear()
+      g.current = null
+    }
     pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (pts.current.size >= 2) {
       const r = o.current.stage()?.getBoundingClientRect()
@@ -65,8 +73,7 @@ export function useTouchGestures(opts: Opts) {
       fade()
       return true
     }
-    const z = o.current.zoom
-    g.current = { k: 'tap', x: e.clientX, y: e.clientY, t: performance.now(), moved: false, swipe: z.s <= 1.001 ? o.current.swipe() : null }
+    g.current = { k: 'tap', x: e.clientX, y: e.clientY, t: performance.now(), moved: false, swipe: o.current.swipe() }
     return false
   }
 
@@ -149,8 +156,14 @@ export function useTouchGestures(opts: Opts) {
       const now = performance.now(), l = last.current
       if (l && now - l.t < 350 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40 && o.current.canDoubleTap()) {
         last.current = null
+        clearTimeout(tapTimer.current)
         o.current.onDoubleTap(e.clientX, e.clientY)
-      } else last.current = { t: now, x: e.clientX, y: e.clientY }
+      } else {
+        last.current = { t: now, x: e.clientX, y: e.clientY }
+        // A single tap waits out the double-tap window.
+        clearTimeout(tapTimer.current)
+        tapTimer.current = window.setTimeout(() => o.current.onTap?.(), 320)
+      }
     }
     return false
   }
