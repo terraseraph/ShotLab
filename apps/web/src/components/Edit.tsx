@@ -308,14 +308,14 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     }
   }, [exportMenu])
   
-  // Generate export preview when export tool is shown
+  // Generate export preview when export tool is shown or export menu opens
   useEffect(() => {
-    if ((tool === 'export' || imDrawer === 'export') && work && shotId !== null) {
+    if ((tool === 'export' || imDrawer === 'export' || exportMenu) && work && shotId !== null) {
       void generateExportPreview()
-    } else {
+    } else if (!exportMenu) {
       setExportPreview(null)
     }
-  }, [tool, imDrawer, format, work, recipe])
+  }, [tool, imDrawer, exportMenu, format, work, recipe])
   
   const shotId = shot?.id ?? null
   const idRef = useRef(shotId)
@@ -2477,6 +2477,17 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               <AnimatePresence>
                 {exportMenu && (
                   <motion.div className="ed-export-menu" role="menu" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}>
+                    {!isVideo && (
+                      <div className="ed-export-menu-preview" data-clarity-unmask="true">
+                        {exportPreview ? (
+                          <img src={exportPreview} alt="Export preview" />
+                        ) : (
+                          <div className="ed-export-menu-preview-loading">
+                            <span className="spin" />
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {!isVideo && <div className="seg ed-export-fmt" role="radiogroup" aria-label="Export format">
                       <button role="radio" aria-checked={format === 'jpeg'} className={format === 'jpeg' ? 'on' : ''} onClick={() => setFormat('jpeg')}>JPEG</button>
                       <button role="radio" aria-checked={format === 'tiff'} className={format === 'tiff' ? 'on' : ''} onClick={() => setFormat('tiff')} title="TIFF, uncompressed, for further editing (8 or 16-bit)">TIFF</button>
