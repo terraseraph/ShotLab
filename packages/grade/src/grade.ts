@@ -263,8 +263,9 @@ export function sanitize(r: unknown): Recipe {
           delete o.edges
         }
         if (typeof l.label === 'string' && l.label.trim()) o.label = l.label.trim().slice(0, 60)
-        if (l.look && typeof l.look === 'object' && typeof l.look.id === 'string' && l.look.rc && typeof l.look.rc === 'object')
-          o.look = { id: l.look.id.slice(0, 60), k: num(l.look.k, 0, 100) ?? 100, rc: lookOf(sanitize(l.look.rc)) }
+        // (from the AI a look may come by id alone: rc {} until the app fills it in from its looks)
+        if (l.look && typeof l.look === 'object' && typeof l.look.id === 'string')
+          o.look = { id: l.look.id.slice(0, 60), k: num(l.look.k, 0, 100) ?? 100, rc: l.look.rc && typeof l.look.rc === 'object' ? lookOf(sanitize(l.look.rc)) : {} }
         if (l.adj && typeof l.adj === 'object') {
           const a: NonNullable<Radial['adj']> = {}
           for (const [key, lo] of [['whites', -100], ['blacks', -100], ['vibrance', -100], ['sharpen', 0]] as const) {

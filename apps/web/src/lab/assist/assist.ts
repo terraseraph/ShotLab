@@ -11,6 +11,7 @@ import { entry } from '../library'
 import * as edits from '../edits'
 import { aiWorkingImage, shrinkLinear, statsOf, toSdw1, workingImage, type Linear16 } from '../decode'
 import { DEFAULT_LOOK, grader, type PinTool } from './llm'
+import { LOOKS } from '@shotlab/grade/looks'
 
 export interface Pin {
   x: number
@@ -220,6 +221,13 @@ async function planLocals(id: number, local: Radial[] | undefined): Promise<Radi
       o = { ...o, x: Math.min(1, Math.max(0, (x0 + x1) / 2)), y: Math.min(1, Math.max(0, (y0 + y1) / 2)) }
     } else if (l.mask?.taps?.length) o = { ...o, x: l.mask.taps[0][0], y: l.mask.taps[0][1] }
     if (o.match && !o.mc && img && sample) o = { ...o, mc: centreColour(sample, img.width, img.height, o.x, o.y) }
+    // a look named by id: its recipe from the app's looks (an unknown id is dropped)
+    if (o.look && !Object.keys(o.look.rc).length) {
+      const lk = LOOKS.find((x) => x.id === o.look!.id)
+      o = lk ? { ...o, look: { ...o.look, rc: lk.recipe } } : { ...o, look: undefined }
+    }
+    // a painted area's dot: where its first stroke starts
+    if (o.mask?.paint?.length && !o.mask.taps?.length && !o.mask.grad) o = { ...o, x: o.mask.paint[0].pts[0][0], y: o.mask.paint[0].pts[0][1] }
     return o
   })
 }

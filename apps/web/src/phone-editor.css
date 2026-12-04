@@ -402,7 +402,7 @@
 .im-scope button > span:not(.hl), .im-scope b { position: relative; }
 .im-scope b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: rgba(255, 255, 255, 0.16); font-size: 11px; line-height: 18px; text-align: center; }
 .im-scope button.on b { background: rgba(0, 0, 0, 0.18); }
-.ed.im .imb-desc { top: calc(env(safe-area-inset-top) + 62px); z-index: 30; background: rgba(10, 10, 12, 0.94); }
+.ed.im .imb-desc { position: absolute; top: auto; bottom: calc(100% + 14px); z-index: 30; background: rgba(10, 10, 12, 0.9); }
 .ed.im .ed-minimap { top: 52px; }
 .imb-bar button.dis { opacity: 0.28; }
 /* Areas: a swipe anywhere on the photo adjusts; only an area's handles and outline take a touch */
@@ -447,8 +447,6 @@
 .im-scope .nm { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 .im-scope .chev { position: relative; margin-left: -2px; }
 /* the chosen setting keeps its name in the strip (you always know what a swipe changes); hidden only while dragging */
-.ims:not(.quiet) .ims-i.on .nm { width: var(--nmw, 96px); padding: 0 2px 0 13px; opacity: 1; }
-.ims.left:not(.quiet) .ims-i.on .nm { padding: 0 13px 0 2px; }
 /* building a mask: Cancel / name / Done in place of the group bar */
 .imb-maskbar { display: flex; align-items: center; gap: 8px; height: 58px; padding: 0 10px calc(env(safe-area-inset-bottom)); }
 .imb-maskbar span { flex: 1; text-align: center; font-size: 13px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -539,3 +537,12 @@
 .ar .ap, .ar .ap-row, .ar .ap-new { box-sizing: border-box; max-width: 100%; }
 .al, .al > *, .al-g { min-width: 0; }
 .al-g .hs { min-width: 0; max-width: 100%; }
+/* the strip swells around the chosen setting (scale composes with the pills' slide-in transform) */
+.ims-i { scale: var(--sc, 1); transition: background 0.2s, border-color 0.2s, opacity 0.25s, scale 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.ims.right .ims-i { transform-origin: right center; }
+.ims.left .ims-i { transform-origin: left center; }
+@media (prefers-reduced-motion: reduce) { .ims-i { scale: 1; } }
+/* the area's own button in the bar: a bar button like the rest, in its own colour, set apart */
+.imb-area { color: #6fd1c3 !important; }
+.imb-area .t { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.imb-area.on .imb-hl { background: rgba(111, 209, 195, 0.16); }

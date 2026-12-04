@@ -22,6 +22,8 @@ export const IM_GROUPS: { id: ImGroupId; label: string; icon: string }[] = [
   { id: 'crop', label: 'Crop', icon: 'M7 3v14h14M3 7h14v14' },
   { id: 'ai', label: 'AI', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
 ]
+/** Editing an area, these groups (whole-photo only, and Effects, whose place the area's own shape takes) make way for the area's button. */
+const AREA_HIDES: ImGroupId[] = ['effects', 'retouch', 'crop', 'ai']
 /** Groups with a list of settings (the others open a panel or a drawer). */
 export const SLIDER_GROUPS: ImGroupId[] = ['light', 'colour', 'detail', 'effects']
 
@@ -157,6 +159,12 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
     if (w) setNmw(Math.ceil(w))
   }, [sig, vals, tools.length])
   const reduce = useReducedMotion()
+  const amp = useSwell(mode === 'names')
+  const selI = params.findIndex((p) => p.key === sel)
+  // as the slider's ruler: the chosen one at its full size, the others smaller the further away; they stay that way at
+  // rest, and shrink a little more while swiping between settings
+  const fall = 0.22 + 0.1 * ((amp - 0.4) / 0.6)
+  const swell = (i: number): number => (selI < 0 ? 1 : 1 - fall * (1 - Math.exp(-((i - selI) ** 2) / 1.6)))
   // keep the chosen setting in view when the strip scrolls
   useEffect(() => {
     const el = box.current?.querySelector<HTMLElement>('.ims-i.on')
@@ -181,6 +189,7 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
             onClick={() => onPick(p.key)}
             aria-pressed={p.key === sel}
             aria-label={`${p.label} ${fmtP(p)}`}
+            style={{ ['--sc' as string]: swell(i).toFixed(3) }}
             // transform only: the pills' own opacity (quiet, off) stays with the CSS
             initial={reduce ? false : { transform: `translateX(${side === 'right' ? 56 : -56}px)` }}
             animate={{ transform: 'translateX(0px)' }}
@@ -477,7 +486,7 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, disabled, labels, bar }: {
+export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, area, bar }: {
   group: ImGroupId
   onGroup: (g: ImGroupId | 'more') => void
   /** The chosen setting (slider groups). */
@@ -494,9 +503,9 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
   /** Groups with edits (a dot on their button). */
   dots: Partial<Record<ImGroupId, boolean>>
   hint?: string
-  /** Groups that don't apply right now (Areas: Looks, Retouch, Crop, AI work on the whole photo). */
-  disabled?: ImGroupId[]
-  labels?: Partial<Record<ImGroupId, string>>
+  /** Editing an area: the groups that don't apply give their room to one button for the area itself (its shape and
+   *  actions, or a new area); the rest keep their places. */
+  area?: { label: string; on: boolean; isNew: boolean; onClick: () => void }
   /** Replaces the group bar (building a mask: Cancel / Done). */
   bar?: ReactNode
 }) {
@@ -509,12 +518,19 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
     const d = pk ? DESCRIBE[pk] : undefined
     setDesc(d ?? null)
     if (!d) return
-    const t = setTimeout(() => setDesc(null), 2600)
+    const t = setTimeout(() => setDesc(null), 500)
     return () => clearTimeout(t)
   }, [pk])
   const descOn = !!desc && !panel && !step
   return (
     <div className="imb" onPointerDown={(e) => e.stopPropagation()}>
+      <AnimatePresence>
+        {descOn && (
+          <motion.p key={desc} className="imb-desc" initial={{ opacity: 0, transform: 'translate(-50%, 6px)' }} animate={{ opacity: 1, transform: 'translate(-50%, 0px)' }} exit={{ opacity: 0, transition: { duration: 0.35 } }} transition={{ duration: 0.15 }}>
+            {desc}
+          </motion.p>
+        )}
+      </AnimatePresence>
       {p && pos !== 'center' && !panel && <CornerSlider p={p} side={pos} onDrag={onSlide} />}
       {panel ?? (
         <>
@@ -525,10 +541,9 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
             </button>
             {p ? (
               <>
-                {/* for a moment after choosing a setting: what it does, in place of its name (the strip still names it) */}
-                <motion.span key={descOn ? `d-${p.key}` : p.key} className={`l ${descOn ? 'desc' : ''}`} initial={{ opacity: 0, transform: 'translateY(4px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.18, ease: 'easeOut' }}>
+                <motion.span key={p.key} className="l" initial={{ opacity: 0, transform: 'translateY(4px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.18, ease: 'easeOut' }}>
                   <ParamIcon k={p.key} size={16} />
-                  {descOn ? desc : p.label}
+                  {p.label}
                 </motion.span>
                 <button
                   className={`v ${p.value !== (p.reset ?? 0) ? 'chg' : ''}`}
@@ -549,17 +564,33 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
         </>
       )}
       {bar ?? <nav className="imb-bar" aria-label="Edit groups">
-        {IM_GROUPS.map((g) => (
-          <span key={g.id} className="imb-gw">
-            <button onClick={() => onGroup(g.id)} aria-pressed={g.id === group} aria-disabled={disabled?.includes(g.id) || undefined} className={`${g.id === group ? 'on' : ''} ${disabled?.includes(g.id) ? 'dis' : ''}`}>
-              {g.id === group && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
-              <Svg d={g.id === 'effects' && labels?.effects ? 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 9v6M9 12h6' : g.icon} />
-              {labels?.[g.id] ?? g.label}
-              {dots[g.id] && <i className="dot" />}
-            </button>
-            {g.id === 'looks' && <span className="sep" aria-hidden />}
-          </span>
-        ))}
+        {IM_GROUPS.map((g) =>
+          area && AREA_HIDES.includes(g.id) ? (
+            // the groups that don't apply leave their room empty (nothing else moves); the last holds the area's button
+            g.id === AREA_HIDES[AREA_HIDES.length - 1] ? (
+              <span key="area" className="imb-gw area">
+                <span className="sep" aria-hidden />
+                <button className={`imb-area ${area.on ? 'on' : ''}`} onClick={area.onClick} aria-pressed={area.on} aria-label={area.isNew ? 'New area' : `${area.label}: its shape and actions`}>
+                  {area.on && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
+                  <Svg d={area.isNew ? 'M12 5v14M5 12h14' : 'M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4'} />
+                  <span className="t">{area.isNew ? 'New' : area.label}</span>
+                </button>
+              </span>
+            ) : (
+              <span key={g.id} className="imb-gw" aria-hidden />
+            )
+          ) : (
+            <span key={g.id} className="imb-gw">
+              <button onClick={() => onGroup(g.id)} aria-pressed={g.id === group} className={g.id === group ? 'on' : ''}>
+                {g.id === group && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
+                <Svg d={g.icon} />
+                {g.label}
+                {dots[g.id] && <i className="dot" />}
+              </button>
+              {g.id === 'looks' && <span className="sep" aria-hidden />}
+            </span>
+          )
+        )}
         <span className="imb-gw">
           <button onClick={() => onGroup('more')} aria-label={`Edits: ${editCount}`}>
             <Svg d="M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10" />

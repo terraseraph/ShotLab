@@ -1419,7 +1419,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     setAdding(null)
     setShow(null)
     if (!on) return setSel(null)
-    if (!isSliderGroup(imGroup)) setImGroup('light')
+    setImGroup('light')
     const n = recipe.local?.length ?? 0
     if (n) {
       setSel({ kind: 'local', i: Math.min(n - 1, sel?.kind === 'local' ? sel.i : n - 1) })
@@ -2027,7 +2027,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       {bTool('erase', 'Erase', ERASE_ICON)}
       {bTool('select', 'Tap', SEL_ICON)}
     </MaskTools>
-  ) : areaMode ? (
+  ) : areaMode && (areaI === null || imGroup === 'effects') ? (
     <MaskTools>
       {areaI !== null ? (
         <>
@@ -2086,8 +2086,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       }}
       p={areaBuilding ? buildP : imCurP ?? (areaMode ? null : imLocalP)}
       bar={areaBuilding ? <MaskBar onCancel={maskCancel} onDone={() => setAdding(null)} onUndo={maskUndo} onRedo={maskRedo} canUndo={maskPast.current.length > 0} canRedo={maskFuture.current.length > 0} /> : undefined}
-      disabled={areaMode ? ['retouch', 'crop', 'ai'] : undefined}
-      labels={areaMode ? { effects: 'Shape' } : undefined}
+      area={
+        areaMode && !areaBuilding
+          ? areaI !== null
+            ? { label: areaName(recipe.local![areaI], areaI), on: imGroup === 'effects', isNew: false, onClick: () => (setShow(null), setImGroup('effects')) }
+            : { label: 'New area', on: false, isNew: true, onClick: () => setImDrawer('newarea') }
+          : undefined
+      }
       panel={imPanel}
       editCount={imEditCount}
       top={imTop}

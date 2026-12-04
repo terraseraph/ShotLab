@@ -225,6 +225,12 @@ describe('areas with the full controls', () => {
     expect(l.adj).toEqual({ whites: 30, sharpen: 100, hsl: { blue: { l: -20 } } })
   })
 
+  it('an area look named by id alone (from the AI) is kept for the app to fill in', () => {
+    const [l] = sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, look: { id: 'bw-classic', k: 60 }, mask: { paint: [{ pts: [[0.1, 0.1], [0.2, 0.3]], r: 0.03, smart: true }] } }] }).local!
+    expect(l.look).toEqual({ id: 'bw-classic', k: 60, rc: {} })
+    expect(l.mask?.paint?.[0].smart).toBe(true)
+  })
+
   it("an area's recipe: its look in place of the photo's, its extras on top, exposure and the areas kept", () => {
     const area = { x: 0.5, y: 0.5, r: 0.2, look: { id: 'x', k: 50, rc: look }, adj: { whites: 20, hsl: { red: { s: 10 } } } }
     const rc = areaRecipe({ exposure: 0.5, contrast: 10, whites: 5, local: [area] }, area)

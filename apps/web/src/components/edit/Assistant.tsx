@@ -107,6 +107,8 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
   const [text, setText] = useState('')
   /** Suggestion chips picked so far: they stack and go out together with whatever is typed. */
   const [picked, setPicked] = useState<Chip[]>([])
+  /** What went out with the last send (the tags clear from the box): shown while it's being worked on. */
+  const [sent, setSent] = useState('')
   /** The user's own suggestions (saved on the ShotDrop computer), and the new-suggestion form. */
   const [mine, setMine] = useState<Chip[]>([])
   const [draft, setDraft] = useState<{ label: string; ask: string } | null>(null)
@@ -172,6 +174,11 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
     const pinned = (p.pins?.length ?? 0) > 0
     if (!v && !full && !pinned) return
     p.onAsk(v || (full ? 'Auto edit' : 'Make the changes noted at the pins'), full, passes)
+    setSent(
+      [full ? 'Auto edit' : '', ...picked.map((c) => c.label), t.trim(), ...(p.pins ?? []).map((pin, i) => `📍${i + 1}${pin.note ? ` ${pin.note}` : ''}`)]
+        .filter(Boolean)
+        .join(' + ')
+    )
     setText('')
     setPicked([])
     setPop(closed)
@@ -380,7 +387,7 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
         {(p.busy || (last && hideLast !== last.id)) && pop !== 'history' && (
           <motion.div className={`ab-last ${last?.error && !p.busy ? 'bad' : ''}`} initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}>
             {p.busy ? (
-              <span className="ab-last-t"><span className="spin" /> Working on it…</span>
+              <span className="ab-last-t" title={sent}><span className="spin" /> {sent ? <>Working on: {sent}</> : 'Working on it…'}</span>
             ) : last ? (
               <>
                 <span className="ab-last-t" title={last.reply ?? last.error}>{last.undone ? <em className="ab-undone">Undone</em> : null}{last.reply ?? last.error}</span>
