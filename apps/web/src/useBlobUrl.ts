@@ -3,6 +3,7 @@ import { browserCanShow, type PhotoEntry, type PhotoSource } from '@shotlab/sour
 import { fileKey } from './lab/library'
 import { rawFull, rawThumb, rawThumbFromJpeg } from './lab/raw/raw'
 import { heicToJpeg, isHeic } from './lab/heic'
+import { cachedThumb } from './lab/thumbcache'
 
 /** What to show for a photo: the file itself, or for a RAW a small thumbnail from its embedded JPEG. */
 export async function photoImage(source: PhotoSource, photo: PhotoEntry): Promise<Blob | null> {
@@ -23,8 +24,9 @@ export async function photoImage(source: PhotoSource, photo: PhotoEntry): Promis
 /**
  * An object URL for a photo, loaded only once `enabled` (e.g. scrolled into view) and revoked on unmount.
  * Null while loading, and for formats there's nothing to show for yet (video).
+ * `small`: a tile-sized thumbnail, kept in this browser so the photo isn't read and decoded whole again next time.
  */
-export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = true): { url: string | null; failed: boolean } {
+export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = true, small = false): { url: string | null; failed: boolean } {
   const [url, setUrl] = useState<string | null>(null)
   const [failed, setFailed] = useState(false)
   const showable = photo.kind === 'raw' || browserCanShow(photo.name) || isHeic(photo.name)
@@ -43,7 +45,7 @@ export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = tr
     setFailed(false)
     const load = async () => {
       try {
-        const blob = await photoImage(source, photo)
+        const blob = small ? await cachedThumb(source, photo, () => photoImage(source, photo), () => live) : await photoImage(source, photo)
         if (!live || !blob) return
         made = URL.createObjectURL(blob)
         setUrl(made)
@@ -57,7 +59,7 @@ export function usePhotoUrl(source: PhotoSource, photo: PhotoEntry, enabled = tr
       if (made) URL.revokeObjectURL(made)
       setUrl(null)
     }
-  }, [source, photo, enabled, showable])
+  }, [source, photo, enabled, showable, small])
 
   return { url, failed }
 }

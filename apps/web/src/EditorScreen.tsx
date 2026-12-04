@@ -151,7 +151,7 @@ function StripThumb(p: { source: PhotoSource; photo: PhotoEntry; shot: Shot; sel
   useEffect(() => {
     if (p.selected) ref.current?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
   }, [p.selected])
-  const { url } = usePhotoUrl(p.source, p.photo, near)
+  const { url } = usePhotoUrl(p.source, p.photo, near, true)
   const cls = ['thumb', p.selected && 'selected', p.chosen && 'chosen', p.shot.flag === -1 && 'dim'].filter(Boolean).join(' ')
   return (
     <button ref={ref} className={cls} onClick={p.onClick} title={p.photo.name} aria-current={p.selected || undefined} data-clarity-unmask="true">

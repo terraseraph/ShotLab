@@ -591,7 +591,7 @@ function Badges({ item }: { item: Item }) {
 
 function PhotoCard(p: { source: PhotoSource; item: Item; selected: boolean; focused: boolean; selecting: boolean; mobile: boolean; onChoose: (e: React.MouseEvent) => void; onOpen: () => void; onLongPress: () => void }) {
   const [ref, visible] = useVisible<HTMLDivElement>()
-  const { url, failed } = usePhotoUrl(p.source, p.item.photo, visible)
+  const { url, failed } = usePhotoUrl(p.source, p.item.photo, visible, true)
   const lp = useLongPress(p.onLongPress)
   const { photo, shot } = p.item
   return (
@@ -696,7 +696,7 @@ function Details(p: {
 
 function DetailRow(p: Parameters<typeof Details>[0] & { it: Item }) {
   const [ref, visible] = useVisible<HTMLDivElement>()
-  const { url } = usePhotoUrl(p.source, p.it.photo, visible)
+  const { url } = usePhotoUrl(p.source, p.it.photo, visible, true)
   const lp = useLongPress(() => p.onLongPress(p.it.shot.id))
   const { photo, shot } = p.it
   const on = p.sel.has(shot.id)
