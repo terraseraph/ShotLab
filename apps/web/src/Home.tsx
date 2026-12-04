@@ -5,7 +5,8 @@ import type { RecentFolder, RecentPhoto } from './lab/recents'
 interface Props {
   onPick: () => void
   onFolder?: () => void
-  onDrive: () => void
+  /** ShotLab: left out on phones, whose photo picker already reaches the cloud apps. */
+  onDrive?: () => void
   onShotDrop?: () => void
   /** ShotLab: set when the build has a Dropbox app key. */
   onDropbox?: () => void
@@ -37,9 +38,11 @@ export function Home({ onPick, onFolder, onDrive, onDropbox, onRemote, onShotDro
               Open folder
             </button>
           )}
-          <button className="sl-btn sl-ghost" onClick={onDrive}>
-            Google Drive
-          </button>
+          {onDrive && (
+            <button className="sl-btn sl-ghost" onClick={onDrive}>
+              Google Drive
+            </button>
+          )}
           {onDropbox && (
             <button className="sl-btn sl-ghost" onClick={onDropbox}>
               Dropbox
@@ -56,7 +59,10 @@ export function Home({ onPick, onFolder, onDrive, onDropbox, onRemote, onShotDro
             </button>
           )}
         </div>
-        <p className="muted">Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab. Photos from Google Drive{onDropbox ? " and Dropbox" : ""} are read straight from there, and edits and copies are saved back.{onRemote ? ' FTP, FTPS and SFTP servers work the same way.' : ' FTP and SFTP need the desktop app.'}</p>
+        <p className="muted">
+          Decoding, editing and export all run on this device: your photos are never uploaded to ShotLab.
+          {onDrive && <> Photos from Google Drive{onDropbox ? ' and Dropbox' : ''} are read straight from there, and edits and copies are saved back.{onRemote ? ' FTP, FTPS and SFTP servers work the same way.' : ' FTP and SFTP need the desktop app.'}</>}
+        </p>
       </div>
 
       {any && (

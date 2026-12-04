@@ -570,7 +570,7 @@ export function App() {
               sources={{ onPick: () => void pickPhotos(), onFolder: folderOk ? openFolder : undefined, onDrive: () => void openDrive(), onDropbox: dropboxConfigured() ? () => void openDropbox() : undefined, onRemote: desktop ? () => setRemoteOpen(true) : undefined, onShotDrop: () => setSdOpen(true) }}
               fallback={
                 <section className="sl-lib-main sl-lib-start">
-                  <Home onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+                  <Home onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={mobile ? undefined : () => void openDrive()} onDropbox={!mobile && dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={!mobile && desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
                 </section>
               }
             />
