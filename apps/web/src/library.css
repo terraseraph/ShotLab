@@ -1,5 +1,6 @@
 /* ShotLab library (gallery): sidebar, toolbar, large icons / details, inspector. Based on mockups A1 and A2. */
 
+.sl-main.covered { content-visibility: hidden; }
 .sl-lib { height: 100%; display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: 0; position: relative; }
 .sl-lib.with-info { grid-template-columns: 236px minmax(0, 1fr) 300px; }
 .sl-svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

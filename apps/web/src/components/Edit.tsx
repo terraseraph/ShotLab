@@ -1213,33 +1213,33 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const generateExportPreview = async (): Promise<void> => {
     if (!work || shotId === null) return
     try {
-      // Render a proper preview using the same pipeline as export, downscaled to ~512px
+      // Render with the same pipeline as export (working size), then scale down to ~512 px on a separate 2D canvas:
+      // a canvas holding a WebGL context can't also hand out a 2D one.
       const geo = geoView(recipe.geometry, work.width, work.height, 'final')
-      const ow = geo?.w ?? work.width, oh = geo?.h ?? work.height
-      const scale = Math.min(512 / Math.max(ow, oh), 1)
-      const pw = Math.round(ow * scale), ph = Math.round(oh * scale)
-      
-      // Create offscreen canvas and render
-      const offCanvas = document.createElement('canvas')
-      offCanvas.width = pw
-      offCanvas.height = ph
-      const offGl = new GradeGL(offCanvas)
+      const glCanvas = document.createElement('canvas')
+      const offGl = new GradeGL(glCanvas)
       try {
         offGl.setImage(work)
         offGl.setMask(await strokeMask(recipe.strokes, work.width, work.height))
-        offGl.draw(prepare(recipe, base), geo ? { ...geo, w: pw, h: ph } : undefined)
-        
-        // Read pixels and create data URL
-        const ctx = offCanvas.getContext('2d', { willReadFrequently: true })
-        if (!ctx) return
-        const pixels = offGl.readPixels()
-        const imgData = new ImageData(new Uint8ClampedArray(pixels.buffer as ArrayBuffer), pw, ph)
-        ctx.putImageData(imgData, 0, 0)
-        const dataUrl = offCanvas.toDataURL('image/jpeg', 0.85)
-        setExportPreview(dataUrl)
+        offGl.draw(prepare(recipe, base), geo)
+        const w = glCanvas.width, h = glCanvas.height
+        if (!w || !h) return
+        const full = document.createElement('canvas')
+        full.width = w
+        full.height = h
+        full.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(offGl.readPixels().buffer as ArrayBuffer), w, h), 0, 0)
+        const k = Math.min(512 / Math.max(w, h), 1)
+        const small = document.createElement('canvas')
+        small.width = Math.max(1, Math.round(w * k))
+        small.height = Math.max(1, Math.round(h * k))
+        const g = small.getContext('2d')!
+        g.imageSmoothingQuality = 'high'
+        g.drawImage(full, 0, 0, small.width, small.height)
+        setExportPreview(small.toDataURL('image/jpeg', 0.85))
+        full.width = full.height = small.width = small.height = 0
       } finally {
         offGl.dispose()
-        offCanvas.width = offCanvas.height = 0
+        glCanvas.width = glCanvas.height = 0
       }
     } catch (e) {
       console.warn('Failed to generate export preview:', e)

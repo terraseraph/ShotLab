@@ -112,6 +112,7 @@ export function toSdw1(img: Linear16): ArrayBuffer {
 
 // The working image of the last few photos, so flipping back and forth and auto/match don't decode again.
 const working = new Map<number, Promise<Linear16>>()
+const KEEP = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches ? 3 : 6
 const stats = new Map<number, GradeStats>()
 
 export function workingImage(id: number): Promise<Linear16> {
@@ -120,7 +121,8 @@ export function workingImage(id: number): Promise<Linear16> {
     p = decodeLinear(id, WORK_EDGE)
     working.set(id, p)
     p.catch(() => working.delete(id))
-    while (working.size > 6) working.delete(working.keys().next().value!)
+    // Each is ~19 MB (2048 px, 16-bit RGB): phones keep fewer.
+    while (working.size > KEEP) working.delete(working.keys().next().value!)
   }
   return p
 }

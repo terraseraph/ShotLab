@@ -181,7 +181,9 @@ export function App() {
       // rather than stopping at a list of what was just picked. On phones Back then returns to the start screen.
       void show(src).then((shots) => {
         if (!mobile && n !== 1) return
-        const first = shots.find((s) => ids.has(maybeEntry(s.id)?.photo.id ?? ''))
+        // the first one picked, not the first by name
+        const order = list.map((f) => `${f.name}:${f.size}:${f.lastModified}`)
+        const first = order.map((k) => shots.find((s) => maybeEntry(s.id)?.photo.id === k)).find(Boolean)
         if (!first) return
         setBackHome(mobile)
         setEditing(first.id)
@@ -588,7 +590,9 @@ export function App() {
         </div>
       )}
 
-      <main className="sl-main">
+      {/* ShotLab: while the editor or viewer covers the library, the browser skips drawing it and can drop its
+          decoded thumbnails; React keeps it (and its scroll position), so Back is instant. */}
+      <main className={`sl-main ${editing !== null || viewing !== null ? 'covered' : ''}`}>
         {source && listing ? (
           <Library
             source={source}
