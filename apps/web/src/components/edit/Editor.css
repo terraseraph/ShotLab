@@ -40,6 +40,8 @@
 .ed-export .bk { grid-column: auto; }
 .ed-export-preview { display: flex; justify-content: center; padding: 12px 0; }
 .ed-export-preview img { max-width: 100%; max-height: 400px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3); }
+.ed-share-preview { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 100; max-width: 90vw; max-height: 90vh; background: var(--panel); border-radius: 12px; padding: 16px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5); }
+.ed-share-preview img { max-width: 512px; max-height: 512px; border-radius: 8px; display: block; }
 
 /* photo corner actions */
 .ed-canvas-actions { position: absolute; right: 12px; bottom: 12px; z-index: 4; display: flex; gap: 6px; }

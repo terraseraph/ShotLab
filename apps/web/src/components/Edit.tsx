@@ -287,6 +287,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const exportWrap = useRef<HTMLDivElement>(null)
   /** Export preview: downscaled JPEG data URL for Clarity recordings. */
   const [exportPreview, setExportPreview] = useState<string | null>(null)
+  /** Share preview: brief preview shown before native share sheet on mobile. */
+  const [sharePreview, setSharePreview] = useState(false)
   useEffect(() => {
     if (!exportMenu) return
     const off = (e: PointerEvent): void => {
@@ -308,14 +310,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   
   // Generate export preview when export tool is shown
   useEffect(() => {
-    if ((tool === 'export' || imDrawer === 'export') && work) {
-      // Small delay to ensure canvas is fully rendered
-      const timer = setTimeout(generateExportPreview, 50)
-      return () => clearTimeout(timer)
+    if ((tool === 'export' || imDrawer === 'export') && work && shotId !== null) {
+      void generateExportPreview()
     } else {
       setExportPreview(null)
     }
-  }, [tool, imDrawer, format, work])
+  }, [tool, imDrawer, format, work, recipe])
   
   const shotId = shot?.id ?? null
   const idRef = useRef(shotId)
@@ -1210,24 +1210,37 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   }
 
   // ---- export preview for Clarity recordings
-  const generateExportPreview = (): void => {
-    if (!canvas.current || !work) return
+  const generateExportPreview = async (): Promise<void> => {
+    if (!work || shotId === null) return
     try {
-      // Create a downscaled preview (~512px) from the current canvas
-      const sourceCanvas = canvas.current
-      const scale = Math.min(512 / Math.max(sourceCanvas.width, sourceCanvas.height), 1)
-      const previewW = Math.round(sourceCanvas.width * scale)
-      const previewH = Math.round(sourceCanvas.height * scale)
+      // Render a proper preview using the same pipeline as export, downscaled to ~512px
+      const geo = geoView(recipe.geometry, work.width, work.height, 'final')
+      const ow = geo?.w ?? work.width, oh = geo?.h ?? work.height
+      const scale = Math.min(512 / Math.max(ow, oh), 1)
+      const pw = Math.round(ow * scale), ph = Math.round(oh * scale)
       
-      const previewCanvas = document.createElement('canvas')
-      previewCanvas.width = previewW
-      previewCanvas.height = previewH
-      const ctx = previewCanvas.getContext('2d')
-      if (!ctx) return
-      
-      ctx.drawImage(sourceCanvas, 0, 0, previewW, previewH)
-      const dataUrl = previewCanvas.toDataURL('image/jpeg', 0.85)
-      setExportPreview(dataUrl)
+      // Create offscreen canvas and render
+      const offCanvas = document.createElement('canvas')
+      offCanvas.width = pw
+      offCanvas.height = ph
+      const offGl = new GradeGL(offCanvas)
+      try {
+        offGl.setImage(work)
+        offGl.setMask(await strokeMask(recipe.strokes, work.width, work.height))
+        offGl.draw(prepare(recipe, base), geo ? { ...geo, w: pw, h: ph } : undefined)
+        
+        // Read pixels and create data URL
+        const ctx = offCanvas.getContext('2d', { willReadFrequently: true })
+        if (!ctx) return
+        const pixels = offGl.readPixels()
+        const imgData = new ImageData(new Uint8ClampedArray(pixels.buffer as ArrayBuffer), pw, ph)
+        ctx.putImageData(imgData, 0, 0)
+        const dataUrl = offCanvas.toDataURL('image/jpeg', 0.85)
+        setExportPreview(dataUrl)
+      } finally {
+        offGl.dispose()
+        offCanvas.width = offCanvas.height = 0
+      }
     } catch (e) {
       console.warn('Failed to generate export preview:', e)
     }
@@ -1268,6 +1281,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   }
   const runShare = async (): Promise<void> => {
     if (shotId === null || !shot) return
+    // Generate preview for Clarity recordings before sharing
+    if (!exportPreview) await generateExportPreview()
+    setSharePreview(true)
+    await new Promise(r => setTimeout(r, 300)) // Brief delay to show preview in recordings
     clearTimeout(saveTimer.current)
     setBusy('share')
     try {
@@ -1289,6 +1306,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       toast(`Share failed: ${(e as Error).message}`, 'error')
     } finally {
       setBusy(null)
+      setSharePreview(false)
     }
   }
   /** Save as: desktop app gets the native Save dialog; browsers download (Share is its own action). */
@@ -2744,6 +2762,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                 <span>{shareReady.name} is ready</span>
                 <button className="tb primary" onClick={() => void shareFile(shareReady)}>Share</button>
                 <button className="ed-mini" onClick={() => setShareReady(null)} aria-label="Dismiss"><Icon name="close" size={12} /></button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <AnimatePresence>
+            {sharePreview && exportPreview && (
+              <motion.div key="shp" className="ed-share-preview" data-clarity-unmask="true" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ duration: 0.2 }}>
+                <img src={exportPreview} alt="Share preview" />
               </motion.div>
             )}
           </AnimatePresence>
