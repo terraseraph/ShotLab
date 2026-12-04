@@ -1,7 +1,7 @@
 {
   "name": "@shotlab/desktop",
   "version": "0.1.0",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "private": true,
   "description": "Electron shell around the web app. Adds what a browser cannot do: FTP/FTPS/SFTP sources (rclone and full disk paths to come).",
   "main": "./dist/main.js",

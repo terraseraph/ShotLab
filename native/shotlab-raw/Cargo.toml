@@ -2,7 +2,7 @@
 name = "shotlab-raw"
 version = "0.1.0"
 edition = "2024"
-license = "MIT"
+license = "Apache-2.0 AND MIT"
 description = "ShotLab's in-browser RAW developer: RAWmakase's pure-Rust decoders plus a linear develop, compiled to WebAssembly"
 publish = false
 

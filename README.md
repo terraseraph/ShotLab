@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-f5a524" alt="MIT licence"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache%202.0-f5a524" alt="Apache 2.0 licence"></a>
   <img src="https://img.shields.io/badge/web-any%20browser-2f81f7" alt="Runs in any browser">
   <img src="https://img.shields.io/badge/desktop-Windows-2f81f7" alt="Windows desktop app">
   <img src="https://img.shields.io/badge/RAW-NEF%20·%20CR3%20·%20ARW%20·%20RAF%20·%20DNG-555" alt="RAW formats">
@@ -182,4 +182,5 @@ dependencies.
 
 ## Licence
 
-[MIT](LICENSE). Third-party parts keep their own licences (see above).
+[Apache License 2.0](LICENSE). If you share ShotLab or something built on it, keep the [NOTICE](NOTICE) file with it so
+the credit travels too. Third-party parts keep their own licences (see above).

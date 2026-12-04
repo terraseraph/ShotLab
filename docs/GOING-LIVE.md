@@ -73,7 +73,7 @@ Both are decided; the steps below follow from them.
 
 ## Claude: the repo (done, 2 December 2026)
 
-Everything below is in the repo. Settled with Terra (2 December 2026): MIT licence (`LICENSE`), contact stays GitHub
+Everything below is in the repo. Settled with Terra (2 December 2026): MIT licence (`LICENSE`; changed to Apache 2.0 with a `NOTICE` file on 4 December 2026), contact stays GitHub
 issues (no support email), Credits page and third-party notices added. The privacy policy and terms now cover
 Dropbox, ShotDrop live, the offline copy and the AI Denoise cache; Terra still to read the final wording.
 
