@@ -118,14 +118,14 @@ Edit with your thumb on the photo: slide sideways to adjust, slide up or down to
 controls, two fingers to zoom and move. Only the setting you're on stays on screen.
 
 <p align="center">
-  <img src="docs/media/phone-walkthrough.gif" alt="ShotLab on a phone: flicking through a shoot, opening a RAW, sliding on the photo to set exposure, contrast and highlights, tapping to hide the controls, pinching to zoom, colour and vignette, the Looks drawer, holding to see the original, the list of edits and a 4:5 crop" width="320">
+  <img src="docs/media/phone-walkthrough.gif" alt="ShotLab on a phone: opening a studio portrait, sliding on the photo to set exposure, contrast and highlights, tapping to hide the controls, pinching to zoom, colour and vignette, selecting the skin by tapping it and brightening only that, the Looks drawer, holding to see the original, the list of edits and a 4:5 crop" width="320">
 </p>
 
 | | | |
 |---|---|---|
-| <img src="docs/media/phone-1-switch.png" alt="Sliding up or down on the photo shows every Light setting by name while you switch" width="260"> | <img src="docs/media/phone-2-clean.png" alt="Tapping the photo hides the controls" width="260"> | <img src="docs/media/phone-3-zoom.png" alt="Two fingers zoom in on the face, with a minimap in the corner" width="260"> |
-| <img src="docs/media/phone-4-colour.png" alt="Colour: vibrance on the curved slider" width="260"> | <img src="docs/media/phone-5-vignette.png" alt="Effects: a vignette" width="260"> | <img src="docs/media/phone-6-local.png" alt="Edit areas on a studio back portrait: the skin selected by a tap and brightened on its own" width="260"> |
-| <img src="docs/media/phone-7-looks.png" alt="The Looks drawer with Chiaroscuro applied" width="260"> | <img src="docs/media/phone-8-crop.png" alt="Crop to 4:5" width="260"> | <img src="docs/media/phone-9-edits.png" alt="Every edit in one list, each with its own slider" width="260"> |
+| <img src="docs/media/phone-1-switch.png" alt="Sliding up or down on the photo shows every Light setting by name while you switch" width="260"> | <img src="docs/media/phone-2-clean.png" alt="Tapping the photo hides the controls" width="260"> | <img src="docs/media/phone-3-zoom.png" alt="Two fingers zoom in on the back, with a minimap in the corner" width="260"> |
+| <img src="docs/media/phone-4-colour.png" alt="Colour: vibrance on the curved slider" width="260"> | <img src="docs/media/phone-5-vignette.png" alt="Effects: a vignette" width="260"> | <img src="docs/media/phone-6-local.png" alt="Edit areas: the skin selected by a tap and brightened on its own" width="260"> |
+| <img src="docs/media/phone-7-looks.png" alt="The Looks drawer with Candlelight applied" width="260"> | <img src="docs/media/phone-8-crop.png" alt="Crop to 4:5" width="260"> | <img src="docs/media/phone-9-edits.png" alt="Every edit in one list, each with its own slider" width="260"> |
 
 ## How it runs
 
