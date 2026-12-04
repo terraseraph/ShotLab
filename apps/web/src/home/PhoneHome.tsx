@@ -4,7 +4,7 @@ import './phone-home.css'
 import * as recents from '../lab/recents'
 import type { RecentFolder, RecentPhoto } from '../lab/recents'
 
-// ShotLab: the phone start screen. Recent photos develop onto a light table (empty frames fill it up to nine);
+// ShotLab: the phone start screen. Recent photos as a gallery (an empty light table before there are any);
 // the gallery picker is a camera shutter in the thumb zone, with Files (for RAW) beside it. Phones get no folders,
 // cloud or ShotDrop here: the system photo picker already reaches the whole gallery.
 
@@ -32,50 +32,68 @@ export function PhoneHome({ onMedia, onPick, onOpen }: Props) {
   if (!list) return null
   const { folders, photos } = list
   const any = folders.length + photos.length > 0
-  // Every recent photo gets a frame; empty frames only fill the sheet up to nine.
-  const cells: (RecentPhoto | null)[] = [...photos, ...Array<null>(Math.max(0, 9 - photos.length)).fill(null)]
 
   return (
     <div className="ph">
       <motion.header {...rise(0, 8)}>
-        <h1>{any ? 'Recent frames' : 'Empty light table'}</h1>
-        <p>{any ? 'Tap a frame to keep editing, or load something new.' : 'Load photos to start developing.'}</p>
+        <h1>{any ? 'Pick up where you left off' : 'Empty light table'}</h1>
+        <p>{any ? 'Tap a photo to keep editing, or load something new.' : 'Load photos to start developing.'}</p>
       </motion.header>
 
-      <div className="ph-sheet">
-        {cells.map((p, i) => (
-          <motion.div
-            key={p?.id ?? `ghost-${i}`}
-            className={`ph-cell ${p ? 'real' : ''}`}
-            initial={reduce ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.88)', filter: 'brightness(2.2)' }}
-            animate={reduce ? { opacity: 1 } : { opacity: p ? 1 : 0.7, transform: 'scale(1)', filter: 'brightness(1)' }}
-            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.15 + Math.min(i, 11) * 0.05 }}
-          >
-            {p ? (
-              <button onClick={() => onOpen(p)} aria-label={`Open ${p.name}`} title={p.name} data-clarity-unmask="true">
-                <Thumb photo={p} />
-              </button>
-            ) : (
-              <i style={{ background: `linear-gradient(160deg,${GHOSTS[i % GHOSTS.length]})` }} />
-            )}
-            <span>{String(i + 1).padStart(2, '0')}</span>
-          </motion.div>
-        ))}
-      </div>
-
-      {folders.length > 0 && (
-        <motion.div {...rise(5, 8)} className="ph-folders">
-          {folders.slice(0, 3).map((f) => (
-            <button key={f.id} onClick={() => onOpen(f)}>
-              {f.name}
-            </button>
+      {any ? (
+        <section className="ph-recents" aria-label="Recent">
+          {folders.length > 0 && (
+            <motion.div {...rise(1, 8)} className="ph-folders">
+              {folders.map((f) => (
+                <button key={f.id} onClick={() => onOpen(f)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2h8.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="currentColor" />
+                  </svg>
+                  <span>{f.name}</span>
+                  <small>{recents.ago(f.at)}</small>
+                </button>
+              ))}
+            </motion.div>
+          )}
+          {photos.length > 0 && (
+            <div className="ph-photos">
+              {photos.map((p, i) => (
+                <motion.button
+                  key={p.id}
+                  className="ph-photo"
+                  onClick={() => onOpen(p)}
+                  aria-label={`Open ${p.name}`}
+                  data-clarity-unmask="true"
+                  initial={reduce ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.9)', filter: 'brightness(2)' }}
+                  animate={reduce ? { opacity: 1 } : { opacity: 1, transform: 'scale(1)', filter: 'brightness(1)' }}
+                  transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1], delay: 0.12 + Math.min(i, 11) * 0.045 }}
+                  whileTap={{ scale: 0.96 }}
+                >
+                  <Thumb photo={p} />
+                  <small>{p.name}</small>
+                </motion.button>
+              ))}
+            </div>
+          )}
+          <button className="ph-clear" onClick={() => void recents.clear().then(reload)}>
+            Clear recents
+          </button>
+        </section>
+      ) : (
+        <div className="ph-sheet" aria-hidden="true">
+          {GHOSTS.map((g, i) => (
+            <motion.div
+              key={i}
+              className="ph-cell"
+              initial={reduce ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.88)', filter: 'brightness(2.2)' }}
+              animate={reduce ? { opacity: 0.7 } : { opacity: 0.7, transform: 'scale(1)', filter: 'brightness(1)' }}
+              transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1], delay: 0.15 + i * 0.05 }}
+            >
+              <i style={{ background: `linear-gradient(160deg,${g})` }} />
+              <span>{String(i + 1).padStart(2, '0')}</span>
+            </motion.div>
           ))}
-        </motion.div>
-      )}
-      {any && (
-        <button className="ph-clear" onClick={() => void recents.clear().then(reload)}>
-          Clear recents
-        </button>
+        </div>
       )}
 
       <div className="ph-dock">
