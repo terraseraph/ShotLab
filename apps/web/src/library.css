@@ -255,7 +255,8 @@
 .sl-add-menu > button:hover { background: var(--panel-2); }
 .sl-add-menu .sl-svg { width: 18px; height: 18px; color: var(--text-2); }
 /* Phones: "+ Add" is a floating button at the thumb, bottom right */
-.sl-fab-wrap { position: fixed; z-index: 30; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
+/* below the editor (5) and viewer (10), which open over the library */
+.sl-fab-wrap { position: fixed; z-index: 4; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
 .sl-fab { position: relative; height: 54px; padding: 0 20px 0 16px; border-radius: 27px; display: inline-flex; align-items: center; gap: 8px; background: var(--accent); color: var(--accent-ink); font-size: 15px; font-weight: 700; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.5), 0 2px 6px rgba(0, 0, 0, 0.35); }
 .sl-fab .sl-svg { width: 22px; height: 22px; stroke-width: 2.4; }
 .sl-fab-plus { display: inline-flex; }
