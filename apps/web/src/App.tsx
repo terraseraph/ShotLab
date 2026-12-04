@@ -176,13 +176,21 @@ export function App() {
       const list = [...files]
       const n = src.add(list, handles)
       if (n === 0) return setError('None of those were photos or videos.')
-      void show(src)
+      const ids = new Set(list.map((f) => `${f.name}:${f.size}:${f.lastModified}`))
+      // ShotLab: straight into the editor (the rest in its filmstrip) on phones, and for a single photo anywhere,
+      // rather than stopping at a list of what was just picked. On phones Back then returns to the start screen.
+      void show(src).then((shots) => {
+        if (!mobile && n !== 1) return
+        const first = shots.find((s) => ids.has(maybeEntry(s.id)?.photo.id ?? ''))
+        if (!first) return
+        setBackHome(mobile)
+        setEditing(first.id)
+      })
       // ShotLab: picked photos go into Recent straight away (not only once edited), so they can be found again after
       // the page is closed: a phone's browser can't reopen a picked file by itself.
-      const ids = new Set(list.map((f) => `${f.name}:${f.size}:${f.lastModified}`))
       void src.list().then((l) => l.photos.filter((ph) => ids.has(ph.id)).slice(0, 60).forEach((ph) => rememberLater(src, ph)))
     },
-    [source, show]
+    [source, show, mobile]
   )
 
   /**
