@@ -95,6 +95,17 @@ export class FolderSource implements PhotoSource {
     return { dir, folders: folders.sort(byName), photos: photos.sort(byName) }
   }
 
+  /**
+   * ShotLab: a listing of just one photo, for reopening a recent: on Android every file in a folder is a slow
+   * storage-framework call, so listing (and thumbnailing) a whole camera folder to open one photo stalls it.
+   */
+  async one(dir: string, name: string): Promise<Listing> {
+    const kind = kindOf(name)
+    if (!kind) return { dir, folders: [], photos: [] }
+    const file = await (await (await this.dirHandle(dir)).getFileHandle(name)).getFile()
+    return { dir, folders: [], photos: [{ id: joinPath(dir, name), name, kind, size: file.size, modified: file.lastModified, dir }] }
+  }
+
   async read(photo: PhotoEntry): Promise<Blob> {
     const h = await this.dirHandle(photo.dir)
     return (await h.getFileHandle(photo.name)).getFile()

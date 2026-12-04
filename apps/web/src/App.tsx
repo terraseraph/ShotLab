@@ -107,6 +107,8 @@ export function App() {
   const [remoteOpen, setRemoteOpen] = useState(false)
   const [opening, setOpening] = useState(false)
   const showSeq = useRef(0)
+  /** ShotLab: the open photo came from Recent, so Back goes home. */
+  const [backHome, setBackHome] = useState(false)
   const openSeq = useRef(0)
   const listingRef = useRef(listing)
   listingRef.current = listing
@@ -125,7 +127,7 @@ export function App() {
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), tone === 'error' ? 6000 : 3500)
   }, [])
 
-  const show = useCallback(async (src: PhotoSource, dir = ''): Promise<Shot[]> => {
+  const show = useCallback(async (src: PhotoSource, dir = '', only?: string): Promise<Shot[]> => {
     setError(null)
     // ShotLab: a big folder (above all on a phone) can take a while to list: say so rather than look stuck.
     // Only the latest open may change the screen: tapping another photo while one is still loading must not
@@ -133,7 +135,7 @@ export function App() {
     const my = ++showSeq.current
     const slow = setTimeout(() => setOpening(true), 250)
     try {
-      const l = await src.list(dir).finally(() => my === showSeq.current && (clearTimeout(slow), setOpening(false)))
+      const l = await (only && src instanceof FolderSource ? src.one(dir, only) : src.list(dir)).finally(() => my === showSeq.current && (clearTimeout(slow), setOpening(false)))
       if (my !== showSeq.current) {
         clearTimeout(slow)
         return []
@@ -146,6 +148,7 @@ export function App() {
       setListing(l)
       setShots(s)
       setEditing(null)
+      setBackHome(false)
       setViewing(null)
       setEdited(new Set())
       edits.forget()
@@ -306,7 +309,8 @@ export function App() {
       // ShotLab: a later tap wins: an earlier open that finishes after it neither opens its photo nor shows an error.
       const my = ++openSeq.current
       const live = (): boolean => my === openSeq.current
-      const edit = (id: number): void => void (live() && setEditing(id))
+      // Back from a photo opened here returns to Recent, not to the folder it was loaded from.
+      const edit = (id: number): void => void (live() && (setBackHome(true), setEditing(id)))
       const fail = (m: string): void => void (live() && setError(m))
       // ShotLab: a saved FTP/SFTP connection: reconnect with what the app kept; if no password is kept, ask for it in the dialog.
       if (r.drive?.provider === 'remote') {
@@ -378,7 +382,7 @@ export function App() {
           return
         }
         if (r.folder) {
-          const list = await show(FolderSource.fromHandle(newId('folder'), r.folder), r.dir ?? '')
+          const list = await show(FolderSource.fromHandle(newId('folder'), r.folder), r.dir ?? '', r.name)
           const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
           if (hit) edit(hit.id)
           else fail(`${r.name} is no longer in ${r.folder.name}${r.dir ? '/' + r.dir : ''}.`)
@@ -630,7 +634,7 @@ export function App() {
           edited={edited}
           mobile={mobile}
           onSelect={setEditing}
-          onClose={() => setEditing(null)}
+          onClose={() => (backHome ? (setBackHome(false), goHome()) : setEditing(null))}
           onEdited={onEdited}
           onPatch={patch}
           toast={toast}
