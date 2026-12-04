@@ -154,7 +154,7 @@ function StripThumb(p: { source: PhotoSource; photo: PhotoEntry; shot: Shot; sel
   const { url } = usePhotoUrl(p.source, p.photo, near)
   const cls = ['thumb', p.selected && 'selected', p.chosen && 'chosen', p.shot.flag === -1 && 'dim'].filter(Boolean).join(' ')
   return (
-    <button ref={ref} className={cls} onClick={p.onClick} title={p.photo.name} aria-current={p.selected || undefined}>
+    <button ref={ref} className={cls} onClick={p.onClick} title={p.photo.name} aria-current={p.selected || undefined} data-clarity-unmask="true">
       {url ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : <span className="sl-kind">{p.photo.name.split('.').pop()?.toUpperCase()}</span>}
       {p.edited && <span className="sl-dot" aria-label="Edited" />}
       {p.shot.flag !== 0 && (

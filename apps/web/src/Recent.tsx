@@ -136,7 +136,7 @@ function RecentCard({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: (
   const url = useThumb(photo.thumb)
   return (
     <div className="sl-card sl-card-recent" role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === 'Enter' && onOpen()} title={`${photo.name} · ${placeOf(photo)}`}>
-      <span className="sl-card-th">
+      <span className="sl-card-th" data-clarity-unmask="true">
         {url ? <img src={url} alt="" draggable={false} /> : <span className="sl-kind">{photo.name.split('.').pop()?.toUpperCase()}</span>}
         {photo.drive && (
           <span className="sl-badges tl">
@@ -170,7 +170,7 @@ function RecentRow({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: ()
   const url = useThumb(photo.thumb)
   return (
     <div className="sl-dt-row sl-dt-recent" role="row" tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === 'Enter' && onOpen()}>
-      <span className="sl-dt-th">{url && <img src={url} alt="" draggable={false} />}</span>
+      <span className="sl-dt-th" data-clarity-unmask="true">{url && <img src={url} alt="" draggable={false} />}</span>
       <span className="sl-dt-name">
         {photo.name}
         <small className="sl-dt-place-sm">{placeOf(photo)}</small>

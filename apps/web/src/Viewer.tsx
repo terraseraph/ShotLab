@@ -126,6 +126,7 @@ export function Viewer({ source, photos, index, onIndex, onClose, onEdit }: Prop
       <div
         ref={stage}
         className={`sl-stage ${zoom ? 'zoomed' : ''}`}
+        data-clarity-unmask="true"
         onPointerDown={(e) => {
           if (e.pointerType === 'mouse') {
             const el = stage.current!

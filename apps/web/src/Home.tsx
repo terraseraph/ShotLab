@@ -132,7 +132,7 @@ function RecentTile({ photo, onOpen, onRemove }: { photo: RecentPhoto; onOpen: (
   }, [photo.thumb])
   return (
     <div className="sl-rec-photo">
-      <button className="sl-tile" onClick={onOpen} title={photo.dir ? `${photo.dir}/${photo.name}` : photo.name}>
+      <button className="sl-tile" onClick={onOpen} title={photo.dir ? `${photo.dir}/${photo.name}` : photo.name} data-clarity-unmask="true">
         {url ? <img src={url} alt="" /> : <span className="sl-kind">{photo.name.split('.').pop()?.toUpperCase()}</span>}
         <span className="sl-name">
           {photo.name}

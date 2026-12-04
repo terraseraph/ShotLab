@@ -173,6 +173,7 @@ export function LooksPanel(p: Props) {
             onPointerLeave={() => p.onPreview?.(null)}
             onClick={() => (p.onPreview?.(null), c.id.startsWith('tone-') ? p.onTone(TONES.find((t) => `tone-${t.id}` === c.id)!) : p.onApply(c.id, c.recipe, c.full))}
             title={c.sub}
+            data-clarity-unmask="true"
           >
             <span className="lk-img">
               {thumbs[c.id] ? <img src={thumbs[c.id]} alt="" /> : <span className="lk-ph" />}
