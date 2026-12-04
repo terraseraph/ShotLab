@@ -5,7 +5,7 @@ import * as recents from '../lab/recents'
 import type { RecentFolder, RecentPhoto } from '../lab/recents'
 
 // ShotLab: the phone start screen. Recent photos as a gallery (an empty light table before there are any);
-// the gallery picker is a camera shutter in the thumb zone, with Files (for RAW) beside it. Phones get no folders,
+// the gallery picker is a big Add photos button in the thumb zone, with Files (for RAW) beside it. Phones get no folders,
 // cloud or ShotDrop here: the system photo picker already reaches the whole gallery.
 
 interface Props {
@@ -96,33 +96,29 @@ export function PhoneHome({ onMedia, onPick, onOpen }: Props) {
         </div>
       )}
 
-      <div className="ph-dock">
-        <motion.div className="ph-side" {...rise(6, 14)}>
-          <motion.button onClick={onPick} whileTap={{ scale: 0.92 }} transition={press} aria-label="Files, includes RAW">
-            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6 3h8l4 4v14H6z" />
-              <path d="M14 3v4h4" />
-            </svg>
-          </motion.button>
-          <small>Files · RAW</small>
-        </motion.div>
-
-        <motion.div
-          className="ph-shutter-wrap"
-          initial={reduce ? { opacity: 0 } : { opacity: 0, transform: 'scale(0.5)' }}
-          animate={reduce ? { opacity: 1 } : { opacity: 1, transform: 'scale(1)' }}
-          transition={{ duration: 0.6, ease: [0.34, 1.4, 0.64, 1], delay: 0.5 }}
-        >
-          <motion.button className="ph-shutter" onClick={onMedia} whileTap={{ scale: 0.92 }} transition={press} aria-label="Choose from photo library">
-            <span className="ph-ring" />
-            <span className="ph-core" />
-            {!reduce && <motion.i className="ph-pulse" initial={{ opacity: 0.6, transform: 'scale(1)' }} animate={{ opacity: 0, transform: 'scale(1.5)' }} transition={{ duration: 1.1, ease: 'easeOut', delay: 1.4, repeat: 1, repeatDelay: 0.7 }} />}
-          </motion.button>
-          <small>Photo library</small>
-        </motion.div>
-
-        <div aria-hidden="true" />
-      </div>
+      <motion.div className="ph-dock" {...rise(5, 16)}>
+        <motion.button className="ph-add" onClick={onMedia} whileTap={{ scale: 0.97 }} transition={press}>
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span>
+            Add photos
+            <small>From your gallery</small>
+          </span>
+          {/* one light sweep once it's in place, so the eye lands on it; then it stays still */}
+          {!reduce && <motion.i className="ph-sheen" initial={{ transform: 'translateX(-120%)' }} animate={{ transform: 'translateX(520%)' }} transition={{ duration: 0.9, ease: 'easeInOut', delay: 1.2 }} />}
+        </motion.button>
+        <motion.button className="ph-files" onClick={onPick} whileTap={{ scale: 0.95 }} transition={press} aria-label="Files, includes RAW">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M6 3h8l4 4v14H6z" />
+            <path d="M14 3v4h4" />
+          </svg>
+          <span>
+            Files
+            <small>RAW</small>
+          </span>
+        </motion.button>
+      </motion.div>
       <p className="ph-priv">{PRIVACY}</p>
     </div>
   )

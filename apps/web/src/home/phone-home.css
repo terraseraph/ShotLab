@@ -1,4 +1,4 @@
-/* ShotLab: the phone start screen (light table + shutter). Scoped under .ph. */
+/* ShotLab: the phone start screen (recents gallery, light table when empty, Add photos button). Scoped under .ph. */
 .ph { min-height: 100%; display: flex; flex-direction: column; gap: 14px; padding: 58px 18px 0; max-width: 640px; margin: 0 auto; position: relative; }
 .ph h1 { font-size: 28px; line-height: 1.12; letter-spacing: -0.02em; font-weight: 700; margin: 0; }
 .ph p { margin: 0; }
@@ -26,16 +26,13 @@
 .ph .ph-photo small { position: absolute; inset: auto 0 0; padding: 16px 8px 6px; text-align: left; color: #fff; background: linear-gradient(transparent, rgb(0 0 0 / 0.75)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ph-clear { align-self: flex-start; color: var(--accent); font-size: 12px; min-height: 44px; margin-top: -8px; }
 
-.ph-dock { margin-top: auto; position: sticky; bottom: 0; z-index: 2; display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 8px; padding: 14px 0 calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 28%); }
-.ph-side { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-bottom: 6px; }
-.ph-side button { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--panel-3); border: 1px solid var(--line-2); color: var(--accent); }
-.ph-shutter-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.ph-shutter { position: relative; width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; }
-.ph-ring { position: absolute; inset: 0; border-radius: 50%; border: 4px solid var(--accent); box-shadow: 0 0 36px rgb(242 177 52 / 0.2); }
-.ph-core { width: 74px; height: 74px; border-radius: 50%; background: var(--accent); transition: transform 0.18s cubic-bezier(0.3, 1.5, 0.5, 1); }
-.ph-shutter:active .ph-core { transform: scale(0.84); }
-.ph-pulse { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; }
-.ph-shutter-wrap > small { color: var(--text-2); font-weight: 600; }
+.ph-dock { margin-top: auto; position: sticky; bottom: 0; z-index: 2; display: grid; grid-template-columns: 1fr auto; gap: 10px; padding: 18px 0 calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 24%); }
+.ph-add { position: relative; overflow: hidden; display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 0 20px; border-radius: 18px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 17px; text-align: left; box-shadow: 0 10px 28px rgb(242 177 52 / 0.25); }
+.ph-add svg { width: 26px; height: 26px; }
+.ph-add span, .ph-files span { display: flex; flex-direction: column; gap: 1px; }
+.ph .ph-add small { color: color-mix(in srgb, var(--accent-ink) 70%, transparent); font-weight: 500; }
+.ph-sheen { position: absolute; top: 0; bottom: 0; left: 0; width: 22%; background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent); pointer-events: none; }
+.ph-files { display: flex; align-items: center; gap: 10px; min-height: 64px; padding: 0 16px; border-radius: 18px; background: var(--panel-3); border: 1px solid var(--line-2); font-weight: 600; font-size: 15px; text-align: left; }
+.ph-files svg { color: var(--accent); }
 .ph-priv { color: var(--faint); font-size: 12px; line-height: 1.45; text-align: center; padding: 0 8px calc(14px + env(safe-area-inset-bottom)); }
 
-@media (prefers-reduced-motion: reduce) { .ph-core { transition: none; } }
