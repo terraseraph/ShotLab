@@ -30,7 +30,7 @@ export function Home({ onMedia, onPick, onFolder, onDrive, onDropbox, onRemote, 
     <div className={`sl-home ${any ? 'has-recents' : ''}`}>
       <div className="sl-empty">
         <h1>Open something to develop</h1>
-        <p>Pick photos from this device (on a phone that includes your photo library and camera), drag them in, or open a whole folder.</p>
+        <p>{onMedia ? 'Pick photos from your gallery, or from Files for RAW.' : 'Pick photos from this device, drag them in, or open a whole folder.'}</p>
         <div className="sl-actions">
           {onMedia ? (
             <>

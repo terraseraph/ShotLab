@@ -118,8 +118,9 @@ export function App() {
   const mediaInput = useRef<HTMLInputElement>(null)
   const mobile = useMobile()
   const folderInput = useRef<HTMLInputElement>(null)
-  // ShotLab: where there's no folder picker, a webkitdirectory input opens a folder read-only
-  const folderOk = canOpenFolders() || canPickFolderInput()
+  // ShotLab: where there's no folder picker, a webkitdirectory input opens a folder read-only.
+  // Not on phones: the photo library already reaches the whole gallery, and phone folder access is slow and clumsy.
+  const folderOk = !mobile && (canOpenFolders() || canPickFolderInput())
 
   const toast = useCallback((text: string, tone: 'error' | 'info' = 'info') => {
     const id = Date.now() + Math.random()
