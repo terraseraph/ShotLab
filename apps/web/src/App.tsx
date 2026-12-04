@@ -106,6 +106,8 @@ export function App() {
   const [sdOpen, setSdOpen] = useState(false)
   const [remoteOpen, setRemoteOpen] = useState(false)
   const [opening, setOpening] = useState(false)
+  const showSeq = useRef(0)
+  const openSeq = useRef(0)
   const listingRef = useRef(listing)
   listingRef.current = listing
   const [toasts, setToasts] = useState<Toast[]>([])
@@ -126,9 +128,16 @@ export function App() {
   const show = useCallback(async (src: PhotoSource, dir = ''): Promise<Shot[]> => {
     setError(null)
     // ShotLab: a big folder (above all on a phone) can take a while to list: say so rather than look stuck.
+    // Only the latest open may change the screen: tapping another photo while one is still loading must not
+    // let the earlier one land on top of it afterwards.
+    const my = ++showSeq.current
     const slow = setTimeout(() => setOpening(true), 250)
     try {
-      const l = await src.list(dir).finally(() => (clearTimeout(slow), setOpening(false)))
+      const l = await src.list(dir).finally(() => my === showSeq.current && (clearTimeout(slow), setOpening(false)))
+      if (my !== showSeq.current) {
+        clearTimeout(slow)
+        return []
+      }
       setSource((old) => {
         if (old && old !== src) old.close?.()
         return src
@@ -150,7 +159,8 @@ export function App() {
       if (src instanceof RemoteSource && src.profileId && l.photos.length) void recents.addDriveFolder({ path: dir, ids: [], provider: 'remote', profileId: src.profileId, label: src.label })
       return s
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      clearTimeout(slow)
+      if (my === showSeq.current) setError(e instanceof Error ? e.message : String(e))
       return []
     }
   }, [])
@@ -293,21 +303,26 @@ export function App() {
   /** Reopen a recent folder or photo (asks the browser for access again, which needs this click). */
   const openRecent = useCallback(
     async (r: RecentFolder | RecentPhoto) => {
+      // ShotLab: a later tap wins: an earlier open that finishes after it neither opens its photo nor shows an error.
+      const my = ++openSeq.current
+      const live = (): boolean => my === openSeq.current
+      const edit = (id: number): void => void (live() && setEditing(id))
+      const fail = (m: string): void => void (live() && setError(m))
       // ShotLab: a saved FTP/SFTP connection: reconnect with what the app kept; if no password is kept, ask for it in the dialog.
       if (r.drive?.provider === 'remote') {
         try {
           const prof = (await desktop?.profiles.list())?.find((p) => p.id === r.drive!.profileId)
-          if (!prof) return setError(`The saved connection for ${r.name} was removed.`)
+          if (!prof) return fail(`The saved connection for ${r.name} was removed.`)
           if (!prof.hasPassword && !prof.keyPath) return setRemoteOpen(true)
           const src = await connectRemote(newId('remote'), { profileId: prof.id })
           const list = await show(src, r.drive.path)
           if (r.kind === 'photo') {
             const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
-            if (hit) setEditing(hit.id)
-            else setError(`${r.name} is no longer on ${src.label}${r.drive.path ? '/' + r.drive.path : ''}.`)
+            if (hit) edit(hit.id)
+            else fail(`${r.name} is no longer on ${src.label}${r.drive.path ? '/' + r.drive.path : ''}.`)
           }
         } catch (e) {
-          setError(e instanceof Error ? e.message : String(e))
+          fail(e instanceof Error ? e.message : String(e))
         }
         return
       }
@@ -318,11 +333,11 @@ export function App() {
           const list = await show(new DropboxSource(newId('dropbox'), dropboxToken), r.drive.path)
           if (r.kind === 'photo') {
             const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
-            if (hit) setEditing(hit.id)
-            else setError(`${r.name} is no longer in Dropbox${r.drive.path ? '/' + r.drive.path : ''}.`)
+            if (hit) edit(hit.id)
+            else fail(`${r.name} is no longer in Dropbox${r.drive.path ? '/' + r.drive.path : ''}.`)
           }
         } catch (e) {
-          setError(e instanceof Error ? e.message : String(e))
+          fail(e instanceof Error ? e.message : String(e))
         }
         return
       }
@@ -337,26 +352,26 @@ export function App() {
           const list = await show(src, d.file ? '' : d.path)
           if (r.kind === 'photo') {
             const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
-            if (hit) setEditing(hit.id)
-            else setError(`${r.name} is no longer in ${d.label ?? 'Google Drive'}${d.path ? '/' + d.path : ''}.`)
+            if (hit) edit(hit.id)
+            else fail(`${r.name} is no longer in ${d.label ?? 'Google Drive'}${d.path ? '/' + d.path : ''}.`)
           }
         } catch (e) {
-          setError(e instanceof Error ? e.message : String(e))
+          fail(e instanceof Error ? e.message : String(e))
         }
         return
       }
       // A copy kept by a browser without file handles: open it as a picked file (its saved edits are found by name and date).
       if (r.kind === 'photo' && r.copy) {
         const f = await recents.readCopy(r)
-        if (!f) return setError(`${r.name} is no longer kept in this browser. Open it again from your files.`)
+        if (!f) return fail(`${r.name} is no longer kept in this browser. Open it again from your files.`)
         const src = new PickedFilesSource(newId('picked'))
         src.add([f])
         const list = await show(src)
-        if (list[0]) setEditing(list[0].id)
+        if (list[0]) edit(list[0].id)
         return
       }
       const h = r.kind === 'folder' ? r.handle : (r.folder ?? r.file)
-      if (!h || !(await recents.permit(h))) return setError(`No access to ${r.name}. Open it again with the picker.`)
+      if (!h || !(await recents.permit(h))) return fail(`No access to ${r.name}. Open it again with the picker.`)
       try {
         if (r.kind === 'folder') {
           await show(FolderSource.fromHandle(newId('folder'), r.handle!))
@@ -365,17 +380,17 @@ export function App() {
         if (r.folder) {
           const list = await show(FolderSource.fromHandle(newId('folder'), r.folder), r.dir ?? '')
           const hit = list.find((s) => maybeEntry(s.id)?.photo.name === r.name)
-          if (hit) setEditing(hit.id)
-          else setError(`${r.name} is no longer in ${r.folder.name}${r.dir ? '/' + r.dir : ''}.`)
+          if (hit) edit(hit.id)
+          else fail(`${r.name} is no longer in ${r.folder.name}${r.dir ? '/' + r.dir : ''}.`)
           return
         }
         const f = await r.file!.getFile()
         const src = new PickedFilesSource(newId('picked'))
         src.add([f], new Map([[f, r.file!]]))
         const list = await show(src)
-        if (list[0]) setEditing(list[0].id)
+        if (list[0]) edit(list[0].id)
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
+        fail(e instanceof Error ? e.message : String(e))
       }
     },
     [show]
