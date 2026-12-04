@@ -3,6 +3,8 @@ import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 
 interface Props {
+  /** ShotLab: phones only: the system photo picker; "Open photos" then becomes Files (which also takes RAW). */
+  onMedia?: () => void
   onPick: () => void
   onFolder?: () => void
   /** ShotLab: left out on phones, whose photo picker already reaches the cloud apps. */
@@ -18,7 +20,7 @@ interface Props {
 }
 
 /** The start screen: open something, or pick up where you left off. */
-export function Home({ onPick, onFolder, onDrive, onDropbox, onRemote, onShotDrop, onOpen, showFolders = true }: Props) {
+export function Home({ onMedia, onPick, onFolder, onDrive, onDropbox, onRemote, onShotDrop, onOpen, showFolders = true }: Props) {
   const [list, setList] = useState<{ folders: RecentFolder[]; photos: RecentPhoto[] } | null>(null)
   const reload = (): void => void recents.list().then(setList)
   useEffect(reload, [])
@@ -30,9 +32,20 @@ export function Home({ onPick, onFolder, onDrive, onDropbox, onRemote, onShotDro
         <h1>Open something to develop</h1>
         <p>Pick photos from this device (on a phone that includes your photo library and camera), drag them in, or open a whole folder.</p>
         <div className="sl-actions">
-          <button className="sl-btn" onClick={onPick}>
-            Open photos
-          </button>
+          {onMedia ? (
+            <>
+              <button className="sl-btn" onClick={onMedia}>
+                Photo library
+              </button>
+              <button className="sl-btn sl-ghost" onClick={onPick}>
+                Files
+              </button>
+            </>
+          ) : (
+            <button className="sl-btn" onClick={onPick}>
+              Open photos
+            </button>
+          )}
           {onFolder && (
             <button className="sl-btn sl-ghost" onClick={onFolder}>
               Open folder

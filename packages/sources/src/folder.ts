@@ -73,16 +73,25 @@ export class FolderSource implements PhotoSource {
     const h = await this.dirHandle(dir)
     const folders: FolderEntry[] = []
     const photos: PhotoEntry[] = []
+    const files: [FileSystemFileHandle, NonNullable<ReturnType<typeof kindOf>>][] = []
     for await (const entry of h.values()) {
       if (entry.kind === 'directory') {
         if (!HIDDEN.has(entry.name) && !entry.name.startsWith('.')) folders.push({ id: joinPath(dir, entry.name), name: entry.name, dir })
         continue
       }
       const kind = kindOf(entry.name)
-      if (!kind) continue
-      const file = await (entry as FileSystemFileHandle).getFile()
-      photos.push({ id: joinPath(dir, entry.name), name: entry.name, kind, size: file.size, modified: file.lastModified, dir })
+      if (kind) files.push([entry as FileSystemFileHandle, kind])
     }
+    // ShotLab: each getFile() is a slow round trip on Android (its storage framework), so many at once, not one by one.
+    let next = 0
+    const worker = async (): Promise<void> => {
+      while (next < files.length) {
+        const [fh, kind] = files[next++]
+        const file = await fh.getFile()
+        photos.push({ id: joinPath(dir, fh.name), name: fh.name, kind, size: file.size, modified: file.lastModified, dir })
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(16, files.length) }, worker))
     return { dir, folders: folders.sort(byName), photos: photos.sort(byName) }
   }
 

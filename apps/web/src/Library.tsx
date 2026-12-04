@@ -23,6 +23,8 @@ interface Props {
   onEdit: (id: number) => void
   onView: (id: number) => void
   onPatch: (ids: number[], p: ShotPatch) => void
+  /** ShotLab: phones only: the system photo picker. */
+  onMedia?: () => void
   onPick: () => void
   onFolder?: () => void
   onDrive: () => void
@@ -234,7 +236,7 @@ export function Library(p: Props) {
   // Sort and view: in the toolbar on desktop; on phones up in the title row, so they don't take a row of their own.
   const right = (
             <div className="sl-lib-right">
-              <AddMenu onPick={p.onPick} onFolder={p.onFolder} onDrive={p.onDrive} onShotDrop={p.onShotDrop} onDropbox={p.onDropbox} onRemote={p.onRemote} />
+              <AddMenu onMedia={p.onMedia} onPick={p.onPick} onFolder={p.onFolder} onDrive={p.onDrive} onShotDrop={p.onShotDrop} onDropbox={p.onDropbox} onRemote={p.onRemote} mobile={p.mobile} />
               <select className="sl-select" value={prefs.sort} onChange={(e) => setPrefs({ sort: e.target.value as SortKey })} aria-label="Sort by">
                 <option value="name">Name</option>
                 <option value="modified">Date</option>

@@ -1,5 +1,6 @@
 import { InstallPrompt, UpdatePrompt } from './InstallPrompt'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
 import { ACCEPT, DropboxSource, FileListFolderSource, FolderSource, canPickFolderInput, pathsOfEntry, pathsOfFileList, GoogleDriveSource, PickedFilesSource, RemoteSource, ShotDropSource, canOpenFolders, type Listing, type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
 import { RecentView } from './Recent'
@@ -104,10 +105,13 @@ export function App() {
   const [homeDrawer, setHomeDrawer] = useState(false)
   const [sdOpen, setSdOpen] = useState(false)
   const [remoteOpen, setRemoteOpen] = useState(false)
+  const [opening, setOpening] = useState(false)
   const listingRef = useRef(listing)
   listingRef.current = listing
   const [toasts, setToasts] = useState<Toast[]>([])
   const fileInput = useRef<HTMLInputElement>(null)
+  /** ShotLab: photos and videos only, so phones open their own media picker (Android's Photo Picker, iOS Photos) rather than Files. */
+  const mediaInput = useRef<HTMLInputElement>(null)
   const mobile = useMobile()
   const folderInput = useRef<HTMLInputElement>(null)
   // ShotLab: where there's no folder picker, a webkitdirectory input opens a folder read-only
@@ -121,8 +125,10 @@ export function App() {
 
   const show = useCallback(async (src: PhotoSource, dir = ''): Promise<Shot[]> => {
     setError(null)
+    // ShotLab: a big folder (above all on a phone) can take a while to list: say so rather than look stuck.
+    const slow = setTimeout(() => setOpening(true), 250)
     try {
-      const l = await src.list(dir)
+      const l = await src.list(dir).finally(() => (clearTimeout(slow), setOpening(false)))
       setSource((old) => {
         if (old && old !== src) old.close?.()
         return src
@@ -503,6 +509,17 @@ export function App() {
         {/* Opening things lives on the home screen and in the library's Sources list. */}
         <FullscreenButton />
         <input
+          ref={mediaInput}
+          type="file"
+          accept="image/*,video/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            if (e.target.files?.length) addFiles(e.target.files)
+            e.target.value = ''
+          }}
+        />
+        <input
           ref={fileInput}
           type="file"
           accept={ACCEPT}
@@ -527,6 +544,13 @@ export function App() {
         />
       </header>
 
+      <AnimatePresence>
+        {opening && (
+          <motion.div key="opening" className="sl-opening" role="status" initial={{ opacity: 0, transform: 'translate(-50%, 8px)' }} animate={{ opacity: 1, transform: 'translate(-50%, 0px)' }} exit={{ opacity: 0 }} transition={{ type: 'spring', bounce: 0.2, visualDuration: 0.3 }}>
+            <span className="sl-opening-spin" aria-hidden="true" /> Opening…
+          </motion.div>
+        )}
+      </AnimatePresence>
       {error && (
         <div className="sl-error" role="alert">
           {error}
@@ -548,6 +572,7 @@ export function App() {
             onEdit={(id) => open(shots.findIndex((s) => s.id === id))}
             onView={(id) => setViewing(shots.findIndex((s) => s.id === id))}
             onPatch={patch}
+            onMedia={mobile ? () => mediaInput.current?.click() : undefined}
             onPick={() => void pickPhotos()}
             onFolder={folderOk ? openFolder : undefined}
             onDrive={() => void openDrive()}
@@ -567,10 +592,10 @@ export function App() {
             <RecentView
               mobile={mobile}
               onOpen={(r) => void openRecent(r)}
-              sources={{ onPick: () => void pickPhotos(), onFolder: folderOk ? openFolder : undefined, onDrive: () => void openDrive(), onDropbox: dropboxConfigured() ? () => void openDropbox() : undefined, onRemote: desktop ? () => setRemoteOpen(true) : undefined, onShotDrop: () => setSdOpen(true) }}
+              sources={{ onMedia: mobile ? () => mediaInput.current?.click() : undefined, onPick: () => void pickPhotos(), onFolder: folderOk ? openFolder : undefined, onDrive: () => void openDrive(), onDropbox: dropboxConfigured() ? () => void openDropbox() : undefined, onRemote: desktop ? () => setRemoteOpen(true) : undefined, onShotDrop: () => setSdOpen(true) }}
               fallback={
                 <section className="sl-lib-main sl-lib-start">
-                  <Home onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={mobile ? undefined : () => void openDrive()} onDropbox={!mobile && dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={!mobile && desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+                  <Home onMedia={mobile ? () => mediaInput.current?.click() : undefined} onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={mobile ? undefined : () => void openDrive()} onDropbox={!mobile && dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={!mobile && desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
                 </section>
               }
             />

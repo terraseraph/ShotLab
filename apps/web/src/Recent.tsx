@@ -68,7 +68,7 @@ export function RecentView({ mobile, onOpen, onMenu, fallback, sources }: Props)
         </nav>
         <span className="sl-lib-meta">{list.photos.length} {list.photos.length === 1 ? 'photo' : 'photos'}</span>
         <div className="sl-lib-right">
-          {sources && <AddMenu {...sources} />}
+          {sources && <AddMenu {...sources} mobile={mobile} />}
           {list.photos.length > 0 && (
             <button className="sl-link sl-rec-clear-top" onClick={() => void recents.clear().then(reload)} title="Forget recent photos and folders (nothing is deleted)">
               Clear
