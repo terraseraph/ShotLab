@@ -596,7 +596,7 @@ export function App() {
             onPick={() => void pickPhotos()}
             onFolder={folderOk ? openFolder : undefined}
             onDrive={() => void openDrive()}
-            onShotDrop={() => setSdOpen(true)}
+            onShotDrop={mobile ? undefined : () => setSdOpen(true)}
             onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined}
             onRemote={desktop ? () => setRemoteOpen(true) : undefined}
             onOpenRecent={(r) => void openRecent(r)}
@@ -606,16 +606,16 @@ export function App() {
           // Nothing open yet: the library with its sidebar (sources, recents) and the start screen in the middle.
           // On phones the sidebar is a drawer, from the ☰ in the top bar.
           <div className={`sl-lib sl-lib-home ${homeDrawer ? 'drawer' : ''}`}>
-            <Sidebar onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
+            <Sidebar onMedia={mobile ? () => mediaInput.current?.click() : undefined} onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={() => void openDrive()} onDropbox={dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={mobile ? undefined : () => setSdOpen(true)} onOpenRecent={(r) => void openRecent(r)} recentActive onRecent={() => undefined} close={() => setHomeDrawer(false)} />
             {homeDrawer && <div className="sl-lib-scrim" onClick={() => setHomeDrawer(false)} />}
             {/* Once anything has been opened: the Recent view. Before that: the start screen. */}
             <RecentView
               mobile={mobile}
               onOpen={(r) => void openRecent(r)}
-              sources={{ onMedia: mobile ? () => mediaInput.current?.click() : undefined, onPick: () => void pickPhotos(), onFolder: folderOk ? openFolder : undefined, onDrive: () => void openDrive(), onDropbox: dropboxConfigured() ? () => void openDropbox() : undefined, onRemote: desktop ? () => setRemoteOpen(true) : undefined, onShotDrop: () => setSdOpen(true) }}
+              sources={{ onMedia: mobile ? () => mediaInput.current?.click() : undefined, onPick: () => void pickPhotos(), onFolder: folderOk ? openFolder : undefined, onDrive: () => void openDrive(), onDropbox: dropboxConfigured() ? () => void openDropbox() : undefined, onRemote: desktop ? () => setRemoteOpen(true) : undefined, onShotDrop: mobile ? undefined : () => setSdOpen(true) }}
               fallback={
                 <section className="sl-lib-main sl-lib-start">
-                  <Home onMedia={mobile ? () => mediaInput.current?.click() : undefined} onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={mobile ? undefined : () => void openDrive()} onDropbox={!mobile && dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={!mobile && desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={() => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
+                  <Home onMedia={mobile ? () => mediaInput.current?.click() : undefined} onPick={() => void pickPhotos()} onFolder={folderOk ? openFolder : undefined} onDrive={mobile ? undefined : () => void openDrive()} onDropbox={!mobile && dropboxConfigured() ? () => void openDropbox() : undefined} onRemote={!mobile && desktop ? () => setRemoteOpen(true) : undefined} onShotDrop={mobile ? undefined : () => setSdOpen(true)} onOpen={(r) => void openRecent(r)} showFolders={mobile} />
                 </section>
               }
             />

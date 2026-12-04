@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
+import { PhoneHome } from './home/PhoneHome'
 
 interface Props {
   /** ShotLab: phones only: the system photo picker; "Open photos" then becomes Files (which also takes RAW). */
@@ -25,6 +26,8 @@ export function Home({ onMedia, onPick, onFolder, onDrive, onDropbox, onRemote, 
   const reload = (): void => void recents.list().then(setList)
   useEffect(reload, [])
   const any = !!list && ((showFolders && list.folders.length > 0) || list.photos.length > 0)
+  // ShotLab: phones get their own start screen (recents on a light table, the gallery picker as a shutter).
+  if (onMedia) return <PhoneHome onMedia={onMedia} onPick={onPick} onOpen={onOpen} />
 
   return (
     <div className={`sl-home ${any ? 'has-recents' : ''}`}>

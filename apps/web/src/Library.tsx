@@ -368,6 +368,8 @@ interface SidebarProps {
   source?: PhotoSource
   listing?: Listing
   onNavigate?: (dir: string) => void
+  /** ShotLab: phones only: the system photo picker. Set, the sources are just Photo library and Files. */
+  onMedia?: () => void
   onPick: () => void
   onFolder?: () => void
   onDrive: () => void
@@ -466,21 +468,37 @@ export function Sidebar(p: SidebarProps) {
         </>
       )}
       <div className="sl-side-h">Sources</div>
-      <button className={`sl-src ${kind === 'picked' ? 'on' : ''}`} onClick={() => (p.onPick(), p.close())}>
-        <Svg d="M4 5h16v12H4zM8 21h8M12 17v4" /> Photos on this device
-      </button>
+      {p.onMedia ? (
+        <>
+          <button className={`sl-src ${kind === 'picked' ? 'on' : ''}`} onClick={() => (p.onMedia!(), p.close())}>
+            <Svg d="M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01" /> Photo library
+          </button>
+          <button className="sl-src" onClick={() => (p.onPick(), p.close())}>
+            <Svg d="M6 3h8l4 4v14H6zM14 3v4h4" /> Files <em>RAW</em>
+          </button>
+        </>
+      ) : (
+        <button className={`sl-src ${kind === 'picked' ? 'on' : ''}`} onClick={() => (p.onPick(), p.close())}>
+          <Svg d="M4 5h16v12H4zM8 21h8M12 17v4" /> Photos on this device
+        </button>
+      )}
       {p.onFolder && (
         <button className={`sl-src ${kind === 'folder' ? 'on' : ''}`} onClick={() => (p.onFolder!(), p.close())}>
           <Svg d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /> Folder on this device
         </button>
       )}
-      <button className={`sl-src ${kind === 'gdrive' ? 'on' : ''}`} onClick={() => (p.onDrive(), p.close())}>
-        <Svg d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.3 12.5 3.5 3.5 0 0 0 6.5 19z" /> Google Drive
-      </button>
-      <button className={`sl-src ${kind === 'shotdrop' ? 'on' : ''}`} onClick={() => (p.onShotDrop?.(), p.close())}>
-        <Svg d="M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" /> ShotDrop live
-      </button>
-      {p.onDropbox ? (
+      {/* ShotLab: phones reach Drive (and the rest) through their own photo picker */}
+      {!p.onMedia && (
+        <button className={`sl-src ${kind === 'gdrive' ? 'on' : ''}`} onClick={() => (p.onDrive(), p.close())}>
+          <Svg d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A6 6 0 0 0 4.3 12.5 3.5 3.5 0 0 0 6.5 19z" /> Google Drive
+        </button>
+      )}
+      {p.onShotDrop && (
+        <button className={`sl-src ${kind === 'shotdrop' ? 'on' : ''}`} onClick={() => (p.onShotDrop!(), p.close())}>
+          <Svg d="M4 8h3l2-3h6l2 3h3v11H4zM12 16a3 3 0 1 0 0-6 3 3 0 0 0 0 6z" /> ShotDrop live
+        </button>
+      )}
+      {p.onDropbox && !p.onMedia ? (
         <button className={`sl-src ${kind === 'dropbox' ? 'on' : ''}`} onClick={() => (p.onDropbox!(), p.close())}>
           <Svg d="M12 3l5 3-5 3-5-3zM7 12l5 3 5-3M7 17l5 3 5-3" /> Dropbox
         </button>
@@ -490,7 +508,7 @@ export function Sidebar(p: SidebarProps) {
         <button className={`sl-src ${kind === 'ftp' || kind === 'sftp' ? 'on' : ''}`} onClick={() => (p.onRemote!(), p.close())}>
           <Svg d="M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.01M7 15.5h.01" /> FTP / SFTP
         </button>
-      ) : (
+      ) : p.onMedia ? null : (
         <button className="sl-src" disabled title="FTP and SFTP need the ShotLab desktop app: browsers can't open those connections">
           <Svg d="M4 6h16v5H4zM4 13h16v5H4zM7 8.5h.01M7 15.5h.01" /> FTP / SFTP <em>desktop app</em>
         </button>

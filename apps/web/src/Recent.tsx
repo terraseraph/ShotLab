@@ -52,8 +52,8 @@ export function RecentView({ mobile, onOpen, onMenu, fallback, sources }: Props)
   const photos = useMemo(() => (list?.photos ?? []).filter((p) => !q || p.name.toLowerCase().includes(q) || placeOf(p).toLowerCase().includes(q)), [list, q])
 
   if (!list) return null
-  // Nothing opened yet: the start screen.
-  if (!list.folders.length && !list.photos.length) return <>{fallback}</>
+  // Nothing opened yet: the start screen. Phones always get it: their start screen shows recents itself.
+  if (mobile || (!list.folders.length && !list.photos.length)) return <>{fallback}</>
 
   return (
     <section className="sl-lib-main">
