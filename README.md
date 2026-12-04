@@ -77,12 +77,20 @@ Drop a radial on the part you want to change and only that part changes: here th
 ![Four local radials on a back portrait in the editor: one on each shoulder, one on the middle of the back and one on the lower back, with the selected radial's sliders in the panel](docs/media/local-radials.png)
 ![The same photo with the Candlelight look, before and after the four local edits](docs/media/local-before-after.jpg)
 
-The same edits on a phone: pick the look from the drawer, then Retouch → Local, tap the photo where you want a radial and
-set it with the slider. The rail beside the photo switches between exposure, size, warmth, saturation and the rest.
+On a phone: pick the look from the drawer, then **Edit areas** → **Select by tap** and tap the skin. The selection fills
+out to its edges, so the warmth and exposure you slide in change the back and leave the background alone. Areas can
+also be a smart brush, a radial, a gradient or a subject the app picks.
 
 | | | |
 |---|---|---|
-| <img src="docs/media/phone-back-1-look.png" alt="On a phone: the Candlelight look picked from the Looks drawer" width="260"> | <img src="docs/media/phone-back-2-warm.png" alt="On a phone: a radial on one shoulder, warmed with the Temp slider" width="260"> | <img src="docs/media/phone-back-3-local.png" alt="On a phone: four radials on the back, the lower one darkened with the Exposure slider" width="260"> |
+| <img src="docs/media/phone-back-1-look.png" alt="On a phone: the Candlelight look on a studio back portrait" width="260"> | <img src="docs/media/phone-back-2-select.png" alt="On a phone: Select by tap on the back, the selected skin shown in red" width="260"> | <img src="docs/media/phone-back-3-local.png" alt="On a phone: the selected skin warmed and brightened, the background unchanged" width="260"> |
+
+A bright backlit shot works the other way round: pull the highlights down on the whole photo to bring the fence back,
+then tap the cat and lift only its fur.
+
+| | | |
+|---|---|---|
+| <img src="docs/media/phone-cat-1-recover.png" alt="On a phone: a backlit black cat, the whole photo's highlights pulled down so the fence behind shows again" width="260"> | <img src="docs/media/phone-cat-2-select.png" alt="On a phone: Select by tap on the cat, the selection shown in red" width="260"> | <img src="docs/media/phone-cat-3-lift.png" alt="On a phone: only the cat brightened and warmed, its fur showing more detail" width="260"> |
 
 ### AI looks
 
@@ -110,13 +118,13 @@ Edit with your thumb on the photo: slide sideways to adjust, slide up or down to
 controls, two fingers to zoom and move. Only the setting you're on stays on screen.
 
 <p align="center">
-  <img src="docs/media/phone-walkthrough.gif" alt="ShotLab on a phone: flicking through a shoot, opening a RAW, sliding on the photo to set exposure, contrast and highlights, tapping to hide the controls, pinching to zoom, colour and vignette, a local adjustment on the face, the Looks drawer, holding to see the original, the list of edits and a 4:5 crop" width="320">
+  <img src="docs/media/phone-walkthrough.gif" alt="ShotLab on a phone: flicking through a shoot, opening a RAW, sliding on the photo to set exposure, contrast and highlights, tapping to hide the controls, pinching to zoom, colour and vignette, the Looks drawer, holding to see the original, the list of edits and a 4:5 crop" width="320">
 </p>
 
 | | | |
 |---|---|---|
 | <img src="docs/media/phone-1-switch.png" alt="Sliding up or down on the photo shows every Light setting by name while you switch" width="260"> | <img src="docs/media/phone-2-clean.png" alt="Tapping the photo hides the controls" width="260"> | <img src="docs/media/phone-3-zoom.png" alt="Two fingers zoom in on the face, with a minimap in the corner" width="260"> |
-| <img src="docs/media/phone-4-colour.png" alt="Colour: vibrance on the curved slider" width="260"> | <img src="docs/media/phone-5-vignette.png" alt="Effects: a vignette" width="260"> | <img src="docs/media/phone-6-local.png" alt="A local adjustment brightening the face" width="260"> |
+| <img src="docs/media/phone-4-colour.png" alt="Colour: vibrance on the curved slider" width="260"> | <img src="docs/media/phone-5-vignette.png" alt="Effects: a vignette" width="260"> | <img src="docs/media/phone-6-local.png" alt="Edit areas on a studio back portrait: the skin selected by a tap and brightened on its own" width="260"> |
 | <img src="docs/media/phone-7-looks.png" alt="The Looks drawer with Chiaroscuro applied" width="260"> | <img src="docs/media/phone-8-crop.png" alt="Crop to 4:5" width="260"> | <img src="docs/media/phone-9-edits.png" alt="Every edit in one list, each with its own slider" width="260"> |
 
 ## How it runs
