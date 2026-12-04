@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Shot } from '@shared/types'
-import { BASE_JPEG, BASE_RAW, MAX_LOCAL, centreColour, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type AreaMask, type Radial, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
+import { BASE_JPEG, BASE_RAW, MAX_LOCAL, SEG, SEG_GROUPS, setSeg, centreColour, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type AreaMask, type Radial, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
 import { api, aiEnabled, desktop, type AiState, type GradeJob, type GradeState, type Preset, type Version, type VideoState } from '../api'
 import { GradeGL, parseWorking, strokeMask, workingSampler, type Working } from '../grade/gl'
 import { Icon } from './Icon'
@@ -13,6 +13,7 @@ import { LooksPanel, withVignette, type AiLook, type WB } from './edit/LooksPane
 import { LOOKS, TONES, type Tone } from '@shared/looks'
 import { DEFAULT_KIND, EditsPanel, SaveKind, type PresetKind } from './edit/EditsPanel'
 import { RetouchOverlay, RetouchPanel, type Adding, type Brush, type Sel } from './edit/Retouch'
+import { segmentPhoto } from '../lab/segment'
 import { AreaLooks, AreaPicker, MaskBar, MaskTitle, MaskTools, areaEdits, areaKind, areaName, nextAreaName, useMaskThumbs } from './edit/Areas'
 import { Bulk } from './edit/Bulk'
 import { MiniMap } from './edit/MiniMap'
@@ -103,6 +104,11 @@ type SliderGroup = 'light' | 'colour' | 'detail' | 'effects'
 const SWIPE_KEY = 'shotlab.edit.swipeUsed'
 const TIP_KEY = 'shotlab.edit.gestureTipShown'
 const IM_HIST_KEY = 'shotlab.edit.imHistogram'
+/** How far the new phone editor zooms out below fit. */
+const MIN_ZOOM_OUT = 0.55
+const CLIPW_KEY = 'shotlab.edit.clipWarnings'
+/** Settings whose sliding shows the clipping warning by itself (they push the ends of the range). */
+const CLIP_KEYS = ['exposure', 'highlights', 'shadows', 'whites', 'blacks', 'contrast']
 // AI Denoise is suggested (a glowing button) on high-ISO RAWs until it's pressed once for that photo.
 const DN_SEEN_KEY = 'shotlab.edit.denoiseSeen'
 const DN_ISO = 3200
@@ -137,7 +143,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [split, setSplit] = useState(50)
   const [dragging, setDragging] = useState(false)
   const [beforeUrl, setBeforeUrl] = useState<string | null>(null)
-  const [hist, setHist] = useState<{ bins: number[]; clipped: number } | null>(null)
+  const [hist, setHist] = useState<{ bins: number[]; clipped: number; crushed: number } | null>(null)
   const [showHist, setShowHist] = useState(true)
   /** A look card under the pointer, shown on the photo until the pointer leaves (not applied). */
   const [hoverLook, setHoverLook] = useState<{ name: string; recipe: Recipe } | null>(null)
@@ -219,6 +225,26 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     }
   })
   const [imHist, setImHist] = useState(() => store.get(IM_HIST_KEY, '0') === '1')
+  // ShotLab: every control hidden, just the photo (screenshots); a tap anywhere brings them back
+  const [imClean, setImClean] = useState(false)
+  // ShotLab: the subject segmenter, loaded and run on each photo as it opens (Select subject areas use its labels)
+  const [segState, setSegState] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [segVer, setSegVer] = useState(0)
+  // ShotLab: clipping warnings on the preview (blown highlights red, crushed shadows blue)
+  // warn (the default: a note while a tone setting blows out or crushes part of the photo), stripes while sliding, always, off
+  type ClipMode = 'warn' | 'slide' | 'on' | 'off'
+  const [clipMode, setClipModeState] = useState<ClipMode>(() => { const v = store.get(CLIPW_KEY, 'warn'); return v === 'slide' || v === 'on' || v === 'off' ? v : 'warn' })
+  const setClipMode = useCallback((m: ClipMode) => (setClipModeState(m), store.set(CLIPW_KEY, m)), [])
+  const clipOn = clipMode === 'on'
+  // J and the histogram's CLIP: always on, or off
+  const toggleClip = useCallback(() => setClipModeState((m) => { const n = m === 'on' ? 'warn' : 'on'; store.set(CLIPW_KEY, n); return n }), [])
+  // shown by itself while a tone setting is slid or swiped (set further down, where the slider state is)
+  const [clipAuto, setClipAuto] = useState(false)
+  const clipShown = clipOn || (clipMode === 'slide' && clipAuto)
+  const histAt = useRef(0)
+  const [clipNote, setClipNote] = useState(false)
+  const [noteKick, setNoteKick] = useState(0)
+  const notePinned = useRef(false)
   useEffect(() => {
     setMmIdle(false)
     const t = setTimeout(() => setMmIdle(true), 1200)
@@ -463,11 +489,48 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   useEffect(() => {
     if (!work || !glRef.current) return
     glRef.current.show = show ? [show.mode, show.hue] : [0, 0]
+    glRef.current.clip = clipShown
     glRef.current.draw(prepared, geo, undefined, vig)
     if (show) return
-    const t = setTimeout(() => glRef.current && setHist(glRef.current.histogram()), 120)
+    const measure = (): void => {
+      const g = glRef.current
+      if (!g) return
+      // the stripes would count themselves: measure a plain draw, then put them back
+      if (clipShown) {
+        g.clip = false
+        g.draw(prepared, geo, undefined, vig)
+      }
+      setHist(g.histogram())
+      if (clipShown) {
+        g.clip = true
+        g.draw(prepared, geo, undefined, vig)
+      }
+      histAt.current = performance.now()
+    }
+    if (clipAuto && performance.now() - histAt.current > 160) measure()
+    const t = setTimeout(measure, 120)
     return () => clearTimeout(t)
-  }, [prepared, work, maskVer, glGen, show, geo, vig])
+  }, [prepared, work, maskVer, glGen, show, geo, vig, clipShown, segVer, clipAuto])
+  useEffect(() => {
+    if (!work) return
+    let live = true
+    setSeg(null)
+    setSegState('loading')
+    segmentPhoto(work)
+      .then((m) => {
+        if (!live) return
+        setSeg(m)
+        setSegState('ready')
+        setSegVer((v) => v + 1)
+      })
+      .catch((e) => {
+        console.warn(`[segment] ${(e as Error).message}`)
+        if (live) setSegState('failed')
+      })
+    return () => {
+      live = false
+    }
+  }, [work])
 
   // Dodge & burn: rasterise the strokes into the mask texture whenever they change.
   const strokesKey = JSON.stringify(recipe.strokes ?? [])
@@ -669,7 +732,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     colour: [num('temp', 'Temp', -100, 100, { track: TEMP_TRACK }), num('tint', 'Tint', -100, 100, { track: TINT_TRACK }), num('vibrance', 'Vibrance'), num('saturation', 'Saturation')],
     detail: [
       num('sharpen', 'Sharpen', 0, 100),
+      // ShotLab: sharpen only edges (its eye shows where, white on black); only while there's sharpening
+      ...(recipe.sharpen ? [num('sharpenMask', 'Masking', 0, 100, { sub: true })] : []),
+      num('texture', 'Texture'),
       num('clarity', 'Clarity'),
+      num('dehaze', 'Dehaze'),
       num('glow', 'Glow', 0, 100),
       num('halation', 'Halation', 0, 100),
       num('fringe', 'Fringe', 0, 100),
@@ -706,7 +773,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const imWhole: Record<SliderGroup, DialParam[]> = {
     light: params.light.map(imWrap),
     colour: params.colour.map(imWrap),
-    detail: params.detail.filter((p) => ['sharpen', 'clarity', 'nrLuma', 'nrColor'].includes(p.key)).map(imWrap),
+    detail: params.detail.filter((p) => ['sharpen', 'sharpenMask', 'texture', 'clarity', 'dehaze', 'nrLuma', 'nrColor'].includes(p.key)).map(imWrap),
     // Vignette's Midpoint and Feather only while there is a vignette, grouped under it (like Tonal focus's two).
     effects: [
       ...params.detail.filter((p) => ['glow', 'halation', 'fringe', 'vignette'].includes(p.key)),
@@ -728,10 +795,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       for (const k of Object.keys(a) as (keyof typeof a)[]) if (a[k] === undefined || a[k] === 0) delete a[k]
       return { adj: Object.keys(a).length ? a : undefined }
     })
-  const adjP = (key: 'whites' | 'blacks' | 'vibrance' | 'sharpen', label: string, min = -100): DialParam => ({
+  const adjP = (key: 'whites' | 'blacks' | 'vibrance' | 'sharpen' | 'texture' | 'dehaze', label: string, min = -100): DialParam => ({
     key, label, value: areaL?.adj?.[key] ?? 0, min, max: 100, onChange: (v) => setAdj({ [key]: v || undefined })
   })
-  const areaAll = areaL ? [...imLocal.params, adjP('whites', 'Whites'), adjP('blacks', 'Blacks'), adjP('vibrance', 'Vibrance'), adjP('sharpen', 'Sharpen', 0)] : []
+  const areaAll = areaL ? [...imLocal.params, adjP('whites', 'Whites'), adjP('blacks', 'Blacks'), adjP('vibrance', 'Vibrance'), adjP('sharpen', 'Sharpen', 0), adjP('texture', 'Texture'), adjP('dehaze', 'Dehaze')] : []
   // An area's settings in the same groups as the whole photo's (Effects becomes Shape); its Wash hue only with a wash.
   const areaGroup = (keys: string[]): DialParam[] =>
     keys
@@ -740,7 +807,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       .map((p) => imWrap({ ...p, ...(p.key === 'hue' || p.key === 'angle' ? { sub: true } : {}), ...(areaEye ? { eye: areaEye } : {}) }))
   const imParams: Record<SliderGroup, DialParam[]> =
     areaI !== null
-      ? { light: areaGroup(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks']), colour: areaGroup(['temp', 'tint', 'vibrance', 'saturation', 'wash', 'hue', 'match']), detail: areaGroup(['sharpen', 'clarity', 'blur']), effects: areaGroup(['size', 'sens', 'feather', 'stretch', 'angle']) }
+      ? { light: areaGroup(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks']), colour: areaGroup(['temp', 'tint', 'vibrance', 'saturation', 'wash', 'hue', 'match']), detail: areaGroup(['sharpen', 'texture', 'clarity', 'dehaze', 'blur']), effects: areaGroup(['size', 'sens', 'feather', 'stretch', 'angle']) }
       : areaMode
         ? { light: [], colour: [], detail: [], effects: [] }
         : imWhole
@@ -769,7 +836,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     looks: (applied && applied !== 'natural' ? 1 : 0) + (tone.id !== TONES[0].id ? 1 : 0),
     light: params.light.filter((x) => x.value !== (x.reset ?? 0)).length,
     colour: params.colour.filter((x) => x.value !== 0).length + Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length,
-    detail: (recipe.sharpen ? 1 : 0) + (recipe.clarity ? 1 : 0) + (recipe.glow ? 1 : 0) + (recipe.halation ? 1 : 0) + (recipe.fringe ? 1 : 0) + (recipe.flare ? 1 : 0) + (recipe.vignette?.amount ? 1 : 0) + (recipe.focus ? 1 : 0) + (dn.luma !== dnBase.luma ? 1 : 0) + (dn.color !== dnBase.color ? 1 : 0),
+    detail: (recipe.sharpen ? 1 : 0) + (recipe.texture ? 1 : 0) + (recipe.dehaze ? 1 : 0) + (recipe.clarity ? 1 : 0) + (recipe.glow ? 1 : 0) + (recipe.halation ? 1 : 0) + (recipe.fringe ? 1 : 0) + (recipe.flare ? 1 : 0) + (recipe.vignette?.amount ? 1 : 0) + (recipe.focus ? 1 : 0) + (dn.luma !== dnBase.luma ? 1 : 0) + (dn.color !== dnBase.color ? 1 : 0),
     local: (mobile ? recipe.local?.length ?? 0 : 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0),
     areas: recipe.local?.length ?? 0,
     crop: (['rot', 'flipH', 'flipV', 'angle', 'crop'] as const).filter((k) => recipe.geometry?.[k]).length,
@@ -788,7 +855,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       const n = { ...r }
       if (t === 'light') for (const k of ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'] as const) delete n[k]
       if (t === 'colour') for (const k of ['temp', 'tint', 'vibrance', 'saturation', 'hsl', 'grade'] as const) delete n[k]
-      if (t === 'detail') for (const k of ['sharpen', 'clarity', 'glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY', 'vignette', 'focus', 'denoise'] as const) delete n[k]
+      if (t === 'detail') for (const k of ['sharpen', 'sharpenMask', 'texture', 'dehaze', 'clarity', 'glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY', 'vignette', 'focus', 'denoise'] as const) delete n[k]
       if (t === 'local') for (const k of mobile ? (['local', 'spots', 'strokes'] as const) : (['spots', 'strokes'] as const)) delete n[k]
       if (t === 'areas') delete n.local
       if (t === 'crop') delete n.geometry
@@ -1268,6 +1335,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       if (e.key === 'Escape' && k.picking) return (setPicking(false), stop())
       if (e.key === 'Escape' && k.pointing) return (setPointing(false), setPinEdit(null), stop())
       if (e.key === 'w' || e.key === 'W') return (setPicking((v) => !v), stop())
+      if (e.key === 'j' || e.key === 'J') return (setClipModeState((m) => { const n = m === 'on' ? 'warn' : 'on'; store.set(CLIPW_KEY, n); return n }), stop())
       if (e.key === 'Escape' && k.tool) return (k.setTool(null), stop())
     }
     const up = (e: KeyboardEvent): void => {
@@ -1285,10 +1353,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // ---- zoom & pan
   const MAX_ZOOM = 8
   /** Keep the photo covering the stage: the pan can't drag an edge further in than the zoom allows. */
+  // ShotLab: the new phone editor zooms out below fit too, so the whole photo can sit clear of the slider and controls
+  const minZoom = im ? MIN_ZOOM_OUT : 1
   const clampZoom = (z: { s: number; x: number; y: number }): { s: number; x: number; y: number } => {
     const r = stage.current?.getBoundingClientRect()
-    const s = Math.min(MAX_ZOOM, Math.max(1, z.s))
-    if (!r || s <= 1.001) return { s: 1, x: 0, y: 0 }
+    const s = Math.min(MAX_ZOOM, Math.max(minZoom, z.s))
+    if (!r || Math.abs(s - 1) <= 0.001) return { s: 1, x: 0, y: 0 }
+    if (s < 1) return { s, x: 0, y: 0 }
     const mx = ((s - 1) * r.width) / 2, my = ((s - 1) * r.height) / 2
     return { s, x: Math.max(-mx, Math.min(mx, z.x)), y: Math.max(-my, Math.min(my, z.y)) }
   }
@@ -1298,7 +1369,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       const r = stage.current?.getBoundingClientRect()
       if (!r) return z
       const px = (cx ?? r.left + r.width / 2) - (r.left + r.width / 2), py = (cy ?? r.top + r.height / 2) - (r.top + r.height / 2)
-      const s2 = Math.min(MAX_ZOOM, Math.max(1, s)), k = s2 / z.s
+      const s2 = Math.min(MAX_ZOOM, Math.max(minZoom, s)), k = s2 / z.s
       return clampZoom({ s: s2, x: px - (px - z.x) * k, y: py - (py - z.y) * k })
     })
   // Wheel / trackpad pinch zooms toward the pointer (a native listener: React's wheel events can't stop page zoom).
@@ -1312,7 +1383,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       setZoom((z) => {
         const r = el.getBoundingClientRect()
         const px = e.clientX - (r.left + r.width / 2), py = e.clientY - (r.top + r.height / 2)
-        const s2 = Math.min(MAX_ZOOM, Math.max(1, z.s * f)), k = s2 / z.s
+        const s2 = Math.min(MAX_ZOOM, Math.max(minZoom, z.s * f)), k = s2 / z.s
         return clampZoom({ s: s2, x: px - (px - z.x) * k, y: py - (py - z.y) * k })
       })
     }
@@ -1367,7 +1438,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       if (im && isSliderGroup(imGroup) && !imDrawer && !adding) setImDim((d) => !d)
     },
     onDoubleTap: (cx, cy) => {
-      if (zoom.s > 1.001) return setZoom({ s: 1, x: 0, y: 0 })
+      if (Math.abs(zoom.s - 1) > 0.001) return setZoom({ s: 1, x: 0, y: 0 })
       const r = stage.current?.getBoundingClientRect()
       if (!r || !work) return
       const a = work.width / work.height, dw = r.width / r.height > a ? r.height * a : r.width
@@ -1408,9 +1479,18 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // the red mask stays on for the whole of mask mode (a finished drag clears its own highlight: put it back)
   const showGone = !show
   useEffect(() => {
-    if (buildShow >= 0) setShow({ mode: 11, hue: buildShow, label: 'local-area' })
-    else setShow((s) => (s?.mode === 11 ? null : s))
+    if (buildShow >= 0) setShow({ mode: 11, hue: buildShow, label: 'mask-mode' })
+    // leaving mask mode clears only its own highlight (an area's eye, or a drag's, stays)
+    else setShow((s) => (s?.label === 'mask-mode' ? null : s))
   }, [buildShow, showGone])
+  // the area's own options (its shape: sensitivity, feather, size) show it in red by themselves; leaving them clears it
+  const shapeOpen = im && areaMode && imGroup === 'effects' && areaI !== null && !areaBuilding && !recipe.local?.[areaI]?.off
+  const shapeVis = shapeOpen ? (recipe.local ?? []).slice(0, areaI!).filter((x) => !x.off).length : -1
+  useEffect(() => {
+    if (shapeVis >= 0) setShow({ mode: 11, hue: shapeVis, label: `area-${areaI}` })
+    else setShow((s) => (s?.label.startsWith('area-') ? null : s))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shapeVis])
   // an area's eye goes off when another area (or none) is picked
   useEffect(() => setShow((s) => (s?.label.startsWith('area-') && s.label !== `area-${areaI}` ? null : s)), [areaI])
   /** Whole photo or Areas. Areas opens on the last area, or ready to place the first one. */
@@ -1451,12 +1531,29 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     })
     return best
   }
-  /** Start a new area: brushes and taps go into mask mode, a radial lands in the middle, a gradient waits for a drag. */
-  const newArea = (how: 'smart' | 'select' | 'radial' | 'gradient'): void => {
+  /** Start a new area: brushes and taps go into mask mode, a radial lands in the middle, a gradient waits for a drag,
+   *  a subject (segmenter parts) is made at once and shown in red for a moment. */
+  const newArea = (how: 'subject' | 'smart' | 'select' | 'radial' | 'gradient', parts?: string): void => {
     setImDrawer(null)
-    setAreaMode(true)
+    if (im) setAreaMode(true)
     if (!isSliderGroup(imGroup)) setImGroup('light')
     setSel(null)
+    if (how === 'subject') {
+      const ls = recipe.local ?? [], seg = SEG_GROUPS[parts ?? 'person'] ?? SEG_GROUPS.person
+      // its dot: the middle of the parts found
+      const m = SEG.map
+      let sx = 0, sy = 0, n = 0
+      if (m) for (let j = 0; j < m.data.length; j += 3) if (seg.includes(m.data[j])) ((sx += (j % m.w) / m.w), (sy += Math.floor(j / m.w) / m.h), n++)
+      const name = { person: 'Person', skin: 'Skin', body: 'Body', face: 'Face', hair: 'Hair', clothes: 'Clothes', background: 'Background' }[parts ?? 'person'] ?? 'Subject'
+      const label = `${name}${ls.some((l) => l.label === name) ? ` ${ls.filter((l) => l.label?.startsWith(name)).length + 1}` : ''}`
+      update((r) => ({ ...r, local: [...(r.local ?? []), { x: n ? sx / n : 0.5, y: n ? sy / n : 0.5, r: 0.2, feather: 15, label, mask: { seg } }] }))
+      setSel({ kind: 'local', i: ls.length })
+      setAdding(null)
+      const vi = ls.filter((x) => !x.off).length
+      setShow({ mode: 11, hue: vi, label: 'subject-new' })
+      setTimeout(() => setShow((s) => (s?.label === 'subject-new' ? null : s)), 1600)
+      return
+    }
     if (how === 'radial') {
       const ls = recipe.local ?? [], mc = sampler ? centreColour(sampler.sample, sampler.w, sampler.h, 0.5, 0.5) : undefined
       update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.5, r: 0.2, feather: 60, label: nextAreaName('Radial', ls), ...(mc && { match: 50, mc }) }] }))
@@ -1545,6 +1642,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     setImTip(true)
   }, [im, hasWork])
   const swiping = !!touch.hud
+  const clipSlide = im && (imSliding || touch.hud?.mode === 'val') && CLIP_KEYS.includes(imCurP?.key ?? '')
+  useEffect(() => setClipAuto(clipSlide), [clipSlide])
+  useEffect(() => {
+    if (clipSlide) return setClipNote(true)
+    const t = setTimeout(() => !notePinned.current && setClipNote(false), 3000)
+    return () => clearTimeout(t)
+  }, [clipSlide, noteKick])
   // The minimap also goes as soon as something is edited or a swipe adjusts (it's only for zooming and panning).
   useEffect(() => setMmIdle(true), [recipe, swiping])
   useEffect(() => {
@@ -1676,7 +1780,16 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     </>
   )
   // While building a selected area: Sensitivity (select) or the brush (paint, erase) in the strip and slider.
-  const buildParams = !areaBuilding ? [] : adding === 'select' ? imLocal.params.filter((x) => x.key === 'sens' || x.key === 'feather') : imLocal.params
+  // the brushes: their size and softness, then the area's Feather (and Sensitivity for the smart brush, which uses it)
+  const bl = buildI !== null ? recipe.local![buildI] : null
+  const setBuild = (patch: (l: Radial) => Partial<Radial>): void => update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === buildI ? { ...l, ...patch(l) } : l)) }))
+  const maskExtra: DialParam[] = bl?.mask
+    ? [
+        ...(adding === 'smart' ? [{ key: 'sens', label: 'Sensitivity', value: bl.mask.sens ?? 50, min: 0, max: 100, reset: 50, fmt: (v: number) => `${Math.round(v)}`, onChange: (v: number) => setBuild((l) => ({ mask: { ...l.mask, sens: v } })) }] : []),
+        { key: 'feather', label: 'Feather', value: bl.feather ?? 30, min: 0, max: 100, reset: 30, fmt: (v: number) => `${Math.round(v)}`, onChange: (v: number) => setBuild(() => ({ feather: v })) }
+      ]
+    : []
+  const buildParams = !areaBuilding ? [] : adding === 'select' ? imLocal.params.filter((x) => x.key === 'sens' || x.key === 'feather') : [...imLocal.params, ...maskExtra]
   const buildP = buildParams.find((x) => x.key === localParam) ?? buildParams[0] ?? null
   const imLocalP = imGroup === 'retouch' ? imLocal.params.find((x) => x.key === localParam) ?? imLocal.params[0] ?? null : null
   const nAreas = recipe.local?.length ?? 0
@@ -1713,7 +1826,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       update((r) => ({ ...r, local: (r.local ?? []).filter((_, j) => j !== i) }))
       if (areaI !== null && areaI >= i) setSel(areaI === i ? null : { kind: 'local', i: areaI - 1 })
     },
-    onNew: newArea
+    onNew: newArea,
+    subject: segState
   }
   const areaMixer = areaL ? (
     <>
@@ -2073,6 +2187,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     imGroup === 'crop' ? (
       <div className="imb-panel">{work ? <CropPanel w={work.width} h={work.height} recipe={recipe} update={update} compact /> : null}</div>
     ) : null
+  const cyclePos = (): void => {
+    const n: SliderPos = imPos === 'center' ? 'right' : imPos === 'right' ? 'left' : 'center'
+    setImPosState(n)
+    store.set(SLIDER_POS_KEY, n)
+    toast(n === 'center' ? 'Slider across the bottom' : `Slider in the ${n} corner`)
+  }
   const imBottom = (
     <ImBottom
       group={imGroup}
@@ -2098,13 +2218,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       top={imTop}
       hint={areaMode ? (adding === 'select' ? 'Tap what to select; tap again to add more. Drag a dot to move it, hold to remove' : adding === 'smart' ? 'Paint roughly: it keeps to what you start on' : adding === 'paint' ? 'Paint over what to add' : adding === 'erase' ? 'Paint over what to take out' : adding === 'gradient' ? 'Drag across the photo: full where you start, fading out where you stop' : nAreas ? 'Tap an area on the photo, or pick one at the top' : 'Add an area to edit part of the photo') : imGroup === 'retouch' ? imLocal.hint : undefined}
       pos={imPos}
-      onPos={() => {
-        const n: SliderPos = imPos === 'center' ? 'right' : imPos === 'right' ? 'left' : 'center'
-        setImPosState(n)
-        store.set(SLIDER_POS_KEY, n)
-        toast(n === 'center' ? 'Slider across the bottom' : `Slider in the ${n} corner`)
-      }}
+      onPos={cyclePos}
       onSlide={setImSliding}
+      holdDesc={touch.hud?.mode === 'sel'}
+      swiping={touch.hud?.mode === 'val'}
       dots={{
         looks: areaMode ? !!areaL?.look : !!(applied && applied !== 'natural'),
         light: imParams.light.some((p) => p.value !== (p.reset ?? 0)),
@@ -2121,7 +2238,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', export: 'Export', areas: 'Areas', newarea: 'New area', arealook: 'Area look' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' || imDrawer === 'newarea' || imDrawer === 'areas' ? 1 : 0} photoTaps={imDrawer === 'ai' && pointing}>
       {imDrawer === 'looks' && sheetBody('looks')}
       {imDrawer === 'ai' && assistant(true)}
-      {imDrawer === 'colour' && <div className="imd-panel">{areaL ? areaMixer : mixerGrade}</div>}
+      {imDrawer === 'colour' && (
+        <div className="imd-panel">
+          {!areaL && <p className="ap-lead">Fine-tune each colour (its hue, saturation and brightness), and tint the shadows, midtones and highlights.</p>}
+          {areaL ? areaMixer : mixerGrade}
+        </div>
+      )}
       {imDrawer === 'arealook' && areaL && <div className="imd-panel"><AreaLooks area={areaL} index={areaI!} recipe={recipe} work={work} base={base} onLook={(look) => setArea(() => ({ look }))} /></div>}
       {imDrawer === 'export' && <div className="imd-panel">{sheetBody('export')}</div>}
       {(imDrawer === 'areas' || imDrawer === 'newarea') && (
@@ -2146,7 +2268,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             onToggle={(p) => imToggle(p.key)}
             onResetAll={() => {
               offVals.current = {}
-              update((r) => ({ ...r, ...Object.fromEntries(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY'].map((k) => [k, undefined])), vignette: undefined, hsl: r.hsl, grade: r.grade }))
+              update((r) => ({ ...r, ...Object.fromEntries(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'sharpen', 'texture', 'dehaze', 'clarity', 'glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY'].map((k) => [k, undefined])), vignette: undefined, hsl: r.hsl, grade: r.grade }))
               toast('Reset the adjustments (looks, local edits and crop stay)')
             }}
           />
@@ -2187,7 +2309,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
 
   return (
-    <div className={`${im && imDim ? 'im-dim ' : ''}${im && imHist ? 'im-hist ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
+    <div className={`${im && imDim ? 'im-dim ' : ''}${im && imHist ? 'im-hist ' : ''}${im && imClean ? 'im-clean ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
       {!mobile && dock}
       <div className="ed-stage">
         <div className="ed-top">
@@ -2287,8 +2409,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                     {busy === 'export' ? <><span className="spin dark" /> Exporting…</> : videoJob ? <><span className="spin dark" /> {videoJob.done}/{videoJob.total}</> : <>Export <em>{format === 'jpeg' ? 'JPEG' : 'TIFF'}</em></>}
                   </button>
                 )}
-                <button className={`ed-export-more ${exportMenu ? 'on' : ''}`} onClick={() => setExportMenu((v) => !v)} aria-expanded={exportMenu} aria-label="Export options" title="Format, Save as, copy / paste settings, batch">
-                  <Icon name="chevron" size={12} />
+                <button className={`ed-export-more ${exportMenu ? 'on' : ''}`} onClick={() => setExportMenu((v) => !v)} aria-expanded={exportMenu} aria-label={im ? 'Share and export options' : 'Export options'} title="Share, format, Save as, copy / paste settings, batch">
+                  {im && canShare && !isVideo ? <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" /></svg> : <Icon name="chevron" size={12} />}
                 </button>
               </div>
               <AnimatePresence>
@@ -2331,7 +2453,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                 )}
               </AnimatePresence>
             </div>
-            {mobile && canShare && !isVideo && (
+            {mobile && !im && canShare && !isVideo && (
               <button className="ed-mini im-share" onClick={() => void runShare()} disabled={!work || !!busy} title="Share to another app" aria-label="Share to another app">
                 {busy === 'share' ? <span className="spin" /> : <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="18" cy="5" r="2.5" /><circle cx="6" cy="12" r="2.5" /><circle cx="18" cy="19" r="2.5" /><path d="m8.2 10.8 7.6-4.4M8.2 13.2l7.6 4.4" /></svg>}
               </button>
@@ -2427,6 +2549,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                         <button role="menuitem" onClick={() => (setImMore(false), setImHist((v) => (store.set(IM_HIST_KEY, v ? '0' : '1'), !v)))}>
                           Histogram <span className="ed-menu-note">{imHist ? 'on' : 'off'}</span>
                         </button>
+                        <button role="menuitem" onClick={() => (setImMore(false), setImClean(true))}>
+                          Hide controls <span className="ed-menu-note">just the photo; tap to bring them back</span>
+                        </button>
+                        <button role="menuitem" onClick={() => (setImMore(false), cyclePos())}>
+                          Slider position <span className="ed-menu-note">{imPos === 'center' ? 'across the bottom' : `${imPos} corner`}</span>
+                        </button>
+                        <button role="menuitem" onClick={() => setClipMode(clipMode === 'warn' ? 'slide' : clipMode === 'slide' ? 'on' : clipMode === 'on' ? 'off' : 'warn')}>
+                          Clipping warnings <span className="ed-menu-note">{{ warn: 'a note when it happens', slide: 'stripes while sliding', on: 'stripes always', off: 'off' }[clipMode]}</span>
+                        </button>
                         <button role="menuitem" disabled={!work} onClick={() => (setImMore(false), setZoom({ s: 1, x: 0, y: 0 }), setSplitOn(true))}>
                           Compare side by side <span className="ed-menu-note">drag the line</span>
                         </button>
@@ -2504,7 +2635,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           // ShotLab: Android opens its "save image" menu on a long press; the photo is a gesture surface on phones
           onContextMenu={mobile ? (e) => e.preventDefault() : undefined}
         >
-          <div className="edit-zoom" style={{ transform: zoom.s > 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : undefined }}>
+          <div className="edit-zoom" style={{ transform: zoom.s !== 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : undefined }}>
             <img className="edit-thumb" src={api.thumbUrl(shot)} alt="" aria-hidden />
             <canvas ref={canvas} className="edit-gl" aria-label={`${shot.name}, edited preview`} />
             {work && pins.length > 0 && !before && !splitOn && (
@@ -2601,7 +2732,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               )}
             </div>
           )}
-          {hist && showHist && !before && !splitOn && <EditHistogram {...hist} />}
+          {hist && showHist && !before && !splitOn && <EditHistogram {...hist} clipOn={clipOn} onClip={toggleClip} />}
           {zoom.s > 1 && work && stage.current && (
             <MiniMap
               source={canvas.current}
@@ -2663,17 +2794,18 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               bottom={(stage.current?.clientHeight ?? 500) - 52}
             />
           )}
-          {im && work && !imDrawer && !splitOn && !before && (
-            <div className={`im-scope ${areaBuilding ? 'away' : ''}`} role="group" aria-label="What the edits apply to" onPointerDown={(e) => e.stopPropagation()}>
-              <button className={!areaMode ? 'on' : ''} onClick={() => setScope(false)} aria-pressed={!areaMode}>
+            {im && work && !imDrawer && !splitOn && (
+            <div className={`im-scope top bottom ${imPos === 'left' ? 'at-right' : 'at-left'} ${areaBuilding ? 'away' : ''}`} onPointerDown={(e) => e.stopPropagation()} role="group" aria-label="What the edits apply to">
+              <button className={!areaMode ? 'on' : ''} onClick={() => setScope(false)} aria-pressed={!areaMode} aria-label="Edit the whole photo">
                 {!areaMode && <motion.span layoutId="im-scope-hl" className="hl" transition={{ type: 'spring', visualDuration: 0.25, bounce: 0.15 }} />}
-                <span>Whole photo</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 16 5-5 4 4 3-3 6 6" /></svg>
+                <span className="t">Photo</span>
               </button>
-              <button className={areaMode ? 'on' : ''} onClick={() => (areaMode ? setImDrawer(nAreas ? 'areas' : 'newarea') : setScope(true))} aria-pressed={areaMode} aria-haspopup="dialog">
+              <button className={areaMode ? 'on' : ''} onClick={() => (areaMode ? setImDrawer(nAreas ? 'areas' : 'newarea') : setScope(true))} aria-pressed={areaMode} aria-haspopup="dialog" aria-label={areaMode && areaI !== null ? `Area: ${areaName(recipe.local![areaI], areaI)} (tap for all areas)` : 'Edit areas'}>
                 {areaMode && <motion.span layoutId="im-scope-hl" className="hl" transition={{ type: 'spring', visualDuration: 0.25, bounce: 0.15 }} />}
-                <span className="nm">{areaMode && areaI !== null ? areaName(recipe.local![areaI], areaI) : 'Areas'}</span>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden><path d="M5 3l14 8-6 2-2 6z" /></svg>
+                <span className="t">{areaMode && areaI !== null ? areaName(recipe.local![areaI], areaI) : 'Areas'}</span>
                 {!areaMode && nAreas > 0 && <b>{nAreas}</b>}
-                {areaMode && <svg className="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>}
               </button>
             </div>
           )}
@@ -2685,6 +2817,39 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           )}
           {im && touch.hud?.mode === 'val' && touch.hud.fine && <span className="ims-fine">FINE</span>}
           <AnimatePresence>{im && imTip && isSliderGroup(imGroup) && !imDrawer && <ImGestureTip key="tip" onClose={closeTip} />}</AnimatePresence>
+          {hist && !before && !splitOn && (() => {
+            const pc = (v: number): string => (v < 10 ? v.toFixed(1) : String(Math.round(v)))
+            const blown = hist.clipped >= 0.5, crushed = hist.crushed >= 0.5
+            if (clipShown)
+              // the stripes' legend (and a way to put them away)
+              return (
+                <div className="im-clipchip" onPointerDown={(e) => e.stopPropagation()}>
+                  <span className="row"><span className="sw zebra" aria-hidden /> Blown out (pure white) {pc(hist.clipped)}%</span>
+                  {hist.crushed >= 0.05 && <span className="row"><span className="sw blue" aria-hidden /> Crushed (pure black) {pc(hist.crushed)}%</span>}
+                  <button onClick={() => setClipMode('warn')} aria-label="Hide the clipping stripes"><Icon name="close" size={10} /></button>
+                </div>
+              )
+            if (clipMode === 'warn' && clipNote && (blown || crushed))
+              // a tone setting is pushing part of the photo to pure white or black: say so, offer the stripes
+              return (
+                <button
+                  className="im-clipchip warn"
+                  onClick={() => (setClipMode('on'), setClipNote(false))}
+                  aria-label="Show where the photo is clipped"
+                  onPointerDown={(e) => (e.stopPropagation(), (notePinned.current = true))}
+                  onPointerUp={() => ((notePinned.current = false), setNoteKick((n) => n + 1))}
+                  onPointerCancel={() => (notePinned.current = false)}
+                >
+                  <MiniHist bins={hist.bins} blown={blown} crushed={crushed} />
+                  <span className="txt">
+                    <b>⚠ {blown ? `${pc(hist.clipped)}% blown out` : `${pc(hist.crushed)}% crushed`}</b>
+                    <small>{blown ? 'to pure white' : 'to pure black'} · tap to see</small>
+                  </span>
+                </button>
+              )
+            return null
+          })()}
+          {im && imClean && <button className="im-clean-x" aria-label="Show the controls" onClick={() => setImClean(false)} />}
           <div className={`ed-canvas-actions ${im ? 'im-hide' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
             {work && !splitOn && (
               <span className="ed-zoom" role="group" aria-label="Zoom">
@@ -2815,7 +2980,20 @@ function WheelRow({ label, wheel, onChange, eye }: { label: string; wheel: Wheel
   )
 }
 
-function EditHistogram({ bins, clipped }: { bins: number[]; clipped: number }) {
+/** A small histogram for the clipping note: the ends that are clipped marked in amber. */
+function MiniHist({ bins, blown, crushed }: { bins: number[]; blown: boolean; crushed: boolean }) {
+  const n = bins.length - 1 || 1
+  const d = `M0 28 ${bins.map((v, i) => `L${((i / n) * 80).toFixed(1)} ${(28 - (v / 100) * 26).toFixed(1)}`).join(' ')} L80 28Z`
+  return (
+    <svg className="mini-hist" viewBox="0 0 80 28" width="56" height="28" preserveAspectRatio="none" aria-hidden>
+      <path d={d} fill="rgba(255,255,255,.55)" />
+      {crushed && <rect x="0" y="0" width="3" height="28" fill="#f0b43a" />}
+      {blown && <rect x="77" y="0" width="3" height="28" fill="#f0b43a" />}
+    </svg>
+  )
+}
+
+function EditHistogram({ bins, clipped, clipOn, onClip }: { bins: number[]; clipped: number; crushed?: number; clipOn: boolean; onClip: () => void }) {
   const n = bins.length - 1 || 1
   const d = `M0 48 ${bins.map((v, i) => `L${((i / n) * 148).toFixed(1)} ${(48 - (v / 100) * 46).toFixed(1)}`).join(' ')} L148 48Z`
   return (
@@ -2824,7 +3002,9 @@ function EditHistogram({ bins, clipped }: { bins: number[]; clipped: number }) {
         <path d={d} fill="rgba(255,255,255,.55)" />
         {clipped > 0.05 && <rect x="143" y="0" width="5" height="48" fill="rgba(229,72,77,.8)" />}
       </svg>
-      <span className="hist-clip" style={{ color: clipped > 1 ? '#f2a5a8' : 'var(--faint)' }}>CLIP {clipped < 10 ? clipped.toFixed(1) : Math.round(clipped)}%</span>
+      <button className={`hist-clip ${clipOn ? 'on' : ''}`} style={{ color: clipOn ? '#fff' : clipped > 1 ? '#f2a5a8' : 'var(--faint)' }} onClick={onClip} aria-pressed={clipOn} title="Show clipping on the photo: blown highlights striped, crushed shadows blue (J)">
+        CLIP {clipped < 10 ? clipped.toFixed(1) : Math.round(clipped)}%
+      </button>
     </div>
   )
 }

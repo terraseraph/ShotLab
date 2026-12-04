@@ -264,6 +264,8 @@ export async function aiRetouch(id: number, o: { model?: string; note?: string; 
     vignette: t.vignette ?? cur.vignette,
     sharpen: t.sharpen ?? cur.sharpen,
     clarity: t.clarity ?? cur.clarity,
+    texture: t.texture ?? cur.texture,
+    dehaze: t.dehaze ?? cur.dehaze,
     local: await planLocals(id, t.local),
     spots: await planSpots(id, t.spots),
     strokes: t.strokes,

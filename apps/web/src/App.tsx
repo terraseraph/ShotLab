@@ -1,3 +1,4 @@
+import { InstallPrompt, UpdatePrompt } from './InstallPrompt'
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { ACCEPT, DropboxSource, FileListFolderSource, FolderSource, canPickFolderInput, pathsOfEntry, pathsOfFileList, GoogleDriveSource, PickedFilesSource, RemoteSource, ShotDropSource, canOpenFolders, type Listing, type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { Library, Sidebar } from './Library'
@@ -604,6 +605,9 @@ export function App() {
           <div>Drop photos or a folder</div>
         </div>
       )}
+
+      <InstallPrompt />
+      <UpdatePrompt />
 
       <div className="toasts" aria-live="polite">
         {toasts.map((t) => (

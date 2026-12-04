@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { edgeMask, gridOf, prepare, radialMask, type Base, type Radial, type Recipe, type Sampler } from '@shared/grade'
+import { SEG, edgeMask, gridOf, prepare, radialMask, type Base, type Radial, type Recipe, type Sampler } from '@shared/grade'
 import { GradeGL, shrinkWorking, type Working } from '../../grade/gl'
 import { Icon } from '../Icon'
 import { LOOKS, LOOK_GROUPS } from '@shared/looks'
@@ -10,8 +10,8 @@ import { Slider } from './Slider'
 // ShotLab: Areas in the new phone editor: what kind each is, its name, a small picture of its mask, and the sheet that
 // lists them and starts new ones.
 
-export type AreaKind = 'Radial' | 'Selection' | 'Brush' | 'Gradient'
-export const areaKind = (l: Radial): AreaKind => (l.mask?.grad ? 'Gradient' : l.mask ? (l.mask.taps?.length ? 'Selection' : 'Brush') : 'Radial')
+export type AreaKind = 'Radial' | 'Selection' | 'Brush' | 'Gradient' | 'Subject'
+export const areaKind = (l: Radial): AreaKind => (l.mask?.grad ? 'Gradient' : l.mask?.seg?.length ? 'Subject' : l.mask ? (l.mask.taps?.length ? 'Selection' : 'Brush') : 'Radial')
 /** "Brush 2": the next free number for that kind. */
 export const nextAreaName = (kind: AreaKind, locals: Radial[]): string => `${kind} ${locals.filter((l) => areaKind(l) === kind).length + 1}`
 export const areaName = (l: Radial, i: number): string => l.label || `${areaKind(l)} ${i + 1}`
@@ -28,7 +28,7 @@ export function useMaskThumbs(locals: Radial[], sampler: { sample: Sampler; w: n
   return locals.map((l) => {
     if (!grid || typeof document === 'undefined') return ''
     const shape = { x: l.x, y: l.y, r: l.r, feather: l.feather, invert: l.invert, e: l.e, a: l.a, mask: l.mask, edges: l.edges, match: l.match, mc: l.mc }
-    const key = JSON.stringify(shape)
+    const key = JSON.stringify(shape) + (l.mask?.seg ? `:seg${SEG.ver}` : '')
     const hit = cache.get(key)
     if (hit) return hit
     const p = prepare({ local: [{ ...shape, exposure: 1 } as Radial] })
@@ -56,7 +56,8 @@ const KIND_ICON: Record<AreaKind, string> = {
   Radial: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z',
   Selection: 'M5 3l14 8-6 2-2 6z',
   Brush: 'M18 3l3 3-9 9-3-3zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4',
-  Gradient: 'M4 4h16v16H4zM4 9h16M4 14h16'
+  Gradient: 'M4 4h16v16H4zM4 9h16M4 14h16',
+  Subject: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM6 21v-2a6 6 0 0 1 12 0v2'
 }
 const Svg = ({ d, size = 16 }: { d: string; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -64,13 +65,25 @@ const Svg = ({ d, size = 16 }: { d: string; size?: number }) => (
   </svg>
 )
 
-/** How a new area is made. Smart brush first: it's the one for parts of a body. */
-export type NewArea = 'smart' | 'select' | 'radial' | 'gradient'
+/** How a new area is made: tap select first, the segmenter last. */
+export type NewArea = 'subject' | 'smart' | 'select' | 'radial' | 'gradient'
 const NEW: { id: NewArea; kind: AreaKind; title: string; text: string }[] = [
-  { id: 'smart', kind: 'Brush', title: 'Smart brush', text: 'Paint roughly: it keeps to what you start on (an arm, the spine).' },
   { id: 'select', kind: 'Selection', title: 'Select by tap', text: 'Tap something and it fills out to its edges (the background, all the skin).' },
+  { id: 'smart', kind: 'Brush', title: 'Smart brush', text: 'Paint roughly: it keeps to what you start on (an arm, the spine).' },
   { id: 'radial', kind: 'Radial', title: 'Radial', text: 'A soft circle you move and resize.' },
-  { id: 'gradient', kind: 'Gradient', title: 'Gradient', text: 'A straight fade across the photo (a sky, a floor).' }
+  { id: 'gradient', kind: 'Gradient', title: 'Gradient', text: 'A straight fade across the photo (a sky, a floor).' },
+  { id: 'subject', kind: 'Subject', title: 'Select subject', text: 'Pick a part: the person, skin, hair, clothes or the background.' }
+]
+
+/** The parts Select subject offers (SEG_GROUPS names). */
+const PARTS: { id: string; title: string; text: string }[] = [
+  { id: 'person', title: 'Person', text: 'Everything but the background' },
+  { id: 'skin', title: 'Skin', text: 'Face and body' },
+  { id: 'body', title: 'Body skin', text: 'Arms, back, legs' },
+  { id: 'face', title: 'Face', text: 'Face skin only' },
+  { id: 'hair', title: 'Hair', text: 'Hair and beard' },
+  { id: 'clothes', title: 'Clothes', text: 'What they wear' },
+  { id: 'background', title: 'Background', text: 'Everything behind them' }
 ]
 
 /** The Areas sheet: every area (pick, hide, rename) and a way to start a new one. */
@@ -86,12 +99,31 @@ export function AreaPicker(o: {
   onEditMask: (i: number) => void
   onDuplicate: (i: number) => void
   onDelete: (i: number) => void
-  onNew: (how: NewArea) => void
+  onNew: (how: NewArea, parts?: string) => void
+  /** The subject segmenter: still loading, ready, or not available on this device / connection. */
+  subject: 'loading' | 'ready' | 'failed'
 }) {
-  const [view, setView] = useState<'list' | 'new'>(o.newOnly ? 'new' : 'list')
+  const [view, setView] = useState<'list' | 'new' | 'parts'>(o.newOnly ? 'new' : 'list')
   const [renaming, setRenaming] = useState<number | null>(null)
   // the row whose actions are open (⋯)
   const [menu, setMenu] = useState<number | null>(null)
+  if (view === 'parts')
+    return (
+      <div className="ap">
+        <button className="ap-back" onClick={() => setView('new')}>
+          <Icon name="prev" size={13} /> New area
+        </button>
+        <p className="ap-lead">Which part? Found by an AI model on this device.</p>
+        <div className="ap-parts">
+          {PARTS.map((p) => (
+            <button key={p.id} className="ap-part" onClick={() => o.onNew('subject', p.id)}>
+              <b>{p.title}</b>
+              <span>{p.text}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    )
   if (view === 'new' || o.newOnly)
     return (
       <div className="ap">
@@ -103,10 +135,10 @@ export function AreaPicker(o: {
         <p className="ap-lead">How do you want to mark the area?</p>
         <div className="ap-tiles">
           {NEW.map((n, k) => (
-            <motion.button key={n.id} className="ap-tile" onClick={() => o.onNew(n.id)} initial={{ opacity: 0, transform: 'translateY(8px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ delay: k * 0.04, duration: 0.2 }}>
+            <motion.button key={n.id} className="ap-tile" disabled={n.id === 'subject' && o.subject !== 'ready'} onClick={() => (n.id === 'subject' ? setView('parts') : o.onNew(n.id))} initial={{ opacity: 0, transform: 'translateY(8px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ delay: k * 0.04, duration: 0.2 }}>
               <span className="ic"><Svg d={KIND_ICON[n.kind]} size={20} /></span>
               <b>{n.title}</b>
-              <span>{n.text}</span>
+              <span>{n.id === 'subject' && o.subject === 'loading' ? 'Getting the AI model ready…' : n.id === 'subject' && o.subject === 'failed' ? "Couldn't load the AI model (offline?)." : n.text}</span>
             </motion.button>
           ))}
         </div>

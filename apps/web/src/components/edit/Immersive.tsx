@@ -60,6 +60,9 @@ const DESCRIBE: Record<string, string> = {
   saturation: 'Strength of every colour',
   sharpen: 'Crisper fine detail',
   clarity: 'Midtone contrast: more definition; below zero softens',
+  texture: 'Fine detail: skin, muscle, fabric; below zero smooths',
+  sharpenMask: 'Sharpen edges only: higher keeps smooth skin and noise soft',
+  dehaze: 'Cuts haze and flatness for punch; below zero adds a soft haze',
   nrLuma: 'Smooths grain',
   nrColor: 'Removes coloured speckles',
   glow: 'Soft light blooming from the bright areas',
@@ -419,7 +422,12 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
 }
 
 /** The slider as a quarter circle round a bottom corner, by the thumb (low near the bar, high at the top). */
-function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left'; onDrag: (on: boolean) => void }) {
+/**
+ * `rest`: the readout (name, value, eye) inside the curve at rest. While the value moves (the knob dragged, or a swipe on
+ * the photo: `swiping`) the name and value run along the outside of the arc by the knob instead, and on letting go the
+ * readout springs back from there into the curve.
+ */
+function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam; side: 'right' | 'left'; onDrag: (on: boolean) => void; rest?: ReactNode; swiping?: boolean }) {
   // tucked into the corner, thick enough to feel like a control, with a ruler along its inside
   const R = Math.min(136, window.innerWidth * 0.36), S = R + 30
   const right = side === 'right'
@@ -432,6 +440,15 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
   const [drag, setDrag] = useState<(DragState & { lastT: number }) | null>(null)
   const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null)
   const amp = useSwell(!!drag)
+  const live = !!drag || swiping
+  // each let-go springs the readout back in from where the knob was
+  const [back, setBack] = useState(0)
+  const wasLive = useRef(false)
+  useEffect(() => {
+    if (wasLive.current && !live) setBack((n) => n + 1)
+    wasLive.current = live
+  }, [live])
+  const reduce = useReducedMotion()
   const reset = p.reset ?? 0, t = (p.value - p.min) / (p.max - p.min), tz = (reset - p.min) / (p.max - p.min)
   const tr = stops(p), col = paramColour(p.key), a0 = at(0), a1 = at(1), kv = at(t), zi = at(tz)
   const id = `imcrn-${p.key}`
@@ -479,14 +496,59 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
         })}
         <line className="zt" x1={zi.x + Math.cos(zi.a) * 11} y1={zi.y + Math.sin(zi.a) * 11} x2={zi.x - Math.cos(zi.a) * 11} y2={zi.y - Math.sin(zi.a) * 11} />
         <circle className="knob" cx={kv.x} cy={kv.y} r={drag ? 15 : 12} stroke={col} />
+        {live && rest && (() => {
+          // the name and value along the outside of the arc, centred on the knob (kept clear of the arc's ends); the path
+          // runs so the letters stand upright and outward on either side
+          const Rt = R + 22, pts: string[] = []
+          for (let i = 0; i <= 40; i++) {
+            const u = right ? i / 40 : 1 - i / 40, a = right ? Math.PI + (u * Math.PI) / 2 : (-u * Math.PI) / 2
+            pts.push(`${i ? 'L' : 'M'}${(C.x + Math.cos(a) * Rt).toFixed(1)},${(C.y + Math.sin(a) * Rt).toFixed(1)}`)
+          }
+          // the icon sits on the arc just before the text (its width estimated from the characters), turned with it; the
+          // whole label stays on the arc, so a long one stops short of its ends
+          const L = (Rt * Math.PI) / 2, tw = p.label.length * 7.4 + fmtP(p).length * 10 + 6
+          const lo = ((tw / 2 + 24) / L) * 100, hi = 100 - ((tw / 2 + 6) / L) * 100
+          const at = Math.min(Math.max(lo, hi), Math.max(lo, (right ? t : 1 - t) * 100))
+          const iu = Math.max(0.02, (at / 100) - (tw / 2 + 11) / L), ia = right ? Math.PI + (iu * Math.PI) / 2 : (-(1 - iu) * Math.PI) / 2
+          const ix = C.x + Math.cos(ia) * (Rt + 4), iy = C.y + Math.sin(ia) * (Rt + 4), rot = (ia * 180) / Math.PI + (right ? 90 : 90)
+          return (
+            <g className="arc-read">
+              <g transform={`translate(${ix.toFixed(1)} ${iy.toFixed(1)}) rotate(${rot.toFixed(1)}) translate(-7 -7)`}>
+                <ParamIcon k={p.key} size={14} className="arc-ic" />
+              </g>
+              <path id={`${id}-tp`} d={pts.join('')} fill="none" stroke="none" />
+              <text textAnchor="middle">
+                <textPath href={`#${id}-tp`} startOffset={`${at.toFixed(1)}%`}>
+                  <tspan className="n">{p.label}</tspan>
+                  <tspan className={`v ${p.value !== (p.reset ?? 0) ? 'chg' : ''}`} dx="6">{fmtP(p)}</tspan>
+                </textPath>
+              </text>
+            </g>
+          )
+        })()}
       </svg>
+      <AnimatePresence>
+        {rest && !live && (
+          <motion.div
+            key={`rest-${back}`}
+            className={`imc-read ${side}`}
+            // from the knob, overshooting a little as it lands (a rubber band)
+            initial={back && !reduce ? { x: kv.x - (right ? S - 40 : 40), y: kv.y - (S - 41), scale: 0.55, opacity: 0.4 } : false}
+            animate={{ x: 0, y: 0, scale: 1, opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.08 } }}
+            transition={{ type: 'spring', visualDuration: 0.45, bounce: 0.45 }}
+          >
+            {rest}
+          </motion.div>
+        )}
+      </AnimatePresence>
       {loupe && <Loupe p={p} x={loupe.x} y={loupe.y} />}
     </>
   )
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, area, bar }: {
+export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, area, bar, holdDesc = false, swiping = false }: {
   group: ImGroupId
   onGroup: (g: ImGroupId | 'more') => void
   /** The chosen setting (slider groups). */
@@ -506,6 +568,10 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
   /** Editing an area: the groups that don't apply give their room to one button for the area itself (its shape and
    *  actions, or a new area); the rest keep their places. */
   area?: { label: string; on: boolean; isNew: boolean; onClick: () => void }
+  /** A swipe on the photo is changing the value (the corner slider's readout follows the knob meanwhile). */
+  swiping?: boolean
+  /** Swiping up / down through the settings: the one-liner stays up (and follows), and goes half a second after. */
+  holdDesc?: boolean
   /** Replaces the group bar (building a mask: Cancel / Done). */
   bar?: ReactNode
 }) {
@@ -517,25 +583,48 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
   useEffect(() => {
     const d = pk ? DESCRIBE[pk] : undefined
     setDesc(d ?? null)
-    if (!d) return
+    if (!d || holdDesc) return
     const t = setTimeout(() => setDesc(null), 500)
     return () => clearTimeout(t)
-  }, [pk])
+  }, [pk, holdDesc])
   const descOn = !!desc && !panel && !step
   return (
     <div className="imb" onPointerDown={(e) => e.stopPropagation()}>
       <AnimatePresence>
         {descOn && (
-          <motion.p key={desc} className="imb-desc" initial={{ opacity: 0, transform: 'translate(-50%, 6px)' }} animate={{ opacity: 1, transform: 'translate(-50%, 0px)' }} exit={{ opacity: 0, transition: { duration: 0.35 } }} transition={{ duration: 0.15 }}>
+          <motion.p key="desc" className="imb-desc" initial={{ opacity: 0, transform: 'translate(-50%, 6px)' }} animate={{ opacity: 1, transform: 'translate(-50%, 0px)' }} exit={{ opacity: 0, transition: { duration: 0.35 } }} transition={{ duration: 0.15 }}>
             {desc}
           </motion.p>
         )}
       </AnimatePresence>
-      {p && pos !== 'center' && !panel && <CornerSlider p={p} side={pos} onDrag={onSlide} />}
+      {p && pos !== 'center' && !panel && (
+        <CornerSlider
+          p={p}
+          side={pos}
+          onDrag={onSlide}
+          swiping={swiping}
+          rest={
+            <>
+              {p.eye && <Eye eye={p.eye} className="imb-eye" />}
+              <span className="l">
+                <ParamIcon k={p.key} size={13} />
+                {p.label}
+              </span>
+              <button
+                className={`v ${p.value !== (p.reset ?? 0) ? 'chg' : ''}`}
+                onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setStep({ x: r.left + r.width / 2, y: r.top - 6 }) }}
+                aria-label={`${p.label} ${fmtP(p)}: tap to type`}
+              >
+                {fmtP(p)}
+              </button>
+            </>
+          }
+        />
+      )}
       {panel ?? (
         <>
           {top}
-          <div className="imb-read">
+          {!(p && pos !== 'center') && <div className="imb-read">
             <button className="imb-pos" onClick={onPos} aria-label="Move the slider" title="Slider: across the bottom, or in the right or left corner">
               <Svg d="M7 16l-4-4 4-4M17 8l4 4-4 4M3 12h18" size={16} />
             </button>
@@ -557,7 +646,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
             ) : (
               <span className="hint">{hint ?? 'Pick a setting on the right'}</span>
             )}
-          </div>
+          </div>}
           {p && pos === 'center' && <ArcSlider p={p} onDrag={onSlide} />}
           {/* Retouch with nothing selected: keep the slider's room so the photo doesn't jump when one is */}
           {!p && top && pos === 'center' && <div className="ims-arc" aria-hidden />}

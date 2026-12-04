@@ -97,7 +97,8 @@ export function useTouchGestures(opts: Opts) {
       if (!r) return true
       const c = centre()
       const px = c.x - (r.left + r.width / 2), py = c.y - (r.top + r.height / 2)
-      const s1 = Math.min(8, Math.max(1, (s.z0.s * c.d) / s.d0)), k = s1 / s.z0.s
+      // (clampZoom has the last word: the new phone editor goes below fit)
+      const s1 = Math.min(8, Math.max(0.5, (s.z0.s * c.d) / s.d0)), k = s1 / s.z0.s
       // The image point that was under the fingers' centre stays under it.
       o.current.setZoom(o.current.clampZoom({ s: s1, x: px - (s.cx0 - s.z0.x) * k, y: py - (s.cy0 - s.z0.y) * k }))
       return true

@@ -4,11 +4,12 @@
 import type { HslBand, Recipe } from './grade'
 
 export interface Look { id: string; name: string; description: string; recipe: Recipe; group: LookGroup }
-export type LookGroup = 'boudoir' | 'portrait' | 'pinup' | 'fantasy' | 'cinema' | 'mood' | 'colour' | 'bold' | 'vintage' | 'soft' | 'mono'
+export type LookGroup = 'boudoir' | 'clean' | 'portrait' | 'pinup' | 'fantasy' | 'cinema' | 'mood' | 'colour' | 'bold' | 'vintage' | 'soft' | 'mono'
 
 /** The Looks tab's sections, in order. */
 export const LOOK_GROUPS: { id: LookGroup; title: string; note?: string }[] = [
   { id: 'boudoir', title: 'Boudoir', note: 'complete presets: light, tone, skin, mood' },
+  { id: 'clean', title: 'Clean & crisp', note: 'neutral colour, texture, dehaze, clean whites' },
   { id: 'portrait', title: 'Portrait', note: 'contrast, highlights, clarity, skin tones' },
   { id: 'pinup', title: 'Pin-up & glamour', note: 'tone curve, saturation, colour bands, split toning' },
   { id: 'fantasy', title: 'Fantasy', note: 'split toning, white balance, glow, colour bands' },
@@ -543,6 +544,15 @@ export const LOOKS: Look[] = [
     description: 'Toned, vintage mono',
     recipe: { saturation: -100, contrast: 10, blacks: 10, grade: { shadows: { hue: 30, sat: 25 }, midtones: { hue: 35, sat: 20 }, highlights: { hue: 45, sat: 15 } } }
   },
+  // ---- clean & crisp: the clear, commercial finish (neutral colour, open shadows, clean whites, texture and a touch of
+  // dehaze for definition); Athletic and Gritty Fitness are for bodies and sport
+  { id: 'clean-natural', group: 'clean', name: 'Clean Natural', description: 'Clear and true, just polished', recipe: { contrast: 8, highlights: -25, shadows: 18, whites: 10, blacks: -8, vibrance: 12, texture: 15, clarity: 8, dehaze: 5, sharpen: 25 } },
+  { id: 'clean-commercial', group: 'clean', name: 'Crisp Commercial', description: 'Bright, punchy, advert clean', recipe: { contrast: 15, highlights: -30, shadows: 22, whites: 18, blacks: -12, vibrance: 15, saturation: -3, texture: 25, clarity: 12, dehaze: 10, sharpen: 35 } },
+  { id: 'clean-athletic', group: 'clean', name: 'Athletic', description: 'Defined muscle, cool and neutral', recipe: { contrast: 22, highlights: -35, shadows: 10, whites: 15, blacks: -20, vibrance: 5, saturation: -12, texture: 40, clarity: 25, dehaze: 15, sharpen: 40, hsl: { orange: { s: -8 }, purple: { s: -40 }, magenta: { s: -30 } }, grade: { shadows: { hue: 205, sat: 10 }, highlights: { hue: 40, sat: 6 } }, vignette: { amount: -12, midpoint: 50, feather: 60 } } },
+  { id: 'clean-gritty', group: 'clean', name: 'Gritty Fitness', description: 'Hard light, deep texture, muted', recipe: { contrast: 30, highlights: -45, shadows: 5, whites: 10, blacks: -25, saturation: -30, texture: 55, clarity: 40, dehaze: 20, sharpen: 45, grade: { shadows: { hue: 210, sat: 12 } }, vignette: { amount: -20, midpoint: 45, feather: 60 } } },
+  { id: 'clean-highkey', group: 'clean', name: 'High-key Clean', description: 'Airy, bright, soft shadows', recipe: { contrast: -5, highlights: -10, shadows: 35, whites: 30, blacks: 10, vibrance: 8, saturation: -5, texture: 10, clarity: 5 } },
+  { id: 'clean-product', group: 'clean', name: 'Product White', description: 'Clean whites, crisp edges', recipe: { temp: -4, contrast: 10, highlights: -15, shadows: 30, whites: 35, blacks: -5, saturation: -8, texture: 20, clarity: 10, sharpen: 35 } },
+
   // ---- portrait
   { id: 'portrait-classic', group: 'portrait', name: 'Classic Portrait', description: 'Timeless, natural, gently polished', recipe: { contrast: 8, highlights: -20, shadows: 12, clarity: -5, vibrance: 10, sharpen: 15, hsl: { orange: { s: -5, l: 6 } }, vignette: { amount: -15, midpoint: 50, feather: 65 } } },
   { id: 'portrait-beauty', group: 'portrait', name: 'Soft Beauty', description: 'Smooth skin, luminous and soft', recipe: { contrast: -12, highlights: -25, shadows: 20, clarity: -25, glow: 12, hsl: { orange: { s: -8, l: 10 }, red: { s: -8 } }, curve: [[0, 0.05], [0.5, 0.53], [1, 0.98]] } },

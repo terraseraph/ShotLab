@@ -31,7 +31,13 @@ export interface Recipe {
   curve?: [number, number][] // 0..1 points in display space, applied after the sliders
   // Detail and effects (need neighbouring pixels: blur passes on the GPU, sharp's blur on export).
   sharpen?: number // 0..100, fine detail
+  /** 0..100: sharpen only edges (0 = everywhere); smooth skin and noise stay smooth. */
+  sharpenMask?: number
   clarity?: number // -100..100, local (midtone) contrast; negative softens
+  /** -100..100: fine detail (skin, muscle, fabric) between sharpening and clarity; negative smooths it. */
+  texture?: number
+  /** -100..100: cuts the flat, milky veil (haze, glare, a low-contrast scene); negative adds a soft haze. */
+  dehaze?: number
   glow?: number // 0..100, bloom: bright areas bleed soft light (neon, dreamy)
   halation?: number // 0..100, film halation: a red-orange glow bleeding around bright highlights
   fringe?: number // 0..100, creative chromatic aberration: red and blue split apart toward the frame's edges
@@ -115,15 +121,28 @@ export interface Radial {
   look?: { id: string; k: number; rc: Recipe }
   /** The rest of the whole-photo controls, for this area: added on top of the photo's own (hsl per band too); a grade
    *  replaces the photo's in the area. sharpen 0..100 adds to the photo's. */
-  adj?: { whites?: number; blacks?: number; vibrance?: number; sharpen?: number; hsl?: Recipe['hsl']; grade?: Recipe['grade'] }
+  adj?: { whites?: number; blacks?: number; vibrance?: number; sharpen?: number; texture?: number; dehaze?: number; hsl?: Recipe['hsl']; grade?: Recipe['grade'] }
 }
 
 /** A brushed path into (or, `erase`, out of) a selected area: points 0..1, radius a fraction of the long edge. */
 /** smart: it only paints onto colours like the one where the stroke started (it keeps to an arm, not the background). */
 export interface AreaPaint { pts: [number, number][]; r: number; soft?: number; erase?: boolean; smart?: boolean }
 /** What a selected area is made of: tap points with how readily the fill stops at an edge (0..100), then brushing. */
-/** grad: a linear gradient, full strength at (x0, y0) fading to none at (x1, y1) (0..1 of the photo). */
-export interface AreaMask { taps?: [number, number][]; sens?: number; paint?: AreaPaint[]; grad?: [number, number, number, number] }
+/** grad: a linear gradient, full strength at (x0, y0) fading to none at (x1, y1) (0..1 of the photo).
+ *  seg: parts of the photo the subject segmenter found (SEG_PARTS indices): the area is wherever they are. */
+export interface AreaMask { taps?: [number, number][]; sens?: number; paint?: AreaPaint[]; grad?: [number, number, number, number]; seg?: number[] }
+
+/** What the subject segmenter (MediaPipe's selfie multiclass model) tells apart, by its class index. */
+export const SEG_PARTS = ['background', 'hair', 'skin', 'face', 'clothes', 'other'] as const
+/** Names an area or the AI can use for a set of parts. */
+export const SEG_GROUPS: Record<string, number[]> = { person: [1, 2, 3, 4, 5], skin: [2, 3], body: [2], face: [3], hair: [1], clothes: [4], background: [0] }
+/** The open photo's segmentation (class per pixel, row-major), set by the app once the model has run; `ver` changes with it. */
+export interface SegMap { w: number; h: number; data: Uint8Array }
+export const SEG: { map: SegMap | null; ver: number } = { map: null, ver: 0 }
+export function setSeg(map: SegMap | null): void {
+  SEG.map = map
+  SEG.ver++
+}
 export const MAX_AREA_TAPS = 40
 export const MAX_AREA_PAINT = 60
 
@@ -201,7 +220,10 @@ export function sanitize(r: unknown): Recipe {
     if (pts.length >= 2 && !pts.every(([a, b]) => Math.abs(a - b) < 1e-4)) out.curve = pts
   }
   set('sharpen', num(x.sharpen, 0, 100))
+  set('sharpenMask', num(x.sharpenMask, 0, 100))
   set('clarity', num(x.clarity, -100, 100))
+  set('texture', num(x.texture, -100, 100))
+  set('dehaze', num(x.dehaze, -100, 100))
   set('glow', num(x.glow, 0, 100))
   set('halation', num(x.halation, 0, 100))
   set('fringe', num(x.fringe, 0, 100))
@@ -259,7 +281,11 @@ export function sanitize(r: unknown): Recipe {
                 .filter((q) => q.pts.length)
             : []
           const gr = Array.isArray(l.mask.grad) && l.mask.grad.length === 4 ? (l.mask.grad as any[]).map((v) => num(v, -0.5, 1.5) ?? 0.5) : null
-          o.mask = { ...(taps.length ? { taps } : {}), sens: num(l.mask.sens, 0, 100) ?? 50, ...(paint.length ? { paint } : {}), ...(gr ? { grad: gr as [number, number, number, number] } : {}) }
+          // parts by index or by name (the AI says "skin", "hair", "person"...)
+          const seg = Array.isArray(l.mask.seg)
+            ? [...new Set((l.mask.seg as unknown[]).flatMap((v) => (typeof v === 'number' && v >= 0 && v < SEG_PARTS.length ? [Math.round(v)] : typeof v === 'string' ? SEG_GROUPS[v] ?? (SEG_PARTS.indexOf(v as never) >= 0 ? [SEG_PARTS.indexOf(v as never)] : []) : [])))].sort()
+            : []
+          o.mask = { ...(taps.length ? { taps } : {}), sens: num(l.mask.sens, 0, 100) ?? 50, ...(paint.length ? { paint } : {}), ...(gr ? { grad: gr as [number, number, number, number] } : {}), ...(seg.length ? { seg } : {}) }
           delete o.edges
         }
         if (typeof l.label === 'string' && l.label.trim()) o.label = l.label.trim().slice(0, 60)
@@ -268,7 +294,7 @@ export function sanitize(r: unknown): Recipe {
           o.look = { id: l.look.id.slice(0, 60), k: num(l.look.k, 0, 100) ?? 100, rc: l.look.rc && typeof l.look.rc === 'object' ? lookOf(sanitize(l.look.rc)) : {} }
         if (l.adj && typeof l.adj === 'object') {
           const a: NonNullable<Radial['adj']> = {}
-          for (const [key, lo] of [['whites', -100], ['blacks', -100], ['vibrance', -100], ['sharpen', 0]] as const) {
+          for (const [key, lo] of [['whites', -100], ['blacks', -100], ['vibrance', -100], ['sharpen', 0], ['texture', -100], ['dehaze', -100]] as const) {
             const v = num(l.adj[key], lo, 100)
             if (v) a[key] = v
           }
@@ -387,7 +413,7 @@ export function scaleLook(look: Recipe, k: number): Recipe {
   if (k >= 0.999) return look
   const n = (v: number | undefined): number | undefined => (v === undefined ? undefined : v * k)
   const out: Recipe = { ...look }
-  for (const key of ['exposure', 'temp', 'tint', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow', 'halation', 'fringe', 'flare'] as const) out[key] = n(look[key])
+  for (const key of ['exposure', 'temp', 'tint', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'vibrance', 'saturation', 'sharpen', 'clarity', 'texture', 'dehaze', 'glow', 'halation', 'fringe', 'flare'] as const) out[key] = n(look[key])
   if (look.hsl) out.hsl = Object.fromEntries(Object.entries(look.hsl).map(([b, v]) => [b, { h: n(v?.h), s: n(v?.s), l: n(v?.l) }]))
   if (look.grade) {
     const w = (x: Wheel | undefined): Wheel | undefined => (x ? { hue: x.hue, sat: x.sat * k } : undefined)
@@ -557,14 +583,21 @@ export interface Prepared {
   localCount: number
   /** Areas with a look or controls only a full grade has (areaRecipe): the visible local's index and that grade. */
   rich?: { i: number; p: Prepared }[]
-  /** Each visible local's extra sharpening, 0..1. */
+  /** Each visible local's extra sharpening 0..1, texture and dehaze -1..1 (on top of the photo's). */
   lsharp: Float32Array
+  ltex: Float32Array
+  lhaze: Float32Array
+  /** The photo's texture and dehaze, -1..1. */
+  texture: number
+  dehaze: number
   /** Selected areas (by visible local index; undefined for a circle): what areaMask builds them from. */
   areas?: (AreaMask & { invert: boolean; feather: number } | undefined)[]
   /** Spots, SPOT_STRIDE floats each: x, y, r, mode (0 heal, 1 fill) | sx, sy, stretch, angle (radians) | gain r, g, b, 0 (three vec4s). */
   spots: Float32Array
   spotCount: number
   sharpen: number // 0..1
+  /** Sharpen only where the image has an edge, 0..1 (0 = everywhere). */
+  smask: number
   clarity: number // -1..1
   vignette: [number, number, number] // amount -1..1, midpoint 0..1, feather 0..1
   /** Any blur-based step (sharpen, clarity, local clarity or blur): needs the detail passes. */
@@ -594,7 +627,7 @@ export const matchSigma = (match: number): number => 0.04 + (match / 100) * 0.26
  */
 export const SHOW_MODES: Record<string, number> = {
   exposure: 16, contrast: 15, highlights: 4, shadows: 2, whites: 5, blacks: 6, temp: 17, tint: 17, vibrance: 18, saturation: 19,
-  sharpen: 8, clarity: 9, glow: 10, vignette: 7, halation: 12, fringe: 13, flare: 14
+  sharpen: 8, clarity: 9, glow: 10, vignette: 7, halation: 12, fringe: 13, flare: 14, sharpenMask: 20
 }
 
 export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
@@ -628,15 +661,19 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
     ], i * LOCAL_STRIDE)
   })
   const areas = ls.some((l) => l.mask) ? ls.map((l) => (l.mask ? { ...l.mask, invert: !!l.invert, feather: l.feather ?? 30 } : undefined)) : undefined
-  const lsharp = new Float32Array(MAX_LOCAL)
-  ls.forEach((l, i) => (lsharp[i] = (l.adj?.sharpen ?? 0) / 100))
+  const lsharp = new Float32Array(MAX_LOCAL), ltex = new Float32Array(MAX_LOCAL), lhaze = new Float32Array(MAX_LOCAL)
+  ls.forEach((l, i) => {
+    lsharp[i] = (l.adj?.sharpen ?? 0) / 100
+    ltex[i] = (l.adj?.texture ?? 0) / 100
+    lhaze[i] = (l.adj?.dehaze ?? 0) / 100
+  })
   const rich = ls.flatMap((l, i) => (isRich(l) ? [{ i, p: prepare(areaRecipe(rc, l), base) }] : []))
   const spots = new Float32Array(MAX_SPOTS * SPOT_STRIDE)
   const sp = (rc.spots ?? []).filter((x) => !x.off)
   sp.forEach((p, i) => spots.set([p.x, p.y, p.r, p.mode === 'fill' ? 1 : 0, p.sx, p.sy, p.e ?? 1, ((p.a ?? 0) * Math.PI) / 180, ...(p.g ?? [1, 1, 1]), 0], i * SPOT_STRIDE))
   const v = rc.vignette
   // Stop-at-edges masks are cut from the whole photo, which a tiled export only has through captureWholeBlur (run with detail).
-  const detail = !!rc.sharpen || !!rc.clarity || !!rc.glow || !!rc.halation || ls.some((l) => l.clarity || l.blur || l.mask || l.adj?.sharpen || (l.edges && !l.invert))
+  const detail = !!rc.sharpen || !!rc.clarity || !!rc.glow || !!rc.halation || ls.some((l) => l.clarity || l.blur || l.mask || l.adj?.sharpen || l.adj?.texture || l.adj?.dehaze || (l.edges && !l.invert)) || !!rc.texture || !!rc.dehaze
   const dn = denoiseOf(rc, base)
   return {
     denoise: [dn.luma / 100, dn.color / 100],
@@ -654,9 +691,14 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
     ...(areas ? { areas } : {}),
     ...(rich.length ? { rich } : {}),
     lsharp,
+    ltex,
+    lhaze,
+    texture: (rc.texture ?? 0) / 100,
+    dehaze: (rc.dehaze ?? 0) / 100,
     spots,
     spotCount: sp.length,
     sharpen: (rc.sharpen ?? 0) / 100,
+    smask: (rc.sharpenMask ?? 0) / 100,
     clarity: (rc.clarity ?? 0) / 100,
     vignette: v ? [v.amount / 100, (v.midpoint ?? 50) / 100, (v.feather ?? 50) / 100] : [0, 0.5, 0.5],
     detail,
@@ -672,6 +714,7 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
 /** Blur radii as fractions of the long edge, so preview (2048px) and export (full size) look alike. */
 export const SIGMA_SMALL = 0.0004 // sharpen: ~0.8px at 2048, ~2.2px at 5600
 export const SIGMA_LARGE = 0.008 // clarity and local blur: ~16px at 2048
+export const SIGMA_MED = 0.0018 // texture: ~3.7px at 2048
 
 /** 0..1 weight of radial `i` at pixel (px, py) of a w x h image. */
 export function radialMask(p: Prepared, i: number, px: number, py: number, w: number, h: number): number {
@@ -1104,6 +1147,13 @@ export function fringeReach(p: Prepared, long: number): number {
   return p.fringe > 0 ? Math.ceil(p.fringe * 0.004 * long * 1.5) + 2 : 0
 }
 
+/** Whether texture is on anywhere (the photo or an area): the final pass then needs the medium blur. */
+export const hasTexture = (p: Prepared): boolean => p.texture !== 0 || p.ltex.some((v) => v !== 0)
+/** Source pixels the medium blur (texture) reads beyond a tile (add to the tile apron). */
+export function textureReach(p: Prepared, long: number): number {
+  return hasTexture(p) ? Math.ceil(3 * SIGMA_MED * long) + 2 : 0
+}
+
 /** Detail (sharpen, clarity, local blur, glow, halation) from the blurred copies, then the flare and the vignette. `bs`/`bl`
  *  may be null without detail; `hl` is the large blur of only the highlights (above HALATION_HI), for halation.
  *  `aspect` = the final frame's width / height (for the flare). The fringe needs neighbouring pixels of the graded image,
@@ -1429,6 +1479,16 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
   const step = (a: number, b: number): number => Math.abs(Y[a] - Y[b]) + Math.hypot(C[a * 3] - C[b * 3], C[a * 3 + 1] - C[b * 3 + 1], C[a * 3 + 2] - C[b * 3 + 2])
   const T = selStep(m.sens ?? 50)
   const v = new Float32Array(n)
+  // the segmenter's parts: every cell whose class is one of them (nearest pixel of the map; feather softens it after)
+  const sm = m.seg?.length ? SEG.map : null
+  if (sm && m.seg) {
+    const want = new Uint8Array(SEG_PARTS.length)
+    for (const c of m.seg) want[c] = 1
+    for (let y = 0; y < h; y++) {
+      const sy = Math.min(sm.h - 1, Math.floor(((y + 0.5) / h) * sm.h))
+      for (let x = 0; x < w; x++) if (want[sm.data[sy * sm.w + Math.min(sm.w - 1, Math.floor(((x + 0.5) / w) * sm.w))]]) v[y * w + x] = 1
+    }
+  }
   // a gradient: full at its start line, none past its end (in the grid's own pixels, so the angle survives the aspect)
   if (m.grad) {
     const [x0, y0, x1, y1] = m.grad, ax = x0 * w, ay = y0 * h, dx = x1 * w - ax, dy = y1 * h - ay, L2 = dx * dx + dy * dy || 1

@@ -36,6 +36,8 @@ const L: Record<string, Look> = {
   pop: { c: '#ef7fb8', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM18 3l.7 1.8L20.5 5.5l-1.8.7L18 8l-.7-1.8-1.8-.7 1.8-.7Z' },
   vignette: { c: '#b9ae9e', d: 'M3 5h18v14H3zM12 8.5c-3 0-5 1.6-5 3.5s2 3.5 5 3.5 5-1.6 5-3.5-2-3.5-5-3.5Z' },
   midpoint: { c: '#b9ae9e', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 11.5v1' },
+  texture: { c: '#d8b07a', d: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z' },
+  dehaze: { c: '#9fc6e8', d: 'M3 8h12M7 12h14M3 16h12M18 6l3-3M18 3l3 3' },
   sens: { c: '#7fd0c8', d: 'M4 20 10 8l4 6 2-3 4 9M4 4h4M4 4v4' },
   feather: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' },
   nrLuma: { c: '#9fdc82', d: 'M6 6h.01M12 6h.01M18 6h.01M9 10h.01M15 10h.01M6 14h.01M12 14h.01M18 14h.01M9 18h.01M15 18h.01' },

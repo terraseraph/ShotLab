@@ -93,13 +93,16 @@ screen.</p>
 <a href="https://policies.google.com/privacy">privacy policy</a> applies to those.</li>
 <li><strong>Dropbox</strong> (sign-in and file access) when you connect Dropbox. Dropbox's own
 <a href="https://www.dropbox.com/privacy">privacy policy</a> applies to those.</li>
-<li><strong>Anthropic or Nous Research</strong>, only if you add your own API key for the AI editing tools. When you ask
+<li><strong>Anthropic, OpenAI or Nous Research</strong>, only if you add your own API key for the AI editing tools. When you ask
 the AI to edit, ShotLab sends that provider a small preview of the photo (about 1024 pixels), its brightness statistics,
 the current edit settings and your request, directly from your browser using your key. Nothing is sent until you ask,
 and the provider's own privacy policy applies to that request. Your key is kept only in your browser. Google Drive data
 is never sent to these providers except as such a preview, when you ask the AI to edit a photo you opened from Drive.</li>
 <li><strong>Hugging Face</strong>, which hosts the AI Denoise model. It is downloaded only if you turn AI Denoise on.
 No photo is sent with the request; the model runs on your device.</li>
+<li><strong>jsDelivr</strong> and <strong>Google</strong> (Google Cloud Storage), which host the subject selection
+runtime and model (Google's MediaPipe). They are downloaded when the editor opens and kept by your browser. No photo is
+sent with the request; the model runs on your device.</li>
 <li><strong>GitHub Pages</strong>, which serves the website. Like any web host it may keep standard access logs (for
 example IP addresses), under <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub's
 privacy statement</a>.</li>

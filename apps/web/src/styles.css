@@ -159,3 +159,12 @@ h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: 
 .toast { background: var(--panel-3); border: 1px solid var(--line-2); padding: 8px 14px; border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4); animation: rise 0.2s; max-width: min(520px, calc(100vw - 32px)); }
 .toast.error { border-color: rgba(239, 75, 75, 0.5); color: #ffc9c9; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* ShotLab: the offer to install as an app */
+.install { position: fixed; left: 12px; right: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 200; display: flex; align-items: center; gap: 10px; max-width: 520px; margin: 0 auto; padding: 10px 12px; border-radius: 16px; background: #18181b; border: 1px solid var(--line-2, #333); box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.install img { width: 40px; height: 40px; border-radius: 10px; flex: none; }
+.install-t { flex: 1; min-width: 0; display: grid; gap: 2px; font-size: 12.5px; }
+.install-t b { font-size: 14px; }
+.install-t span { color: var(--muted, #aaa); }
+.install .tb { flex: none; }
+.install.update { bottom: calc(84px + env(safe-area-inset-bottom)); border-color: rgba(240, 180, 58, 0.5); }

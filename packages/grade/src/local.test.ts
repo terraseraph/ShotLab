@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  FLARE_AT, LOCAL_STRIDE, SHOW_MODES, applyPixel, areaMask, areaRecipe, centreColour, colourOnly, edgeMask, finishPixel, flareLight, fringeReach, gridOf, localMods, localTone,
+  FLARE_AT, LOCAL_STRIDE, SHOW_MODES, applyPixel, areaMask, areaRecipe, setSeg, centreColour, colourOnly, edgeMask, finishPixel, flareLight, fringeReach, gridOf, localMods, localTone,
   localWeight, lookOf, prepare, sanitize, scaleLook, type Mods, type Radial, type Sampler
 } from './grade'
 
@@ -151,9 +151,9 @@ describe('effects', () => {
   })
 
   it('SHOW_MODES covers every setting the app has an eye for', () => {
-    const keys = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow', 'vignette', 'halation', 'fringe', 'flare']
+    const keys = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'sharpen', 'clarity', 'glow', 'vignette', 'halation', 'fringe', 'flare', 'sharpenMask']
     expect(Object.keys(SHOW_MODES).sort()).toEqual(keys.sort())
-    for (const v of Object.values(SHOW_MODES)) expect(v >= 2 && v <= 19 && v !== 11).toBe(true)
+    for (const v of Object.values(SHOW_MODES)) expect(v >= 2 && v <= 20 && v !== 11).toBe(true)
   })
 })
 
@@ -244,5 +244,32 @@ describe('areas with the full controls', () => {
     expect(p.rich?.map((r) => r.i)).toEqual([0])
     expect(p.lsharp[1]).toBe(0.5)
     expect(p.detail).toBe(true)
+  })
+})
+
+describe('texture and dehaze', () => {
+  it('are kept, scaled for the shader, switch the detail passes on, and work per area', () => {
+    const rc = sanitize({ texture: 250, dehaze: -40, local: [{ x: 0.5, y: 0.5, r: 0.2, adj: { texture: 30, dehaze: 20 } }] })
+    expect([rc.texture, rc.dehaze]).toEqual([100, -40])
+    const p = prepare(rc)
+    expect([p.texture, p.dehaze, +p.ltex[0].toFixed(2), +p.lhaze[0].toFixed(2)]).toEqual([1, -0.4, 0.3, 0.2])
+    expect(p.detail).toBe(true)
+    expect(prepare({ dehaze: 10 }).detail).toBe(true)
+  })
+})
+
+describe('subject (segmenter) areas', () => {
+  it('take the cells of the chosen parts, by name or index, and nothing before the map arrives', () => {
+    const g = gridOf(sampler(() => [0.3, 0.3, 0.3]), 60, 20, 60)
+    const [l] = sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, mask: { seg: ['skin', 1, 'nonsense'] } }] }).local!
+    expect(l.mask?.seg).toEqual([1, 2, 3])
+    setSeg(null)
+    expect(areaMask({ seg: [2], feather: 0 }, g)[10 * 60 + 30]).toBe(0)
+    // left half background (0), right half skin (2)
+    setSeg({ w: 4, h: 2, data: new Uint8Array([0, 0, 2, 2, 0, 0, 2, 2]) })
+    const m = areaMask({ seg: [2], feather: 0 }, g)
+    expect(m[10 * 60 + 50]).toBeGreaterThan(240)
+    expect(m[10 * 60 + 10]).toBeLessThan(15)
+    setSeg(null)
   })
 })

@@ -5,7 +5,7 @@
 //         [detail only] D -> small blur Bs (full size); D -> quarter size -> large blur Bl
 //         final: detail (sharpen, clarity, local blur) + vignette -> canvas
 import type { GeoView } from './geometry'
-import { DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, edgeMask, gridOf, radialMask, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
+import { DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_MED, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, SEG, edgeMask, gridOf, hasTexture, radialMask, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
 
 // Source image rows are top-first; flip once when reading it so every framebuffer after is upright GL-style.
 const VERT_FLIP = `#version 300 es
@@ -20,8 +20,8 @@ void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`
 const L4 = (MAX_LOCAL * LOCAL_STRIDE) / 4
 /** vec4s per local in uLocals. */
 const LV = LOCAL_STRIDE / 4
-/** Texture unit of the stop-at-edges masks (the passes bind their inputs from unit 0 up, the grade pass also 1 and 2). */
-const EDGE_UNIT = 5
+/** Texture unit of the stop-at-edges masks (the passes bind their inputs from unit 0 up: the final pass uses 0-5, the grade pass also 1-3). */
+const EDGE_UNIT = 7
 
 const COMMON = `
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -345,6 +345,14 @@ uniform sampler2D uD;
 uniform sampler2D uBs;
 uniform sampler2D uBl;
 uniform sampler2D uHl; // the large blur of the highlights only (halation)
+uniform sampler2D uBm; // the medium blur (texture)
+uniform float uTexture;
+uniform float uSMask; // sharpen masking 0..1
+uniform float uGradPx; // how far apart (pixels) the edge test samples, scaled with the photo so export matches preview
+uniform int uClip; // the preview's clipping warning: blown highlights zebra-striped, crushed shadows blue stripes
+uniform float uDehaze;
+uniform float uLTex[${MAX_LOCAL}];
+uniform float uLHaze[${MAX_LOCAL}];
 uniform int uDetail;
 uniform float uSharpen;
 uniform float uClarity;
@@ -417,7 +425,7 @@ void main() {
     else if (uShow.x == 9.0) showW = clamp(length(c - bl) * 5.0 * mid0, 0.0, 1.0);
     else if (uShow.x == 10.0) showW = smoothstep(0.45, 0.95, lum(bl));
     else if (uShow.x == 12.0) showW = hal;
-    float cl = uClarity, blur = 0.0, shp = uSharpen;
+    float cl = uClarity, blur = 0.0, shp = uSharpen, tx = uTexture, dh = uDehaze;
     for (int i = 0; i < ${MAX_LOCAL}; i++) {
       if (i >= uLocalCount) break;
       float k = localW(i, img * uSize, src);
@@ -425,9 +433,31 @@ void main() {
       cl += (e.x / 100.0) * k;
       blur += (e.y / 100.0) * k;
       shp += uLSharp[i] * k;
+      tx += uLTex[i] * k;
+      dh += uLHaze[i] * k;
     }
     float y = lum(c), mid = 1.0 - (2.0 * y - 1.0) * (2.0 * y - 1.0);
-    c += shp * 1.5 * (c - bs) + cl * 0.8 * mid * (c - bl);
+    // sharpen masking: only where there's an edge (the luminance gradient over a size-scaled step)
+    float smk = 1.0;
+    if (uSMask > 0.0 || uShow.x == 20.0) {
+      vec2 st = uGradPx / vec2(textureSize(uD, 0));
+      float gx = lum(texture(uD, uv + vec2(st.x, 0.0)).rgb) - lum(texture(uD, uv - vec2(st.x, 0.0)).rgb);
+      float gy = lum(texture(uD, uv + vec2(0.0, st.y)).rgb) - lum(texture(uD, uv - vec2(0.0, st.y)).rgb);
+      float t0 = uSMask * 0.14;
+      smk = uSMask > 0.0 ? smoothstep(t0 * 0.4, t0 + 0.02, length(vec2(gx, gy))) : 1.0;
+      if (uShow.x == 20.0) showW = smk;
+    }
+    c += shp * smk * 1.5 * (c - bs) + cl * 0.8 * mid * (c - bl);
+    // texture: the band between the finest grain (bs) and a medium blur, so it lifts skin and muscle detail, not noise
+    if (tx != 0.0) c += tx * 1.6 * (bs - texture(uBm, uv).rgb);
+    // dehaze: the local veil (the darkest channel of the large blur) taken out, then a little colour back; negative adds it
+    if (dh > 0.0) {
+      float a = clamp(dh * 0.9 * min(bl.r, min(bl.g, bl.b)), 0.0, 0.85);
+      c = max((c - a) / (1.0 - a), 0.0);
+      c = mix(vec3(lum(c)), c, 1.0 + 0.3 * dh);
+    } else if (dh < 0.0) {
+      c = mix(c, vec3(lum(bl)) * 0.55 + 0.35, -dh * 0.45);
+    }
     c = mix(c, bl, min(1.0, blur));
     if (uGlow > 0.0) {
       float k = uGlow * smoothstep(0.45, 0.95, lum(bl)) * 0.9;
@@ -456,6 +486,14 @@ void main() {
   }
   c = clamp(c, 0.0, 1.0);
   if (uShow.x >= 7.0 && uShow.x < 15.0 && uShow.x != 11.0) c = mix(vec3(lum(c) * 0.22), c, showW);
+  // sharpen masking's view: where sharpening goes, white on black (as Lightroom's)
+  if (uShow.x == 20.0) c = vec3(showW);
+  if (uClip == 1) {
+    // zebra stripes (as a camera's): blown highlights black and white, crushed shadows blue; red stays for masks
+    float hi = max(c.r, max(c.g, c.b)), zebra = step(0.5, fract((gl_FragCoord.x + gl_FragCoord.y) / 10.0));
+    if (hi >= 0.996) c = mix(vec3(0.08), vec3(1.0), zebra);
+    else if (hi <= 0.006) c = mix(vec3(0.02, 0.04, 0.12), vec3(0.22, 0.45, 0.9), zebra);
+  }
   if (uShow.x == 11.0) {
     // one local's final weight in red, the rest untouched (while it's moved or resized)
     int li = int(uShow.y + 0.5);
@@ -523,7 +561,7 @@ export class GradeGL {
   private tone: WebGLTexture
   private db: WebGLTexture
   private dbOn = false
-  private targets: (Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl' | 'hl', Target> & { d2?: Target }) | null = null
+  private targets: (Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl' | 'hl', Target> & { d2?: Target; mq?: Target; mTmp?: Target; bm?: Target }) | null = null
   private size = { w: 0, h: 0 }
   private qDiv = 4
   // ShotLab tiles (see setTile / captureWholeBlur): null / whole-photo defaults draw exactly as before.
@@ -539,6 +577,8 @@ export class GradeGL {
   /** "Show what this affects" mode for the preview (see uShow and SHOW_MODES): [mode, hue], or [11, i] to paint the
    *  weight of local i (its index among the visible locals: recipe.local without the `off` ones). */
   show: [number, number] = [0, 0]
+  /** The preview's clipping warning (blown highlights red, crushed shadows blue); never set for an export. */
+  clip = false
   // Stop at edges: masks cut from the last whole-photo image (setImage outside tiles), one texture layer per local,
   // re-cut only when a local's geometry or match changes (edgeKeys per layer, edgeCache by key).
   private edgeTex: WebGLTexture
@@ -609,7 +649,8 @@ export class GradeGL {
       const o = i * LOCAL_STRIDE
       if (L[o + 23] < 0.5 || !this.edgeSrc) continue
       // all the mask depends on: position, radius, feather, invert, stretch, angle, match
-      const key = `${this.gridId}:${[0, 1, 2, 3, 4, 11, 15, 16, 17, 18, 19].map((j) => L[o + j]).join(',')}${p.areas?.[i] ? JSON.stringify(p.areas[i]) : ''}`
+      const am = p.areas?.[i]
+      const key = `${this.gridId}:${[0, 1, 2, 3, 4, 11, 15, 16, 17, 18, 19].map((j) => L[o + j]).join(',')}${am ? JSON.stringify(am) : ''}${am?.seg ? `:seg${SEG.ver}` : ''}`
       if (this.edgeKeys[i] === key) continue
       if (!this.grid) {
         // 512 cells on the long side: fine enough for a selected area's edge, still quick to flood
@@ -817,6 +858,24 @@ export class GradeGL {
     if (p.halation > 0) run(HALATION_HI, t.hl)
   }
 
+  /** Texture's medium blur of the graded image, on a copy reduced so its sigma stays under the blur shader's cap (as the
+   *  large blur), so a full-size export matches the preview. */
+  private mediumBlur(long: number): void {
+    const gl = this.gl, t = this.targets!, c = this.progs.copy, sigma = SIGMA_MED * long
+    const div = Math.max(1, Math.ceil(sigma / 4)), w = Math.max(1, Math.round(t.d.w / div)), h = Math.max(1, Math.round(t.d.h / div))
+    if (!t.mq || t.mq.w !== w || t.mq.h !== h) {
+      for (const x of [t.mq, t.mTmp, t.bm]) if (x) (gl.deleteTexture(x.tex), gl.deleteFramebuffer(x.fb))
+      const f = this.deep && this.floatOK
+      t.mq = this.target(w, h, f)
+      t.mTmp = this.target(w, h, f)
+      t.bm = this.target(w, h, f)
+    }
+    gl.useProgram(c)
+    gl.uniform1f(this.loc(c, 'uHi'), 0)
+    this.pass(c, t.mq, [t.d.tex], ['uSrc'])
+    this.blur(t.mq, t.mTmp!, t.bm!, Math.max(0.6, sigma / div))
+  }
+
   /** The canvas as RGBA, top row first (for stitching tiles). */
   readPixels(): Uint8Array {
     const gl = this.gl, w = this.canvas.width, h = this.canvas.height
@@ -846,6 +905,7 @@ export class GradeGL {
     if (p.detail) {
       this.blur(t.d, t.bsTmp, t.bs, Math.max(0.8, SIGMA_SMALL * long))
       if (!this.blWhole) this.largeBlurs(p, long)
+      if (hasTexture(p)) this.mediumBlur(long)
     }
     // 3. final
     const f = this.progs.final
@@ -853,6 +913,13 @@ export class GradeGL {
     gl.uniform1i(this.loc(f, 'uDetail'), p.detail ? 1 : 0)
     gl.uniform1f(this.loc(f, 'uSharpen'), p.sharpen)
     gl.uniform1fv(this.loc(f, 'uLSharp'), p.lsharp)
+    gl.uniform1f(this.loc(f, 'uTexture'), p.texture)
+    gl.uniform1f(this.loc(f, 'uSMask'), p.smask)
+    gl.uniform1f(this.loc(f, 'uGradPx'), Math.max(1, 2 * SIGMA_SMALL * long))
+    gl.uniform1i(this.loc(f, 'uClip'), this.clip ? 1 : 0)
+    gl.uniform1f(this.loc(f, 'uDehaze'), p.dehaze)
+    gl.uniform1fv(this.loc(f, 'uLTex'), p.ltex)
+    gl.uniform1fv(this.loc(f, 'uLHaze'), p.lhaze)
     gl.uniform1f(this.loc(f, 'uClarity'), p.clarity)
     gl.uniform1f(this.loc(f, 'uGlow'), p.glow)
     gl.uniform1f(this.loc(f, 'uHal'), p.halation)
@@ -874,7 +941,7 @@ export class GradeGL {
       if (this.outT && (this.outT.w !== ow || this.outT.h !== oh)) this.freeOut()
       to = this.outT ??= this.target(ow, oh, true)
     }
-    this.pass(f, to, [t.d.tex, t.bs.tex, bl.tex, src, hl.tex], ['uD', 'uBs', 'uBl', 'uSrc', 'uHl'])
+    this.pass(f, to, [t.d.tex, t.bs.tex, bl.tex, src, hl.tex, (t.bm ?? t.bs).tex], ['uD', 'uBs', 'uBl', 'uSrc', 'uHl', 'uBm'])
 
   }
 
@@ -986,22 +1053,24 @@ export class GradeGL {
   }
 
   /** Display-space luminance histogram of what's on screen (64 bins, 0-100 like Shot.histogram) + % clipped. */
-  histogram(): { bins: number[]; clipped: number } {
+  /** `clipped`: % of pixels with a channel blown to white; `crushed`: % gone fully black. */
+  histogram(): { bins: number[]; clipped: number; crushed: number } {
     const gl = this.gl, w = this.size.w ? this.canvas.width : 0, h = this.canvas.height
-    if (!w) return { bins: [], clipped: 0 }
+    if (!w) return { bins: [], clipped: 0, crushed: 0 }
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     const px = new Uint8Array(w * h * 4)
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px)
     const bins = new Array(64).fill(0)
-    let clip = 0, n = 0
+    let clip = 0, crush = 0, n = 0
     for (let i = 0; i < px.length; i += 16) {
       const r = px[i], g = px[i + 1], b = px[i + 2]
       bins[Math.min(63, (0.2126 * r + 0.7152 * g + 0.0722 * b) >> 2)]++
       if (r >= 254 || g >= 254 || b >= 254) clip++
+      else if (r <= 1 && g <= 1 && b <= 1) crush++
       n++
     }
     const mx = Math.max(...bins.slice(1, 63), 1)
-    return { bins: bins.map((v) => Math.min(100, (v / mx) * 100)), clipped: (clip / n) * 100 }
+    return { bins: bins.map((v) => Math.min(100, (v / mx) * 100)), clipped: (clip / n) * 100, crushed: (crush / n) * 100 }
   }
 
   /** Frees GPU resources. A canvas still in the page keeps its context: it hands back the same one on the next
