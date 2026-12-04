@@ -93,12 +93,13 @@ const HUE = 'linear-gradient(90deg,hsl(0 70% 50%),hsl(60 70% 50%),hsl(120 70% 50
 const pm2 = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 const stretchFmt = (v: number): string => (v <= 1.02 ? 'Round' : `${v.toFixed(1)}×`)
 
-type LocalBase = Omit<LocalProps, 'param' | 'setParam' | 'more'>
+type LocalBase = Omit<LocalProps, 'param' | 'setParam' | 'more'> & { /** The new phone editor: locals are Areas, not a Retouch tool. */ noLocal?: boolean }
 
 /** The Retouch tool for a phone screen: the selected item's settings, its actions, a hint, the tool buttons and the item chips. */
 export function localTool(p: LocalBase) {
   const locals = p.recipe.local ?? [], spots = p.recipe.spots ?? [], strokes = p.recipe.strokes ?? []
   const brushing = p.adding === 'dodge' || p.adding === 'burn'
+  const areaBrush = p.adding === 'paint' || p.adding === 'erase' || p.adding === 'smart'
   const setLocal = (i: number, patch: Partial<Radial>): void => p.update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === i ? { ...l, ...patch } : l)) }))
   const setSpot = (i: number, patch: Partial<Spot>): void => p.update((r) => ({ ...r, spots: (r.spots ?? []).map((s, j) => (j === i ? { ...s, ...patch } : s)) }))
   const setStroke = (i: number, patch: { amount?: number; soft?: number }): void => p.update((r) => ({ ...r, strokes: (r.strokes ?? []).map((s, j) => (j === i ? { ...s, ...patch } : s)) }))
@@ -124,6 +125,12 @@ export function localTool(p: LocalBase) {
       { key: 'bsoft', label: 'Softness', value: p.brush.soft, min: 0, max: 100, reset: 60, fmt: (v) => `${Math.round(v)}`, onChange: (v) => p.setBrush({ ...p.brush, soft: v }) }
     ]
     hint = `Paint on the photo to ${p.adding === 'dodge' ? 'lighten' : 'darken'}.`
+  } else if (areaBrush) {
+    params = [
+      { key: 'bsize', label: 'Brush size', value: p.brush.size, min: 0.5, max: 15, step: 0.5, reset: 3, fmt: (v) => `${v}%`, onChange: (v) => p.setBrush({ ...p.brush, size: v }) },
+      { key: 'bsoft', label: 'Softness', value: p.brush.soft, min: 0, max: 100, reset: 60, fmt: (v) => `${Math.round(v)}`, onChange: (v) => p.setBrush({ ...p.brush, soft: v }) }
+    ]
+    hint = p.adding === 'erase' ? 'Paint over what to take out of the area.' : p.adding === 'smart' ? 'Paint roughly: it keeps to what you start on.' : 'Paint over what to add to the area.'
   } else if (p.adding === 'radial') hint = 'Tap the photo to place a local adjustment.'
   else if (p.adding === 'spot') hint = 'Tap a mark or blemish. A matching patch is found nearby.'
   else if (sl) {
@@ -133,7 +140,7 @@ export function localTool(p: LocalBase) {
       { key: 'highlights', label: 'Highlights', value: sl.highlights ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { highlights: v }) },
       { key: 'shadows', label: 'Shadows', value: sl.shadows ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { shadows: v }) },
       { key: 'size', label: 'Size', value: Math.round(sl.r * 100), min: 1, max: 100, reset: 20, fmt: (v) => `${v}%`, onChange: (v) => setLocal(i, { r: v / 100 }) },
-      { key: 'feather', label: 'Feather', value: sl.feather ?? 50, min: 0, max: 100, reset: 50, fmt: (v) => `${Math.round(v)}`, onChange: (v) => setLocal(i, { feather: v }) },
+      { key: 'feather', label: 'Feather', value: sl.feather ?? 50, min: 0, max: 100, reset: 60, fmt: (v) => `${Math.round(v)}`, onChange: (v) => setLocal(i, { feather: v }) },
       // Match colour: only pixels like the one under the centre (0 = off); the target is read from the photo.
       { key: 'match', label: 'Match colour', value: sl.match ?? 0, min: 0, max: 100, fmt: (v) => (v ? `${Math.round(v)}` : 'Off'), onChange: (v) => setLocal(i, v ? { match: v, mc: sl.mc ?? (p.sampler ? centreColour(p.sampler.sample, p.sampler.w, p.sampler.h, sl.x, sl.y) : undefined) } : { match: undefined, mc: undefined }) },
       { key: 'temp', label: 'Temp', value: sl.temp ?? 0, min: -100, max: 100, track: TEMP, onChange: (v) => setLocal(i, { temp: v }) },
@@ -146,9 +153,22 @@ export function localTool(p: LocalBase) {
       { key: 'stretch', label: 'Stretch', value: sl.e ?? 1, min: 1, max: 8, step: 0.05, reset: 1, fmt: stretchFmt, onChange: (v) => setLocal(i, v <= 1.02 ? { e: undefined, a: undefined } : { e: v }) },
       ...((sl.e ?? 1) > 1.02 ? [{ key: 'angle', label: 'Angle', value: sl.a ?? 0, min: -90, max: 90, reset: 0, fmt: (v: number) => `${Math.round(v)}°`, onChange: (v: number) => setLocal(i, { a: v }) }] : [])
     ]
+    // A selected area has no shape or centre: its edge's sensitivity instead, and a softer default feather.
+    const mk = sl.mask
+    if (mk?.grad) params = params.filter((x) => !['size', 'stretch', 'angle', 'match', 'feather'].includes(x.key))
+    else if (mk)
+      params = [
+        ...params.filter((x) => !['size', 'stretch', 'angle', 'match', 'feather'].includes(x.key)),
+        { key: 'sens', label: 'Sensitivity', value: mk.sens ?? 50, min: 0, max: 100, reset: 50, fmt: (v) => `${Math.round(v)}`, onChange: (v) => setLocal(i, { mask: { ...mk, sens: v } }) },
+        { key: 'feather', label: 'Feather', value: sl.feather ?? 30, min: 0, max: 100, reset: 30, fmt: (v) => `${Math.round(v)}`, onChange: (v) => setLocal(i, { feather: v }) }
+      ]
     actions = (
       <>
-        <button className={`mt-act ${sl.edges ? 'on' : ''}`} onClick={() => setLocal(i, { edges: !sl.edges || undefined })} aria-pressed={!!sl.edges} title="Stop at edges">Edges</button>
+        {mk?.grad ? null : mk ? (
+          <button className="mt-act" onClick={() => p.setAdding('select')}>Edit mask</button>
+        ) : (
+          <button className={`mt-act ${sl.edges ? 'on' : ''}`} onClick={() => setLocal(i, { edges: !sl.edges || undefined })} aria-pressed={!!sl.edges} title="Stop at edges">Edges</button>
+        )}
         <button className={`mt-act ${sl.invert ? 'on' : ''}`} onClick={() => setLocal(i, { invert: !sl.invert })} aria-pressed={!!sl.invert}>Outside</button>
         <button className={`mt-act ${sl.off ? 'on' : ''}`} onClick={() => toggleOff('local', i)} aria-pressed={!!sl.off}>{sl.off ? 'Show' : 'Hide'}</button>
         <button className="mt-act bad" onClick={() => remove('local', i)}>Delete</button>
@@ -185,7 +205,7 @@ export function localTool(p: LocalBase) {
         <button className="mt-act bad" onClick={() => remove('strokes', i)}>Delete</button>
       </>
     )
-  } else hint = locals.length || spots.length || strokes.length ? 'Pick a tool above, or select an edit to adjust it.' : 'Pick a tool to start: spot fix, local, dodge or burn.'
+  } else hint = (!p.noLocal && locals.length) || spots.length || strokes.length ? 'Pick a tool above, or select an edit to adjust it.' : p.noLocal ? 'Pick a tool to start: spot fix, dodge or burn.' : 'Pick a tool to start: spot fix, local, dodge or burn.'
 
   const toolBtn = (id: Exclude<Adding, null>, label: string, full: boolean, icon: ReactNode) => (
     <button key={id} className={`mt-tool ${p.adding === id ? 'on' : ''}`} disabled={full} onClick={() => p.setAdding(p.adding === id ? null : id)} aria-pressed={p.adding === id}>
@@ -200,13 +220,13 @@ export function localTool(p: LocalBase) {
 
   const tools = [
     toolBtn('spot', 'Spot fix', spots.length >= MAX_SPOTS, <Icon name="plus" size={12} />),
-    toolBtn('radial', 'Local', locals.length >= MAX_LOCAL, <span className="rt-sw local" />),
+    ...(p.noLocal ? [] : [toolBtn('radial', 'Local', locals.length >= MAX_LOCAL, <span className="rt-sw local" />)]),
     toolBtn('dodge', 'Dodge', strokes.length >= MAX_STROKES, <span className="rt-sw dodge" />),
     toolBtn('burn', 'Burn', strokes.length >= MAX_STROKES, <span className="rt-sw burn" />)
   ]
   const items = [
     ...spots.map((s, n) => itemChip('spot', n, `${s.mode === 'fill' ? 'Fill' : 'Heal'} ${n + 1}`, s.off)),
-    ...locals.map((l, n) => itemChip('local', n, l.label || `Local ${n + 1}`, l.off)),
+    ...(p.noLocal ? [] : locals.map((l, n) => itemChip('local', n, l.label || `Local ${n + 1}`, l.off))),
     ...strokes.map((s, n) => itemChip('stroke', n, `${s.amount > 0 ? 'Dodge' : 'Burn'} ${n + 1}`, s.off))
   ]
   return { params, actions, hint, tools, items }

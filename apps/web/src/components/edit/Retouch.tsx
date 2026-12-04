@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { centreColour, MAX_LOCAL, MAX_SPOTS, MAX_STROKE_PATHS, MAX_STROKES, planSpot, snapSpot, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
+import { centreColour, MAX_AREA_PAINT, MAX_AREA_TAPS, MAX_LOCAL, MAX_SPOTS, MAX_STROKE_PATHS, MAX_STROKES, planSpot, snapSpot, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
+import { areaKind, nextAreaName } from './Areas'
 import type { GeoView } from '@shotlab/grade/geometry'
 
 export type Sel = { kind: 'local' | 'spot' | 'stroke'; i: number } | null
-export type Adding = 'radial' | 'spot' | 'dodge' | 'burn' | null
+/** select / paint / erase build a selected area (the selected one, or a new one): tap to flood, brush in, brush out. */
+export type Adding = 'radial' | 'spot' | 'dodge' | 'burn' | 'select' | 'smart' | 'paint' | 'erase' | 'gradient' | null
 /** size % of long edge, strength 0..100, soft 0..100; marks: draw the dodge & burn strokes over the photo. */
 export interface Brush { size: number; strength: number; soft: number; marks?: boolean }
 
@@ -33,6 +35,8 @@ interface PanelProps {
   aiBusy?: boolean
   reason?: string | null
   onAi?: (note: string, passes: number) => void
+  /** Locals are edited in the Areas tool: leave them out here. */
+  noLocal?: boolean
 }
 
 const PASSES_KEY = 'shotdrop.edit.passes'
@@ -118,10 +122,12 @@ export function RetouchPanel(p: PanelProps) {
         <AnimatePresence>{p.reason && <motion.p className="ep-reason" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>{p.reason}</motion.p>}</AnimatePresence>
       </section>}
 
-      <div className="rt-tools four">
-        <button className={`tb ${p.adding === 'radial' ? 'on' : ''}`} disabled={locals.length >= MAX_LOCAL} onClick={() => p.setAdding(p.adding === 'radial' ? null : 'radial')}>
-          <Icon name="plus" size={13} /> Local
-        </button>
+      <div className={`rt-tools ${p.noLocal ? 'three' : 'four'}`}>
+        {!p.noLocal && (
+          <button className={`tb ${p.adding === 'radial' ? 'on' : ''}`} disabled={locals.length >= MAX_LOCAL} onClick={() => p.setAdding(p.adding === 'radial' ? null : 'radial')}>
+            <Icon name="plus" size={13} /> Local
+          </button>
+        )}
         <button className={`tb ${p.adding === 'spot' ? 'on' : ''}`} disabled={spots.length >= MAX_SPOTS} onClick={() => p.setAdding(p.adding === 'spot' ? null : 'spot')}>
           <Icon name="plus" size={13} /> Spot fix
         </button>
@@ -150,10 +156,10 @@ export function RetouchPanel(p: PanelProps) {
       )}
 
       <div className="rt-list">
-        {locals.map((l, i) => item('local', i, l.label || `Local ${i + 1}`, 'radial', 'local'))}
+        {!p.noLocal && locals.map((l, i) => item('local', i, l.label || `Local ${i + 1}`, 'radial', 'local'))}
         {spots.map((s, i) => item('spot', i, `${s.mode === 'fill' ? 'Fill' : 'Heal'} ${i + 1}`, 'spot', 'spots'))}
         {strokes.map((s, i) => item('stroke', i, `${s.amount > 0 ? 'Dodge' : 'Burn'} ${i + 1}`, s.amount > 0 ? 'dodge' : 'burn', 'strokes'))}
-        {!locals.length && !spots.length && !strokes.length && <p className="lk-empty">No local edits yet. Add a radial, spot fix or dodge & burn, or ask AI.</p>}
+        {(p.noLocal || !locals.length) && !spots.length && !strokes.length && <p className="lk-empty">{p.noLocal ? 'No retouching yet. Add a spot fix or dodge & burn. Areas (Areas tool) change parts of the photo.' : 'No local edits yet. Add a radial, spot fix or dodge & burn, or ask AI.'}</p>}
         {strokes.length > 1 && (
           <button className="tb rt-clear" onClick={() => { p.update((r) => ({ ...r, strokes: [] })); p.setSel(null) }}>
             Clear all dodge & burn
@@ -281,10 +287,16 @@ interface OverlayProps {
   geo?: GeoView | null
   /** A local or spot is being moved or resized (null when let go): the editor highlights what it affects. */
   onActive?: (a: { kind: 'local' | 'spot'; i: number } | null) => void
+  /** The new phone editor: only the areas (locals), or only the retouch items (spots, strokes). */
+  only?: 'areas' | 'retouch'
+  /** Touches on the photo go through (to the swipe gestures); only the handles take them. */
+  pass?: boolean
 }
 
-type Drag = { what: 'center' | 'edge' | 'inner' | 'spot' | 'source' | 'stretch' | 'size'; kind: 'local' | 'spot'; i: number; x0: number; y0: number; live: boolean }
-type Grab = Omit<Drag, 'x0' | 'y0' | 'live'>
+/** off: moving a point on a touch screen, it keeps this offset (overlay px) from the finger instead of hiding under it. */
+/** g0 / g1 / gmid: a gradient's start, end, or both; g is the gradient when the drag began and (ix, iy) where it began (0..1). */
+type Drag = { what: 'center' | 'edge' | 'inner' | 'spot' | 'source' | 'stretch' | 'size' | 'g0' | 'g1' | 'gmid' | 'tap'; ti?: number; kind: 'local' | 'spot'; i: number; x0: number; y0: number; live: boolean; off?: { x: number; y: number }; g?: [number, number, number, number]; ix?: number; iy?: number; fresh?: boolean }
+type Grab = Omit<Drag, 'x0' | 'y0' | 'live' | 'g' | 'ix' | 'iy' | 'fresh'>
 type Pinch = { kind: 'local' | 'spot'; i: number; d0: number; t0: number; r0: number; a0: number }
 
 // A finger must travel this far (px) before a handle moves: a tap only selects.
@@ -319,6 +331,14 @@ export function RetouchOverlay(o: OverlayProps) {
     session.current = null
   }, [o.adding])
   const [tip, setTip] = useState<{ x: number; y: number; text: string } | null>(null)
+  const holdT = useRef(0)
+  // the dodge or burn stroke just painted: its marks show for a moment, so a stroke is seen to have landed
+  const [flash, setFlash] = useState<number | null>(null)
+  useEffect(() => {
+    if (flash === null) return
+    const t = setTimeout(() => setFlash(null), 900)
+    return () => clearTimeout(t)
+  }, [flash])
   // Where each item's size handle sits (screen radians): it stays where the thumb left it.
   const [hang, setHang] = useState<Record<string, number>>({})
 
@@ -355,8 +375,11 @@ export function RetouchOverlay(o: OverlayProps) {
     const r = box.current!.getBoundingClientRect(), k = r.width / (size.cw || r.width)
     return { x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }
   }
-  const toImg = (e: React.PointerEvent): { x: number; y: number } => {
-    const p = local(e), [ma, mb, mc, md, me, mf] = M, det = ma * md - mc * mb || 1
+  const toImg = (e: React.PointerEvent): { x: number; y: number } => fromLocal(local(e))
+  /** Overlay px -> the photo's 0..1, and back. */
+  const toLocal = (x: number, y: number): { x: number; y: number } => ({ x: M[0] * X(x) + M[2] * Y(y) + M[4], y: M[1] * X(x) + M[3] * Y(y) + M[5] })
+  const fromLocal = (p: { x: number; y: number }): { x: number; y: number } => {
+    const [ma, mb, mc, md, me, mf] = M, det = ma * md - mc * mb || 1
     const qx = p.x - me, qy = p.y - mf
     return { x: ((md * qx - mc * qy) / det) / vw, y: ((ma * qy - mb * qx) / det) / vh }
   }
@@ -380,7 +403,17 @@ export function RetouchOverlay(o: OverlayProps) {
     const hw = (t.text.length * 3.9 + 16) / zf
     return Math.min(Math.max(t.x, hw), size.cw - hw)
   }
-  const brushing = o.adding === 'dodge' || o.adding === 'burn'
+  const brushing = o.adding === 'dodge' || o.adding === 'burn' || o.adding === 'paint' || o.adding === 'erase' || o.adding === 'smart'
+  // the selected area being built (select / paint / erase add to it), if it's a selected area
+  const building = o.sel?.kind === 'local' && o.recipe.local?.[o.sel.i]?.mask ? o.sel.i : null
+  const setArea = (i: number, f: (l: Radial) => Radial): void => o.update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === i ? f(l) : l)) }))
+  const newArea = (l: Radial): void => {
+    if ((o.recipe.local?.length ?? 0) >= MAX_LOCAL) return
+    // a new area starts with no adjustment (the red mask shows where it is) and a name for its kind
+    const named = { ...l, label: l.label ?? nextAreaName(areaKind(l), o.recipe.local ?? []) }
+    o.update((r) => ({ ...r, local: [...(r.local ?? []), named] }))
+    o.setSel({ kind: 'local', i: o.recipe.local?.length ?? 0 })
+  }
   const plan = (s: Spot, keepSource = false): Spot => (o.sampler && s.mode !== 'fill' ? { ...s, ...planSpot(s, o.sampler.w, o.sampler.h, o.sampler.sample, keepSource) } : s)
 
   const two = (): { d: number; t: number } => {
@@ -389,6 +422,8 @@ export function RetouchOverlay(o: OverlayProps) {
   }
   /** A second finger while an item is held: pinch sizes it, twist turns it. */
   const beginPinch = (e: React.PointerEvent): boolean => {
+    // a first finger means no others are down: forget any whose lift went elsewhere (else it looks like a pinch)
+    if (e.isPrimary) pts.current.clear()
     pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
     const d = drag.current
     if (!d || pts.current.size < 2) return false
@@ -431,11 +466,29 @@ export function RetouchOverlay(o: OverlayProps) {
       tapOff.current = e.pointerId
       return
     }
+    if (o.adding === 'gradient') {
+      if ((o.recipe.local?.length ?? 0) >= MAX_LOCAL) return
+      // it may start a little off the photo (a sky fading in from above the frame)
+      const gx = Math.min(1.5, Math.max(-0.5, x)), gy = Math.min(1.5, Math.max(-0.5, y))
+      const g: [number, number, number, number] = [gx, gy, gx, gy]
+      newArea({ x: clamp01(gx), y: clamp01(gy), r: 0.2, feather: 0, mask: { grad: g } })
+      drag.current = { what: 'g1', kind: 'local', i: o.recipe.local?.length ?? 0, x0: e.clientX, y0: e.clientY, live: true, g, ix: gx, iy: gy, fresh: true }
+      box.current?.setPointerCapture(e.pointerId)
+      o.setAdding(null)
+      return
+    }
     if (x < 0 || x > 1 || y < 0 || y > 1) return
+    if (o.adding === 'select') {
+      // each tap adds to the area being built (or starts one); select stays on until Done
+      const t: [number, number] = [x, y]
+      if (building !== null) setArea(building, (l) => ({ ...l, mask: { ...l.mask, taps: [...(l.mask?.taps ?? []), t].slice(-MAX_AREA_TAPS) } }))
+      else newArea({ x, y, r: 0.2, feather: 30, mask: { taps: [t], sens: 50 } })
+      return
+    }
     if (o.adding === 'radial') {
       // Match colour is on by default (like Snapseed's control points): the local keeps to things like what's under it.
       const mc = o.sampler ? centreColour(o.sampler.sample, o.sampler.w, o.sampler.h, x, y) : undefined
-      o.update((r) => ({ ...r, local: [...(r.local ?? []), { x, y, r: 0.2, feather: 60, exposure: 0.3, ...(mc && { match: 50, mc }) }] }))
+      o.update((r) => ({ ...r, local: [...(r.local ?? []), { x, y, r: 0.2, feather: 60, ...(o.slim ? { label: nextAreaName('Radial', r.local ?? []) } : { exposure: 0.3 }), ...(mc && { match: 50, mc }) }] }))
       o.setSel({ kind: 'local', i: o.recipe.local?.length ?? 0 })
     } else if (o.adding === 'spot') {
       // Snap onto the mark under the click (and size to it); heal where the surroundings are busy, else fill.
@@ -449,10 +502,38 @@ export function RetouchOverlay(o: OverlayProps) {
 
   const start = (d: Grab) => (e: React.PointerEvent): void => {
     // While placing a tool, clicks on existing ones fall through to the photo: a spot can go inside a radial.
-    if (brushing || o.adding) return
+    // (A selection's tap dots are the exception: they're moved, or held to remove, while selecting.)
+    if ((brushing || o.adding) && d.what !== 'tap') return
+    if (d.what === 'tap') {
+      clearTimeout(holdT.current)
+      holdT.current = window.setTimeout(() => {
+        if (drag.current?.live || drag.current?.what !== 'tap') return
+        drag.current = null
+        navigator.vibrate?.(14)
+        setArea(d.i, (l) => ({ ...l, mask: { ...l.mask, taps: (l.mask?.taps ?? []).filter((_, k) => k !== d.ti) } }))
+      }, 550)
+    }
     e.stopPropagation()
     if (beginPinch(e)) return
-    drag.current = { ...d, x0: e.clientX, y0: e.clientY, live: false }
+    const p0 = toImg(e), am = d.kind === 'local' ? o.recipe.local?.[d.i]?.mask : undefined
+    const tp = d.what === 'tap' && d.ti !== undefined ? am?.taps?.[d.ti] : undefined
+    const gi: [number, number, number, number] | undefined = tp ? [tp[0], tp[1], 0, 0] : am?.grad
+    drag.current = { ...d, x0: e.clientX, y0: e.clientY, live: false, ...(gi ? { g: gi, ix: p0.x, iy: p0.y } : {}) }
+    if (d.what === 'tap') {
+      e.stopPropagation()
+      box.current?.setPointerCapture(e.pointerId)
+      return
+    }
+    // Moving a point by touch: it follows the finger's movement, not its position, so it stays in sight. Pressed right on
+    // it, it lifts above the finger (below, near the top) once the drag starts. The finger can carry on past the photo's
+    // edge (the overlay holds the pointer), so every edge is still reachable.
+    const it = d.kind === 'local' ? o.recipe.local?.[d.i] : o.recipe.spots?.[d.i]
+    if (COARSE && it && (d.what === 'center' || d.what === 'spot' || d.what === 'source')) {
+      const sp = d.what === 'source' ? { x: (it as Spot).sx, y: (it as Spot).sy } : it
+      const at = toLocal(sp.x, sp.y), f = local(e), lift = 56 / zf
+      const under = Math.hypot(at.x - f.x, at.y - f.y) < 26 / zf
+      drag.current.off = { x: at.x - f.x, y: at.y - f.y + (under ? (f.y - lift - 20 / zf < 0 ? lift : -lift) : 0) }
+    }
     o.setSel({ kind: d.kind, i: d.i })
     box.current?.setPointerCapture(e.pointerId)
   }
@@ -484,16 +565,33 @@ export function RetouchOverlay(o: OverlayProps) {
     if (!d) return
     if (!d.live) {
       if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < DEADZONE) return
+      clearTimeout(holdT.current)
       d.live = true
+      o.onActive?.({ kind: d.kind, i: d.i })
+    }
+    if (d.fresh) {
+      d.fresh = false
       o.onActive?.({ kind: d.kind, i: d.i })
     }
     const it = d.kind === 'local' ? o.recipe.local?.[d.i] : o.recipe.spots?.[d.i]
     if (!it) return
-    const cx = clamp01(x), cy = clamp01(y)
+    const q = d.off ? fromLocal({ x: local(e).x + d.off.x, y: local(e).y + d.off.y }) : { x, y }
+    const cx = clamp01(q.x), cy = clamp01(q.y)
     const px = (x - it.x) * vw, py = (y - it.y) * vh, dist = Math.hypot(px, py), E = it.e ?? 1
     const rad = ((it.a ?? 0) * Math.PI) / 180, ca = Math.cos(rad), sa = Math.sin(rad)
     let patch: Partial<Radial & Spot> = {}, text = ''
-    if (d.what === 'edge' || d.what === 'size') {
+    if (d.what === 'tap' && d.ti !== undefined && d.g) {
+      // a tap dot moves with the finger (relative); the selection refloods from its new place
+      const [tx0, ty0] = d.g, taps = [...((it as Radial).mask?.taps ?? [])]
+      taps[d.ti] = [clamp01(tx0 + x - d.ix!), clamp01(ty0 + y - d.iy!)]
+      patch = { mask: { ...(it as Radial).mask, taps } }
+    } else if ((d.what === 'g0' || d.what === 'g1' || d.what === 'gmid') && d.g) {
+      // a gradient's ends move with the finger (relative, so nothing hides under the thumb)
+      const ddx = x - d.ix!, ddy = y - d.iy!, [a0, b0, a1, b1] = d.g
+      const g: [number, number, number, number] = d.what === 'g0' ? [a0 + ddx, b0 + ddy, a1, b1] : d.what === 'g1' ? [a0, b0, a1 + ddx, b1 + ddy] : [a0 + ddx, b0 + ddy, a1 + ddx, b1 + ddy]
+      const c = g.map((v) => Math.min(1.5, Math.max(-0.5, v))) as [number, number, number, number]
+      patch = { mask: { ...(it as Radial).mask, grad: c }, x: clamp01((c[0] + c[2]) / 2), y: clamp01((c[1] + c[3]) / 2) }
+    } else if (d.what === 'edge' || d.what === 'size') {
       // The oval passes through the thumb; the handle stays at the thumb's angle.
       const u = px * ca + py * sa, v = -px * sa + py * ca, rr = Math.hypot(u / E, v) / long
       const r = d.kind === 'local' ? Math.min(1, Math.max(0.01, rr)) : Math.min(0.08, Math.max(0.003, rr))
@@ -514,7 +612,11 @@ export function RetouchOverlay(o: OverlayProps) {
     else if (d.kind === 'spot') {
       const sp = it as Spot
       patch = { x: cx, y: cy, sx: clamp01(sp.sx + (cx - sp.x)), sy: clamp01(sp.sy + (cy - sp.y)) }
-    } else patch = { x: cx, y: cy }
+    } else {
+      // match colour follows the centre as it moves, so the preview (and the red highlight) are right mid-drag
+      const l = it as Radial, s = o.sampler
+      patch = { x: cx, y: cy, ...(l.match && s ? { mc: centreColour(s.sample, s.w, s.h, cx, cy) } : {}) }
+    }
     const list = d.kind === 'local' ? 'local' : 'spots'
     o.update((rc) => ({ ...rc, [list]: ((rc[list] as Spot[]) ?? []).map((x2, j) => (j === d.i ? { ...x2, ...patch } : x2)) }))
     if (o.slim) tipAt(e, text)
@@ -534,6 +636,14 @@ export function RetouchOverlay(o: OverlayProps) {
       box.current?.releasePointerCapture?.(e.pointerId)
       return
     }
+    if (painting.current && (o.adding === 'paint' || o.adding === 'erase' || o.adding === 'smart')) {
+      const pts = painting.current.slice(0, 400)
+      painting.current = null
+      setLive(null)
+      const pa = { pts, r: o.brush.size / 100 / 2, soft: o.brush.soft, ...(o.adding === 'erase' ? { erase: true } : {}), ...(o.adding === 'smart' ? { smart: true } : {}) }
+      if (building !== null) setArea(building, (l) => ({ ...l, mask: { ...l.mask, paint: [...(l.mask?.paint ?? []), pa].slice(-MAX_AREA_PAINT) } }))
+      else if (o.adding !== 'erase') newArea({ x: pts[0][0], y: pts[0][1], r: 0.2, feather: 30, mask: { sens: 50, paint: [pa] } })
+    }
     if (painting.current) {
       const pts = painting.current.slice(0, 400)
       painting.current = null
@@ -541,17 +651,24 @@ export function RetouchOverlay(o: OverlayProps) {
       const stroke: Stroke = { pts, r: o.brush.size / 100 / 2, amount: (o.adding === 'burn' ? -1 : 1) * o.brush.strength, soft: o.brush.soft }
       const list = o.recipe.strokes ?? [], ss = session.current, cur = ss ? list[ss.i] : undefined
       if (ss && cur && ss.key === bkey && !cur.off && Math.sign(cur.amount) === Math.sign(stroke.amount) && (cur.more?.length ?? 0) < MAX_STROKE_PATHS)
-        o.update((r) => ({ ...r, strokes: (r.strokes ?? []).map((s, j) => (j === ss.i ? { ...s, more: [...(s.more ?? []), pts] } : s)) }))
+        (o.update((r) => ({ ...r, strokes: (r.strokes ?? []).map((s, j) => (j === ss.i ? { ...s, more: [...(s.more ?? []), pts] } : s)) })), setFlash(ss.i))
       else {
         session.current = { i: list.length, key: bkey }
         o.update((r) => ({ ...r, strokes: [...(r.strokes ?? []), stroke] }))
+        setFlash(list.length)
       }
     }
+    clearTimeout(holdT.current)
     const d = drag.current
     drag.current = null
     box.current?.releasePointerCapture?.(e.pointerId)
     setTip(null)
     if (d?.live) o.onActive?.(null)
+    // A gradient dropped with a tap (no drag): give it a length to start from.
+    if (d?.what === 'g1' && d.g && d.g[0] === d.g[2] && d.g[1] === d.g[3]) {
+      const l = o.recipe.local?.[d.i], g = l?.mask?.grad
+      if (g && Math.hypot((g[2] - g[0]) * vw, (g[3] - g[1]) * vh) < 12) setArea(d.i, (x) => ({ ...x, mask: { ...x.mask, grad: [g[0], g[1], g[0], Math.min(1.5, g[1] + 0.25)] } }))
+    }
     // A moved spot looks for a new source; a moved source keeps its place and just re-matches colour.
     const s = o.sampler
     if (d?.kind === 'local' && d.what === 'center' && d.live && s)
@@ -562,7 +679,7 @@ export function RetouchOverlay(o: OverlayProps) {
   return (
     <svg
       ref={box}
-      className={`rt-overlay ${o.adding ? 'adding' : ''} ${brushing ? 'brushing' : ''} ${o.auto && !o.adding ? 'auto' : ''} ${o.slim ? 'slim' : ''}`}
+      className={`rt-overlay ${o.adding ? 'adding' : ''} ${brushing ? 'brushing' : ''} ${o.auto && !o.adding ? 'auto' : ''} ${o.slim ? 'slim' : ''} ${o.pass ? 'pass' : ''}`}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -570,18 +687,20 @@ export function RetouchOverlay(o: OverlayProps) {
       onPointerLeave={() => setCursor(null)}
     >
       <g transform={`matrix(${M.join(' ')})`}>
+      <clipPath id="rt-photo"><rect x={0} y={0} width={vw} height={vh} /></clipPath>
       {size.cw > 0 &&
+        o.only !== 'areas' &&
         (o.recipe.strokes ?? []).map((s, i) => {
           const on = o.sel?.kind === 'stroke' && o.sel.i === i
           const marks = o.brush.marks !== false
-          if (!marks && !on) return null
+          if (!marks && !on && flash !== i) return null
           // With the marks hidden, the selected stroke is just its dashed path: its effect stays in view.
           return [s.pts, ...(s.more ?? [])].map((path, pi) => (
             <polyline
               key={`k${i}-${pi}`}
-              className={`rt-stroke ${s.amount > 0 ? 'dodge' : 'burn'} ${on && marks ? 'on' : ''}`}
+              className={`rt-stroke ${s.amount > 0 ? 'dodge' : 'burn'} ${on && marks ? 'on' : ''} ${flash === i && !marks ? 'flash' : ''}`}
               points={(path.length === 1 ? [path[0], path[0]] : path).map(([x, y]) => `${X(x)},${Y(y)}`).join(' ')}
-              strokeWidth={on && marks ? Math.max(2, s.r * 2 * long) : 1.5 / zf}
+              strokeWidth={(on && marks) || flash === i ? Math.max(2, s.r * 2 * long) : 1.5 / zf}
               onPointerDown={(e) => {
                 if (brushing || o.adding) return
                 e.stopPropagation()
@@ -598,8 +717,49 @@ export function RetouchOverlay(o: OverlayProps) {
         />
       )}
       {size.cw > 0 &&
+        o.only !== 'retouch' &&
         (o.recipe.local ?? []).map((l, i) => {
           const on = o.sel?.kind === 'local' && o.sel.i === i
+          const gr = l.mask?.grad
+          // a selection, brushed or gradient area has no ring: a dot where it was started picks it (tap only)
+          const pick = l.mask && !(on && (gr ? !o.adding : o.adding === 'select')) ? (
+            <g key={`l${i}`} className={`hd rt-pick ${on ? 'on' : ''} ${l.off ? 'off' : ''}`} onPointerDown={(e) => { if (brushing || o.adding) return; e.stopPropagation(); o.setSel({ kind: 'local', i }) }}>
+              <circle cx={X(l.x)} cy={Y(l.y)} r={20 / zf} className="hd-hit" />
+              <circle cx={X(l.x)} cy={Y(l.y)} r={6 / zf} className="pk" />
+              {gr ? <path d={`M${X(l.x) - 3.5 / zf},${Y(l.y)}h${7 / zf}`} className="pk-g" /> : <circle cx={X(l.x)} cy={Y(l.y)} r={2 / zf} className="pk-s" />}
+            </g>
+          ) : null
+          if (pick) return pick
+          if (gr)
+            return on && !o.adding ? (() => {
+              const P0 = { x: X(gr[0]), y: Y(gr[1]) }, P1 = { x: X(gr[2]), y: Y(gr[3]) }, dx = P1.x - P0.x, dy = P1.y - P0.y, L = Math.hypot(dx, dy) || 1
+              const nx = (-dy / L) * long * 2, ny = (dx / L) * long * 2
+              const across = (P: { x: number; y: number }, cls: string) => <line className={cls} x1={P.x - nx} y1={P.y - ny} x2={P.x + nx} y2={P.y + ny} />
+              return (
+                <g key={`l${i}`} className="rt-grad">
+                  <g clipPath="url(#rt-photo)">
+                    {across(P0, 'gl')}
+                    {across(P1, 'gl end')}
+                  </g>
+                  <line className="gc" x1={P0.x} y1={P0.y} x2={P1.x} y2={P1.y} />
+                  {handle(P0.x, P0.y, 'pin', { what: 'g0', kind: 'local', i }, 6)}
+                  {handle((P0.x + P1.x) / 2, (P0.y + P1.y) / 2, 'stretch', { what: 'gmid', kind: 'local', i }, 6)}
+                  {handle(P1.x, P1.y, 'edge', { what: 'g1', kind: 'local', i }, 6)}
+                </g>
+              )
+            })() : null
+          if (l.mask)
+            return on && o.adding === 'select' ? (
+              <g key={`l${i}`} className="rt-taps">
+                {(l.mask.taps ?? []).map(([tx, ty], n) => (
+                  <g key={n} className="hd" onPointerDown={start({ what: 'tap', kind: 'local', i, ti: n })}>
+                    <circle cx={X(tx)} cy={Y(ty)} r={20 / zf} className="hd-hit" />
+                    <circle cx={X(tx)} cy={Y(ty)} r={6 / zf} className="tp" />
+                    <circle cx={X(tx)} cy={Y(ty)} r={6 / zf} className="tp-ring" />
+                  </g>
+                ))}
+              </g>
+            ) : null
           const R = l.r * long, E = l.e ?? 1, ang = l.a ?? 0, rad = (ang * Math.PI) / 180, ca = Math.cos(rad), sa = Math.sin(rad)
           const cx = X(l.x), cy = Y(l.y), inner = 1 - (l.feather ?? 50) / 100
           const oval = (k: number, cls: string, d?: Grab) => (
@@ -619,6 +779,7 @@ export function RetouchOverlay(o: OverlayProps) {
           )
         })}
       {size.cw > 0 &&
+        o.only !== 'areas' &&
         (o.recipe.spots ?? []).map((s, i) => {
           const on = o.sel?.kind === 'spot' && o.sel.i === i
           const R = Math.max(4, s.r * long), E = s.e ?? 1, ang = s.a ?? 0, rad = (ang * Math.PI) / 180

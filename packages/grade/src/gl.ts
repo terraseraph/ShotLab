@@ -5,7 +5,7 @@
 //         [detail only] D -> small blur Bs (full size); D -> quarter size -> large blur Bl
 //         final: detail (sharpen, clarity, local blur) + vignette -> canvas
 import type { GeoView } from './geometry'
-import { DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, edgeMask, gridOf, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
+import { DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, edgeMask, gridOf, radialMask, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
 
 // Source image rows are top-first; flip once when reading it so every framebuffer after is upright GL-style.
 const VERT_FLIP = `#version 300 es
@@ -82,6 +82,9 @@ uniform sampler2D uDB; // dodge (r) and burn (g) masks
 uniform int uDBOn;
 // ShotLab tiles: this texture's place in the whole photo (x, y, w, h, normalised, y down). 0, 0, 1, 1 = the whole photo.
 uniform vec4 uTile;
+// An area's own grade (Prepared.rich): blended over the photo's grade (uBase, same size) by local uBlendI's weight.
+uniform sampler2D uBase;
+uniform int uBlendI;
 ${COMMON}
 
 float toSrgb(float v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
@@ -240,6 +243,7 @@ void main() {
   }
   o = clamp(o + wash, 0.0, 1.0);
   if ((uShow.x > 0.0 && uShow.x < 7.0) || uShow.x >= 15.0) o = mix(vec3(lum(o) * 0.22), o, clamp(showW, 0.0, 1.0));
+  if (uBlendI >= 0) o = mix(texelFetch(uBase, ivec2(gl_FragCoord.xy), 0).rgb, o, clamp(localW(uBlendI, p, src), 0.0, 1.0));
   outColor = vec4(o, 1.0);
 }`
 
@@ -344,6 +348,7 @@ uniform sampler2D uHl; // the large blur of the highlights only (halation)
 uniform int uDetail;
 uniform float uSharpen;
 uniform float uClarity;
+uniform float uLSharp[${MAX_LOCAL}]; // each area's extra sharpening
 uniform float uGlow;
 uniform float uHal;
 uniform float uFringe;
@@ -412,16 +417,17 @@ void main() {
     else if (uShow.x == 9.0) showW = clamp(length(c - bl) * 5.0 * mid0, 0.0, 1.0);
     else if (uShow.x == 10.0) showW = smoothstep(0.45, 0.95, lum(bl));
     else if (uShow.x == 12.0) showW = hal;
-    float cl = uClarity, blur = 0.0;
+    float cl = uClarity, blur = 0.0, shp = uSharpen;
     for (int i = 0; i < ${MAX_LOCAL}; i++) {
       if (i >= uLocalCount) break;
       float k = localW(i, img * uSize, src);
       vec4 e = uLocals[i * ${LV} + 2];
       cl += (e.x / 100.0) * k;
       blur += (e.y / 100.0) * k;
+      shp += uLSharp[i] * k;
     }
     float y = lum(c), mid = 1.0 - (2.0 * y - 1.0) * (2.0 * y - 1.0);
-    c += uSharpen * 1.5 * (c - bs) + cl * 0.8 * mid * (c - bl);
+    c += shp * 1.5 * (c - bs) + cl * 0.8 * mid * (c - bl);
     c = mix(c, bl, min(1.0, blur));
     if (uGlow > 0.0) {
       float k = uGlow * smoothstep(0.45, 0.95, lum(bl)) * 0.9;
@@ -517,7 +523,7 @@ export class GradeGL {
   private tone: WebGLTexture
   private db: WebGLTexture
   private dbOn = false
-  private targets: Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl' | 'hl', Target> | null = null
+  private targets: (Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl' | 'hl', Target> & { d2?: Target }) | null = null
   private size = { w: 0, h: 0 }
   private qDiv = 4
   // ShotLab tiles (see setTile / captureWholeBlur): null / whole-photo defaults draw exactly as before.
@@ -603,10 +609,11 @@ export class GradeGL {
       const o = i * LOCAL_STRIDE
       if (L[o + 23] < 0.5 || !this.edgeSrc) continue
       // all the mask depends on: position, radius, feather, invert, stretch, angle, match
-      const key = `${this.gridId}:${[0, 1, 2, 3, 4, 11, 15, 16, 17, 18, 19].map((j) => L[o + j]).join(',')}`
+      const key = `${this.gridId}:${[0, 1, 2, 3, 4, 11, 15, 16, 17, 18, 19].map((j) => L[o + j]).join(',')}${p.areas?.[i] ? JSON.stringify(p.areas[i]) : ''}`
       if (this.edgeKeys[i] === key) continue
       if (!this.grid) {
-        this.grid = gridOf(workingSampler(this.edgeSrc), this.edgeSrc.width, this.edgeSrc.height)
+        // 512 cells on the long side: fine enough for a selected area's edge, still quick to flood
+        this.grid = gridOf(workingSampler(this.edgeSrc), this.edgeSrc.width, this.edgeSrc.height, 512)
         this.edgeLayers(this.grid.w, this.grid.h)
       }
       let m = this.edgeCache.get(key)
@@ -620,6 +627,19 @@ export class GradeGL {
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, this.grid.w, this.grid.h, 1, gl.RED, gl.UNSIGNED_BYTE, m)
       this.edgeKeys[i] = key
     }
+  }
+
+  /** How strongly visible local `i` covers the point (u, v) of the photo (0..1, y down): its shape times its mask as last
+   *  cut (match colour left out). For picking an area by tapping it. */
+  areaWeight(p: Prepared, i: number, u: number, v: number): number {
+    if (i < 0 || i >= p.localCount) return 0
+    const { w, h } = this.size
+    let k = radialMask(p, i, u * w, v * h, w, h)
+    if (k > 0 && p.locals[i * LOCAL_STRIDE + 23] > 0.5) {
+      const m = this.edgeCache.get(this.edgeKeys[i] ?? ''), g = this.grid
+      k = m && g ? k * (m[Math.min(g.h - 1, Math.max(0, Math.floor(v * g.h))) * g.w + Math.min(g.w - 1, Math.max(0, Math.floor(u * g.w)))] / 255) : 0
+    }
+    return k
   }
 
   /** Dodge (R) and burn (G) masks, any size (they're soft), or null for none. */
@@ -767,8 +787,8 @@ export class GradeGL {
     this.releaseWholeBlur()
     this.setTile(null)
     this.setImage(small)
+    this.gradeAll(p)
     const t = this.targets!
-    this.gradePass(p, t.d)
     this.largeBlurs(p, Math.max(small.width, small.height))
     this.blWhole = t.bl
     this.hlWhole = t.hl
@@ -820,7 +840,7 @@ export class GradeGL {
     const gl = this.gl, t = this.targets, ws = this.whole ?? this.size, long = Math.max(ws.w, ws.h)
     // 0. noise reduction (ShotLab), then 1. grade
     const src = this.denoised(p, long)
-    this.gradePass(p, t.d, src)
+    this.gradeAll(p, src)
     // 2. blurred copies for detail (tiles share the whole photo's large blur)
     const bl = this.blWhole ?? t.bl, hl = this.hlWhole ?? t.hl
     if (p.detail) {
@@ -832,6 +852,7 @@ export class GradeGL {
     gl.useProgram(f)
     gl.uniform1i(this.loc(f, 'uDetail'), p.detail ? 1 : 0)
     gl.uniform1f(this.loc(f, 'uSharpen'), p.sharpen)
+    gl.uniform1fv(this.loc(f, 'uLSharp'), p.lsharp)
     gl.uniform1f(this.loc(f, 'uClarity'), p.clarity)
     gl.uniform1f(this.loc(f, 'uGlow'), p.glow)
     gl.uniform1f(this.loc(f, 'uHal'), p.halation)
@@ -917,7 +938,18 @@ export class GradeGL {
     return src
   }
 
-  private gradePass(p: Prepared, to: Target, src: WebGLTexture = this.img): void {
+  /** The photo's grade into the `d` target, then each area with its own grade (Prepared.rich) blended over it. */
+  private gradeAll(p: Prepared, src: WebGLTexture = this.img): void {
+    const t = this.targets!
+    this.gradePass(p, t.d, src)
+    for (const r of p.rich ?? []) {
+      const d2 = (t.d2 ??= this.target(t.d.w, t.d.h, this.deep && this.floatOK))
+      this.gradePass(r.p, d2, src, t.d, r.i)
+      ;[t.d, t.d2] = [d2, t.d]
+    }
+  }
+
+  private gradePass(p: Prepared, to: Target, src: WebGLTexture = this.img, base?: Target, blend = -1): void {
     const gl = this.gl
     const g = this.progs.grade
     this.updateEdges(p)
@@ -946,6 +978,10 @@ export class GradeGL {
     gl.bindTexture(gl.TEXTURE_2D, this.db)
     gl.uniform1i(this.loc(g, 'uDB'), 2)
     gl.uniform4fv(this.loc(g, 'uTile'), this.tileSrc)
+    gl.uniform1i(this.loc(g, 'uBlendI'), base ? blend : -1)
+    gl.activeTexture(gl.TEXTURE3)
+    gl.bindTexture(gl.TEXTURE_2D, base ? base.tex : this.db)
+    gl.uniform1i(this.loc(g, 'uBase'), 3)
     this.pass(g, to, [src], ['uImg'])
   }
 

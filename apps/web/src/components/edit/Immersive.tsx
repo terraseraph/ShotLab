@@ -57,7 +57,7 @@ const DESCRIBE: Record<string, string> = {
   vibrance: 'Livens muted colours, gentle on skin',
   saturation: 'Strength of every colour',
   sharpen: 'Crisper fine detail',
-  clarity: 'Punchier texture; below zero softens',
+  clarity: 'Midtone contrast: more definition; below zero softens',
   nrLuma: 'Smooths grain',
   nrColor: 'Removes coloured speckles',
   glow: 'Soft light blooming from the bright areas',
@@ -66,6 +66,7 @@ const DESCRIBE: Record<string, string> = {
   vignette: 'Darker (or lighter) corners',
   midpoint: 'How far in the vignette reaches',
   feather: 'How soft the edge is',
+  sens: 'How easily the selection stops at an edge',
   focus: 'Keep one tonal range in colour, sink the rest',
   focusDarken: 'How dark the rest goes',
   focusDesat: 'How grey the rest goes',
@@ -320,12 +321,32 @@ function Loupe({ p, x, y }: { p: DialParam; x: number; y: number }) {
 type DragState = { base: number; acc: number; last: number; y: number; fine: boolean }
 
 /** The curved slider across the bottom: the whole range; tap to jump, drag to slide, lift the thumb up for fine. */
+/** How far a slider's ruler swells around the knob: eased toward 1 while held, 0.4 at rest. */
+function useSwell(held: boolean): number {
+  const [amp, setAmp] = useState(0.4)
+  const ampRef = useRef(0.4)
+  useEffect(() => {
+    const to = held ? 1 : 0.4
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setAmp((ampRef.current = to))
+    let raf = 0
+    const go = (): void => {
+      const n = ampRef.current + (to - ampRef.current) * 0.18
+      ampRef.current = Math.abs(to - n) > 0.01 ? n : to
+      setAmp(ampRef.current)
+      if (ampRef.current !== to) raf = requestAnimationFrame(go)
+    }
+    raf = requestAnimationFrame(go)
+    return () => cancelAnimationFrame(raf)
+  }, [held])
+  return amp
+}
+
 function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const W = useWidth(box)
   const [drag, setDrag] = useState<DragState | null>(null)
   const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null)
-  const x0 = 30, x1 = Math.max(x0 + 1, W - 30), R = W * 1.25, cx = W / 2, cy = 16 + R
+  const x0 = 30, x1 = Math.max(x0 + 1, W - 30), R = W * 1.25, cx = W / 2, cy = 12 + R
   const yAt = (x: number): number => cy - Math.sqrt(Math.max(0, R * R - (x - cx) * (x - cx)))
   const xOf = (v: number): number => x0 + (x1 - x0) * ((v - p.min) / (p.max - p.min))
   const path = (a: number, b: number): string => {
@@ -335,6 +356,7 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
   }
   const reset = p.reset ?? 0, tr = stops(p), col = paramColour(p.key), xv = xOf(p.value), xz = xOf(reset)
   const id = `imtrk-${p.key}`
+  const amp = useSwell(!!drag)
   const down = (e: React.PointerEvent): void => {
     e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
@@ -359,7 +381,7 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
   return (
     <div className="ims-arc" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {W > 0 && (
-        <svg width={W} height={64} viewBox={`0 0 ${W} 64`}>
+        <svg width={W} height={70} viewBox={`0 0 ${W} 70`}>
           <defs>
             <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={x0} y1="0" x2={x1} y2="0">
               {(tr ?? ['#3a3a3e', '#3a3a3e']).map((c, i, a) => <stop key={i} offset={i / (a.length - 1)} stopColor={c} />)}
@@ -367,6 +389,15 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
           </defs>
           <path className="trk" d={path(x0, x1)} stroke={`url(#${id})`} opacity={tr ? 0.5 : 1} />
           {Math.abs(xv - xz) > 0.5 && <path className="trk" d={path(Math.min(xv, xz), Math.max(xv, xz))} stroke={tr ? `url(#${id})` : col} />}
+          {Array.from({ length: 41 }, (_, i) => {
+            // the ruler under the track (as the corner slider's): swells around the knob while held, lit from zero to it
+            const u = i / 40, x = x0 + (x1 - x0) * u, y = yAt(x), nx = (cx - x) / R, ny = (cy - y) / R, big = i % 10 === 0
+            const tv = (xv - x0) / (x1 - x0), tz = (xz - x0) / (x1 - x0), d = tv * 40 - i, bump = Math.exp((-d * d) / 42.25)
+            const r0 = 11, r1 = r0 + (big ? 8 : 5) + amp * 10 * bump
+            const lit = u >= Math.min(tv, tz) - 0.001 && u <= Math.max(tv, tz) + 0.001
+            const c = lit ? (tr ? tr[Math.round(u * (tr.length - 1))] : col) : undefined
+            return <line key={i} className={`rk ${big ? 'big' : ''} ${lit ? 'lit' : ''}`} style={c ? { stroke: c } : undefined} x1={x + nx * r0} y1={y + ny * r0} x2={x + nx * r1} y2={y + ny * r1} />
+          })}
           <line className="zt" x1={xz} y1={yAt(xz) - 11} x2={xz} y2={yAt(xz) + 11} />
           <text className="et" x={x0 - 4} y={yAt(x0) - 13} textAnchor="start">{fmtP(p, p.min)}</text>
           <text className="et" x={x1 + 4} y={yAt(x1) - 13} textAnchor="end">{fmtP(p, p.max)}</text>
@@ -380,16 +411,18 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
 
 /** The slider as a quarter circle round a bottom corner, by the thumb (low near the bar, high at the top). */
 function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left'; onDrag: (on: boolean) => void }) {
-  const R = Math.min(168, window.innerWidth * 0.45), S = R + 26
+  // tucked into the corner, thick enough to feel like a control, with a ruler along its inside
+  const R = Math.min(136, window.innerWidth * 0.36), S = R + 30
   const right = side === 'right'
   // the arc's centre is the panel's top corner; this box is the square above it
-  const C = { x: right ? S - 2 : 2, y: S - 2 }
+  const C = { x: right ? S - 10 : 10, y: S - 2 }
   const at = (t: number): { x: number; y: number; a: number } => { const a = right ? Math.PI + (t * Math.PI) / 2 : (-t * Math.PI) / 2; return { x: C.x + Math.cos(a) * R, y: C.y + Math.sin(a) * R, a } }
   const tOf = (x: number, y: number): number => { let a = Math.atan2(y - C.y, x - C.x); if (right) { if (a < 0) a += 2 * Math.PI; return (a - Math.PI) / (Math.PI / 2) } return -a / (Math.PI / 2) }
   const path = (t0: number, t1: number): string => { let d = ''; for (let i = 0; i <= 40; i++) { const q = at(t0 + (t1 - t0) * (i / 40)); d += `${i ? 'L' : 'M'}${q.x.toFixed(1)},${q.y.toFixed(1)}` } return d }
   const box = useRef<SVGSVGElement>(null)
   const [drag, setDrag] = useState<(DragState & { lastT: number }) | null>(null)
   const [loupe, setLoupe] = useState<{ x: number; y: number } | null>(null)
+  const amp = useSwell(!!drag)
   const reset = p.reset ?? 0, t = (p.value - p.min) / (p.max - p.min), tz = (reset - p.min) / (p.max - p.min)
   const tr = stops(p), col = paramColour(p.key), a0 = at(0), a1 = at(1), kv = at(t), zi = at(tz)
   const id = `imcrn-${p.key}`
@@ -427,6 +460,14 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
         <path className="hit" d={path(-0.05, 1.05)} />
         <path className="trk" d={path(0, 1)} stroke={`url(#${id})`} opacity={tr ? 0.55 : 1} />
         {Math.abs(t - tz) > 0.003 && <path className="trk" d={path(Math.min(t, tz), Math.max(t, tz))} stroke={tr ? `url(#${id})` : col} />}
+        {Array.from({ length: 41 }, (_, i) => {
+          // the ruler swells around the knob while it's held, and the ticks from zero to the knob take the track's colour
+          const u = i / 40, q = at(u), big = i % 10 === 0, d = t * 40 - i, bump = Math.exp((-d * d) / 42.25)
+          const r0 = R - 12, r1 = r0 - (big ? 10 : 6) - amp * 16 * bump
+          const lit = u >= Math.min(t, tz) - 0.001 && u <= Math.max(t, tz) + 0.001
+          const c = lit ? (tr ? tr[Math.round(u * (tr.length - 1))] : col) : undefined
+          return <line key={i} className={`rk ${big ? 'big' : ''} ${lit ? 'lit' : ''}`} style={c ? { stroke: c } : undefined} x1={C.x + Math.cos(q.a) * r0} y1={C.y + Math.sin(q.a) * r0} x2={C.x + Math.cos(q.a) * r1} y2={C.y + Math.sin(q.a) * r1} />
+        })}
         <line className="zt" x1={zi.x + Math.cos(zi.a) * 11} y1={zi.y + Math.sin(zi.a) * 11} x2={zi.x - Math.cos(zi.a) * 11} y2={zi.y - Math.sin(zi.a) * 11} />
         <circle className="knob" cx={kv.x} cy={kv.y} r={drag ? 15 : 12} stroke={col} />
       </svg>
@@ -436,7 +477,7 @@ function CornerSlider({ p, side, onDrag }: { p: DialParam; side: 'right' | 'left
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint }: {
+export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, disabled, labels, bar }: {
   group: ImGroupId
   onGroup: (g: ImGroupId | 'more') => void
   /** The chosen setting (slider groups). */
@@ -453,6 +494,11 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
   /** Groups with edits (a dot on their button). */
   dots: Partial<Record<ImGroupId, boolean>>
   hint?: string
+  /** Groups that don't apply right now (Areas: Looks, Retouch, Crop, AI work on the whole photo). */
+  disabled?: ImGroupId[]
+  labels?: Partial<Record<ImGroupId, string>>
+  /** Replaces the group bar (building a mask: Cancel / Done). */
+  bar?: ReactNode
 }) {
   const [step, setStep] = useState<{ x: number; y: number } | null>(null)
   useEffect(() => setStep(null), [p?.key])
@@ -466,15 +512,9 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
     const t = setTimeout(() => setDesc(null), 2600)
     return () => clearTimeout(t)
   }, [pk])
+  const descOn = !!desc && !panel && !step
   return (
     <div className="imb" onPointerDown={(e) => e.stopPropagation()}>
-      <AnimatePresence>
-        {desc && !panel && !step && (
-          <motion.p key={desc} className="imb-desc" initial={{ opacity: 0, transform: 'translate(-50%, 6px)' }} animate={{ opacity: 1, transform: 'translate(-50%, 0px)' }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
-            {desc}
-          </motion.p>
-        )}
-      </AnimatePresence>
       {p && pos !== 'center' && !panel && <CornerSlider p={p} side={pos} onDrag={onSlide} />}
       {panel ?? (
         <>
@@ -485,9 +525,10 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
             </button>
             {p ? (
               <>
-                <motion.span key={p.key} className="l" initial={{ opacity: 0, transform: 'translateY(4px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.18, ease: 'easeOut' }}>
+                {/* for a moment after choosing a setting: what it does, in place of its name (the strip still names it) */}
+                <motion.span key={descOn ? `d-${p.key}` : p.key} className={`l ${descOn ? 'desc' : ''}`} initial={{ opacity: 0, transform: 'translateY(4px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.18, ease: 'easeOut' }}>
                   <ParamIcon k={p.key} size={16} />
-                  {p.label}
+                  {descOn ? desc : p.label}
                 </motion.span>
                 <button
                   className={`v ${p.value !== (p.reset ?? 0) ? 'chg' : ''}`}
@@ -507,13 +548,13 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
           {!p && top && pos === 'center' && <div className="ims-arc" aria-hidden />}
         </>
       )}
-      <nav className="imb-bar" aria-label="Edit groups">
+      {bar ?? <nav className="imb-bar" aria-label="Edit groups">
         {IM_GROUPS.map((g) => (
           <span key={g.id} className="imb-gw">
-            <button className={g.id === group ? 'on' : ''} onClick={() => onGroup(g.id)} aria-pressed={g.id === group}>
+            <button onClick={() => onGroup(g.id)} aria-pressed={g.id === group} aria-disabled={disabled?.includes(g.id) || undefined} className={`${g.id === group ? 'on' : ''} ${disabled?.includes(g.id) ? 'dis' : ''}`}>
               {g.id === group && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
-              <Svg d={g.icon} />
-              {g.label}
+              <Svg d={g.id === 'effects' && labels?.effects ? 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 9v6M9 12h6' : g.icon} />
+              {labels?.[g.id] ?? g.label}
               {dots[g.id] && <i className="dot" />}
             </button>
             {g.id === 'looks' && <span className="sep" aria-hidden />}
@@ -526,7 +567,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
             {editCount > 0 && <b className="cnt">{editCount}</b>}
           </button>
         </span>
-      </nav>
+      </nav>}
       <AnimatePresence>{step && p && <Stepper key={p.key} p={p} x={step.x} y={step.y} onClose={() => setStep(null)} />}</AnimatePresence>
     </div>
   )

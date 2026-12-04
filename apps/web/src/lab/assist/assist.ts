@@ -5,7 +5,7 @@
  * (llm.ts) and saves the result like any other edit. Crop, rotation and AI Denoise belong to the photo and are never
  * changed by the AI.
  */
-import { BASE_JPEG, BASE_RAW, planSpot, prepare, snapSpot, type Radial, type Recipe, type Sampler, type Spot } from '@shotlab/grade'
+import { BASE_JPEG, BASE_RAW, centreColour, planSpot, prepare, snapSpot, type Radial, type Recipe, type Sampler, type Spot } from '@shotlab/grade'
 import { GradeGL, parseWorking, strokeMask } from '@shotlab/grade/gl'
 import { entry } from '../library'
 import * as edits from '../edits'
@@ -115,8 +115,30 @@ function annotate(c: CanvasRenderingContext2D, W: number, H: number, tools: Reci
     }
   }
   tools?.local?.forEach((l, i) => {
-    oval(l.x * W, l.y * H, l.r * long * (l.e ?? 1), l.r * long, l.a ?? 0, '#f2b134', l.invert ? [8, 5] : [])
-    label(l.x * W + 4, l.y * H - 4, `L${i + 1}`, '#f2b134', 12, true)
+    const m = l.mask
+    if (m?.grad) {
+      // a gradient: its start (solid) and end (dashed) points joined
+      const [x0, y0, x1, y1] = m.grad
+      c.save()
+      c.strokeStyle = '#f2b134'
+      c.lineWidth = 2
+      c.beginPath()
+      c.moveTo(x0 * W, y0 * H)
+      c.lineTo(x1 * W, y1 * H)
+      c.stroke()
+      c.restore()
+      oval(x0 * W, y0 * H, 5, 5, 0, '#f2b134', [])
+      oval(x1 * W, y1 * H, 5, 5, 0, '#f2b134', [3, 3])
+      label(x0 * W + 6, y0 * H - 6, `L${i + 1}`, '#f2b134', 12, true)
+    } else if (m) {
+      // a selection: its tap points
+      for (const [tx, ty] of m.taps ?? []) oval(tx * W, ty * H, 5, 5, 0, '#f2b134', [])
+      const [tx, ty] = m.taps?.[0] ?? [l.x, l.y]
+      label(tx * W + 6, ty * H - 6, `L${i + 1} (selection)`, '#f2b134', 12, true)
+    } else {
+      oval(l.x * W, l.y * H, l.r * long * (l.e ?? 1), l.r * long, l.a ?? 0, '#f2b134', l.invert ? [8, 5] : [])
+      label(l.x * W + 4, l.y * H - 4, `L${i + 1}`, '#f2b134', 12, true)
+    }
   })
   tools?.spots?.forEach((sp, i) => {
     const R = Math.max(4, sp.r * long)
@@ -178,6 +200,30 @@ async function planSpots(id: number, spots: Spot[] | undefined, keepUnfound = fa
   return out.length ? out : undefined
 }
 
+/** Areas from the model: match colour gets its target read from the photo, a selection or gradient its dot. */
+async function planLocals(id: number, local: Radial[] | undefined): Promise<Radial[] | undefined> {
+  if (!local?.length) return local
+  const needs = local.some((l) => l.match && !l.mc)
+  const img = needs ? await workingImage(id) : null
+  const sample: Sampler | null = img
+    ? (x, y, o) => {
+        const i = (Math.min(img.height - 1, Math.max(0, Math.floor(y))) * img.width + Math.min(img.width - 1, Math.max(0, Math.floor(x)))) * 3
+        o[0] = img.data[i]! / 65535
+        o[1] = img.data[i + 1]! / 65535
+        o[2] = img.data[i + 2]! / 65535
+      }
+    : null
+  return local.map((l) => {
+    let o = l
+    if (l.mask?.grad) {
+      const [x0, y0, x1, y1] = l.mask.grad
+      o = { ...o, x: Math.min(1, Math.max(0, (x0 + x1) / 2)), y: Math.min(1, Math.max(0, (y0 + y1) / 2)) }
+    } else if (l.mask?.taps?.length) o = { ...o, x: l.mask.taps[0][0], y: l.mask.taps[0][1] }
+    if (o.match && !o.mc && img && sample) o = { ...o, mc: centreColour(sample, img.width, img.height, o.x, o.y) }
+    return o
+  })
+}
+
 async function ctx(id: number) {
   return { stats: await statsOf(id), exif: exif(id), source: source(id) }
 }
@@ -210,7 +256,7 @@ export async function aiRetouch(id: number, o: { model?: string; note?: string; 
     vignette: t.vignette ?? cur.vignette,
     sharpen: t.sharpen ?? cur.sharpen,
     clarity: t.clarity ?? cur.clarity,
-    local: t.local,
+    local: await planLocals(id, t.local),
     spots: await planSpots(id, t.spots),
     strokes: t.strokes,
     reason: t.reason ?? cur.reason
@@ -256,7 +302,7 @@ export async function aiRefine(id: number, o: { model?: string; look?: string; n
   const kept = (r.recipe.spots ?? []).filter((s) => current.spots?.some((c) => same(c, s))).map((s) => current.spots!.find((c) => same(c, s))!)
   const fresh = await planSpots(id, (r.recipe.spots ?? []).filter((s) => !current.spots?.some((c) => same(c, s))))
   const spots = [...kept, ...(fresh ?? [])]
-  const after = { ...r.recipe, spots: spots.length ? spots : undefined }
+  const after = { ...r.recipe, spots: spots.length ? spots : undefined, local: await planLocals(id, r.recipe.local) }
   if (o.pins?.length) return withPins(id, after, o, r.recipe.reason ?? '')
   return save(id, after, r.model)
 }
@@ -283,11 +329,14 @@ async function withPins(id: number, rc: Recipe, o: { model?: string; note: strin
     const label = (t.label || p.note || t.tool).slice(0, 60)
     if (t.tool === 'spot') {
       newSpots.push({ x: p.x, y: p.y, r: num(t.r, 0.004, 0.06, 0.015), sx: p.x, sy: p.y, mode: t.mode === 'fill' ? 'fill' : undefined } as Spot)
-    } else if (t.tool === 'radial') {
-      if (local.length >= 12) return void done.push(`P${i + 1}: too many radials already`)
-      const l: Radial = { x: p.x, y: p.y, r: num(t.r, 0.02, 1, 0.12), feather: 65, label } as Radial
+    } else if (t.tool === 'radial' || t.tool === 'select') {
+      if (local.length >= 12) return void done.push(`P${i + 1}: too many areas already`)
+      const l: Radial =
+        t.tool === 'select'
+          ? ({ x: p.x, y: p.y, r: 0.2, feather: 30, label, mask: { taps: [[p.x, p.y]], sens: num(t.sens, 0, 100, 50) } } as Radial)
+          : ({ x: p.x, y: p.y, r: num(t.r, 0.02, 1, 0.12), feather: 65, label } as Radial)
       if (t.invert === true) l.invert = true
-      for (const [k, lo, hi] of [['exposure', -2, 2], ['temp', -100, 100], ['tint', -100, 100], ['saturation', -100, 100], ['clarity', -100, 100], ['blur', 0, 100], ['colour', 0, 100]] as const) {
+      for (const [k, lo, hi] of [['contrast', -100, 100], ['highlights', -100, 100], ['shadows', -100, 100], ['exposure', -2, 2], ['temp', -100, 100], ['tint', -100, 100], ['saturation', -100, 100], ['clarity', -100, 100], ['blur', 0, 100], ['colour', 0, 100]] as const) {
         const v = (t as unknown as Record<string, unknown>)[k]
         if (v !== undefined && Number.isFinite(Number(v)) && Number(v) !== 0) (l as unknown as Record<string, unknown>)[k] = num(v, lo, hi, 0)
       }
@@ -297,7 +346,7 @@ async function withPins(id: number, rc: Recipe, o: { model?: string; note: strin
       const r = num(t.r, 0.005, 0.1, 0.03), amt = num(t.amount, 10, 60, 30)
       strokes.push({ pts: [[Math.max(0, p.x - r * 0.6), p.y], [Math.min(1, p.x + r * 0.6), p.y]], r, amount: t.tool === 'burn' ? -amt : amt, soft: 80 })
     }
-    done.push(`P${i + 1}: ${t.tool === 'spot' ? 'spot fix' : t.tool}${label && label !== t.tool ? ` (${label})` : ''}`)
+    done.push(`P${i + 1}: ${t.tool === 'spot' ? 'spot fix' : t.tool === 'select' ? 'selected area' : t.tool}${label && label !== t.tool ? ` (${label})` : ''}`)
   })
   const planned = (await planSpots(id, newSpots, true)) ?? []
   const spots = [...(rc.spots ?? []), ...planned].slice(0, 24)

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  FLARE_AT, LOCAL_STRIDE, SHOW_MODES, applyPixel, centreColour, colourOnly, edgeMask, finishPixel, flareLight, fringeReach, gridOf, localMods, localTone,
+  FLARE_AT, LOCAL_STRIDE, SHOW_MODES, applyPixel, areaMask, areaRecipe, centreColour, colourOnly, edgeMask, finishPixel, flareLight, fringeReach, gridOf, localMods, localTone,
   localWeight, lookOf, prepare, sanitize, scaleLook, type Mods, type Radial, type Sampler
 } from './grade'
 
@@ -166,5 +166,77 @@ describe('dodge & burn sessions', () => {
     expect(burn.match(/<polyline/g)).toHaveLength(2)
     expect(burn).toContain('mix-blend-mode:plus-lighter')
     expect(burn).toContain(`stroke-opacity="${(0.4 / DB_STACK).toFixed(4)}"`)
+  })
+})
+
+describe('selected areas', () => {
+  // three vertical bands: dark | bright | dark, on a 60 x 20 grid
+  const g = gridOf(sampler((x) => (x < 20 || x >= 40 ? [0.02, 0.02, 0.02] : [0.6, 0.5, 0.4])), 60, 20, 60)
+  const at = (m: Uint8Array, x: number): number => m[10 * g.w + x] / 255
+
+  it('a tap fills its region up to the edges, a second tap adds another, erase cuts, invert flips', () => {
+    const one = areaMask({ taps: [[0.5, 0.5]], feather: 0 }, g)
+    expect(at(one, 30)).toBeGreaterThan(0.95)
+    expect(at(one, 5)).toBeLessThan(0.05)
+    const two = areaMask({ taps: [[0.5, 0.5], [0.05, 0.5]], feather: 0 }, g)
+    expect(at(two, 5)).toBeGreaterThan(0.95)
+    expect(at(two, 50)).toBeLessThan(0.05) // the right band was never tapped
+    const cut = areaMask({ taps: [[0.5, 0.5]], paint: [{ pts: [[0.5, 0], [0.5, 1]], r: 0.05, soft: 0, erase: true }], feather: 0 }, g)
+    expect(at(cut, 30)).toBeLessThan(0.05)
+    expect(at(cut, 24)).toBeGreaterThan(0.95)
+    expect(at(areaMask({ taps: [[0.5, 0.5]], feather: 0, invert: true }, g), 5)).toBeGreaterThan(0.95)
+  })
+
+  it('the smart brush keeps to what it started on', () => {
+    const across: [number, number][] = [[0.05, 0.5], [0.95, 0.5]]
+    const plain = areaMask({ paint: [{ pts: across, r: 0.08, soft: 0 }], feather: 0 }, g)
+    const smart = areaMask({ paint: [{ pts: across, r: 0.08, soft: 0, smart: true }], feather: 0 }, g)
+    expect(at(plain, 30)).toBeGreaterThan(0.95)
+    expect(at(smart, 5)).toBeGreaterThan(0.95) // started on the dark band
+    expect(at(smart, 30)).toBeLessThan(0.05) // the bright band is not like it
+    expect(at(smart, 50)).toBeGreaterThan(0.95) // the other dark band is
+  })
+
+  it('a gradient is full where it starts and gone where it ends, whatever the photo', () => {
+    const m = areaMask({ grad: [0.1, 0.5, 0.9, 0.5], feather: 0 }, g)
+    expect(at(m, 3)).toBeGreaterThan(0.95)
+    expect(at(m, 30)).toBeGreaterThan(0.3)
+    expect(at(m, 30)).toBeLessThan(0.7)
+    expect(at(m, 57)).toBeLessThan(0.05)
+    expect(sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, mask: { grad: [0, 0, 9, 'x'] } }] }).local![0].mask!.grad).toEqual([0, 0, 1.5, 0.5])
+  })
+
+  it('a selected area is everywhere its mask is: prepare turns on the mask layer and drops the circle', () => {
+    const [l] = sanitize({ local: [{ x: 0.2, y: 0.2, r: 0.1, edges: true, mask: { taps: [[0.5, 0.5], 'x'], sens: 300, paint: [{ pts: [[0, 0]], r: 9 }] } }] }).local!
+    expect(l.mask).toEqual({ taps: [[0.5, 0.5]], sens: 100, paint: [{ pts: [[0, 0]], r: 0.2, soft: 60 }] })
+    expect(l.edges).toBeUndefined()
+    const p = prepare({ local: [l] })
+    expect(p.locals[23]).toBe(1)
+    expect(p.areas?.[0]?.taps).toEqual([[0.5, 0.5]])
+    expect(localWeight(p, 0, 1, 1, 100, 100)).toBe(1)
+  })
+})
+
+describe('areas with the full controls', () => {
+  const look = { contrast: 40, saturation: -30, hsl: { red: { s: 20 } } }
+  it('sanitize keeps an area look (its look part only) and the extra controls', () => {
+    const [l] = sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, look: { id: 'noir', k: 150, rc: { ...look, exposure: 2, local: [{}] } }, adj: { whites: 30, blacks: 0, sharpen: 400, hsl: { blue: { l: -20 } } } }] }).local!
+    expect(l.look).toEqual({ id: 'noir', k: 100, rc: sanitize(look) })
+    expect(l.adj).toEqual({ whites: 30, sharpen: 100, hsl: { blue: { l: -20 } } })
+  })
+
+  it("an area's recipe: its look in place of the photo's, its extras on top, exposure and the areas kept", () => {
+    const area = { x: 0.5, y: 0.5, r: 0.2, look: { id: 'x', k: 50, rc: look }, adj: { whites: 20, hsl: { red: { s: 10 } } } }
+    const rc = areaRecipe({ exposure: 0.5, contrast: 10, whites: 5, local: [area] }, area)
+    expect(rc.exposure).toBe(0.5)
+    expect(rc.contrast).toBe(20) // the look at half strength replaces the photo's 10
+    expect(rc.saturation).toBe(-15)
+    expect(rc.whites).toBe(20) // the look has no whites (0) + the area's 20
+    expect(rc.hsl?.red).toEqual({ h: 0, s: 20, l: 0 }) // half the look's 20 + the area's 10
+    expect(rc.local?.[0].look).toBeUndefined()
+    const p = prepare({ local: [area, { x: 0.2, y: 0.2, r: 0.1, adj: { sharpen: 50 } }] })
+    expect(p.rich?.map((r) => r.i)).toEqual([0])
+    expect(p.lsharp[1]).toBe(0.5)
+    expect(p.detail).toBe(true)
   })
 })

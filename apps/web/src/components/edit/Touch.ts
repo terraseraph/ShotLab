@@ -30,7 +30,7 @@ interface Opts {
   /** Set while an adjustment is open (zoomed in too: one finger adjusts, two fingers zoom and pan). */
   swipe: () => SwipeSpec | null
   /** A single tap on the photo (not part of a double-tap). */
-  onTap?: () => void
+  onTap?: (cx: number, cy: number) => void
 }
 
 type G =
@@ -176,7 +176,8 @@ export function useTouchGestures(opts: Opts) {
         last.current = { t: now, x: e.clientX, y: e.clientY }
         // A single tap waits out the double-tap window.
         clearTimeout(tapTimer.current)
-        tapTimer.current = window.setTimeout(() => o.current.onTap?.(), 320)
+        const tx = e.clientX, ty = e.clientY
+        tapTimer.current = window.setTimeout(() => o.current.onTap?.(tx, ty), 320)
       }
     }
     return false

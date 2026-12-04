@@ -394,3 +394,148 @@
 .imd-panel .ep-sl-track input::-moz-range-thumb { width: 22px; height: 22px; }
 /* the setting's one-liner sits at the top of the photo, clear of the thumb, the corner slider and the strip's foot */
 .ed.im .imb-desc { position: fixed; top: calc(env(safe-area-inset-top) + 62px); bottom: auto; }
+/* Areas: the switch between editing the whole photo and an area, at the top of the photo */
+.im-scope { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; padding: 3px; border-radius: 999px; background: rgba(10, 10, 12, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08); isolation: isolate; }
+.im-scope button { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: rgba(255, 255, 255, 0.7); font: inherit; font-size: 13px; white-space: nowrap; }
+.im-scope button.on { color: #111; font-weight: 600; }
+.im-scope .hl { position: absolute; inset: 0; border-radius: 999px; background: var(--accent); }
+.im-scope button > span:not(.hl), .im-scope b { position: relative; }
+.im-scope b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: rgba(255, 255, 255, 0.16); font-size: 11px; line-height: 18px; text-align: center; }
+.im-scope button.on b { background: rgba(0, 0, 0, 0.18); }
+.ed.im .imb-desc { top: calc(env(safe-area-inset-top) + 62px); z-index: 30; background: rgba(10, 10, 12, 0.94); }
+.ed.im .ed-minimap { top: 52px; }
+.imb-bar button.dis { opacity: 0.28; }
+/* Areas: a swipe anywhere on the photo adjusts; only an area's handles and outline take a touch */
+.rt-overlay.pass { pointer-events: none; }
+@media (pointer: coarse) {
+  .rt-overlay.pass:not(.adding) .rt-radial .hit { pointer-events: stroke; stroke-width: 28; }
+}
+/* building a selected area: the taps so far, and Done */
+.rt-taps circle { fill: var(--accent); stroke: #111; stroke-width: 1.5; vector-effect: non-scaling-stroke; pointer-events: none; }
+.mt-tool.done { background: var(--accent); color: #111; font-weight: 600; }
+.mt-tool.done:disabled { opacity: 0.4; }
+/* the corner slider: a thicker track, a ruler on its inside */
+.ims-corner .trk { stroke-width: 16; }
+.ims-corner .rk { stroke: rgba(255, 255, 255, 0.38); stroke-width: 1.4; stroke-linecap: round; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); }
+.ims-corner .rk.big { stroke: rgba(255, 255, 255, 0.7); stroke-width: 2; }
+.ims-corner .rk.lit { stroke-width: 2.2; }
+.ims-corner .rk.big.lit { stroke-width: 2.6; }
+/* a selected gradient area: its start (solid) and end (dashed) lines across the photo */
+.rt-grad .gl { stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.8)); pointer-events: none; }
+.rt-grad .gl.end { stroke-dasharray: 6 5; opacity: 0.8; }
+.rt-grad .gc { stroke: rgba(255, 255, 255, 0.5); stroke-width: 1; vector-effect: non-scaling-stroke; pointer-events: none; }
+.imd-link small { margin-left: 8px; color: var(--fg-3, #8a867e); font-size: 12px; }
+.imd-link.off { opacity: 0.6; }
+/* the bottom slider matches the corner one: thick track, the swelling ruler under it */
+.ims-arc { height: 70px; }
+.ims-arc .trk { stroke-width: 16; }
+.ims-arc .rk { stroke: rgba(255, 255, 255, 0.38); stroke-width: 1.4; stroke-linecap: round; }
+.ims-arc .rk.big { stroke: rgba(255, 255, 255, 0.7); stroke-width: 2; }
+.ims-arc .rk.lit { stroke-width: 2.2; }
+/* the dot that picks a selection, brushed or gradient area */
+.rt-pick { cursor: pointer; }
+.rt-pick .pk { fill: rgba(10, 10, 12, 0.75); stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.rt-pick.on .pk { stroke: var(--accent); }
+.rt-pick.off { opacity: 0.45; }
+.rt-pick .pk-s { fill: #fff; }
+.rt-pick .pk-g { stroke: #fff; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+/* ---- Areas, phase 1 ---- */
+/* the switch steps aside (fades and shrinks a touch) while the setting's one-liner takes its place, and while a mask is built */
+.im-scope { transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.im-scope.away { opacity: 0; transform: translateX(-50%) scale(0.94); pointer-events: none; }
+.im-scope .nm { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.im-scope .chev { position: relative; margin-left: -2px; }
+/* the chosen setting keeps its name in the strip (you always know what a swipe changes); hidden only while dragging */
+.ims:not(.quiet) .ims-i.on .nm { width: var(--nmw, 96px); padding: 0 2px 0 13px; opacity: 1; }
+.ims.left:not(.quiet) .ims-i.on .nm { padding: 0 13px 0 2px; }
+/* building a mask: Cancel / name / Done in place of the group bar */
+.imb-maskbar { display: flex; align-items: center; gap: 8px; height: 58px; padding: 0 10px calc(env(safe-area-inset-bottom)); }
+.imb-maskbar span { flex: 1; text-align: center; font-size: 13px; color: var(--muted); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.imb-maskbar span b { color: var(--text); font-weight: 600; }
+.imb-maskbar button { height: 42px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+.imb-maskbar button.done { background: var(--accent); border-color: var(--accent); color: #111; font-weight: 600; }
+.mt-act.ic { width: 38px; padding: 0; display: inline-grid; place-items: center; }
+.mt-act.ic:disabled { opacity: 0.3; }
+/* a selection's tap dots: moved by dragging, removed by holding */
+.rt-taps .tp { fill: var(--accent); stroke: #111; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.rt-taps .tp-ring { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; animation: tp-ping 0.6s ease-out 1; }
+@keyframes tp-ping { from { transform: scale(1); opacity: 0.9; } to { transform: scale(4); opacity: 0; } }
+/* a dodge or burn stroke just painted shows for a moment, then fades */
+.rt-stroke.flash { stroke-dasharray: none; animation: db-flash 0.9s ease-out forwards; }
+@keyframes db-flash { from { opacity: 0.55; } to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .rt-taps .tp-ring { animation: none; opacity: 0; } .rt-stroke.flash { animation: none; opacity: 0.4; } .im-scope { transition: none; } }
+/* the Areas sheet */
+.ap { display: grid; gap: 8px; padding: 4px 2px 12px; }
+.ap-row { display: flex; align-items: center; gap: 4px; border-radius: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid transparent; }
+.ap-row.on { border-color: var(--accent); background: rgba(240, 180, 58, 0.08); }
+.ap-row.off { opacity: 0.55; }
+.ap-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 8px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; }
+.ap-main img, .ap-noimg { width: 52px; height: 52px; border-radius: 9px; object-fit: cover; background: #222; flex: none; }
+.ap-t { display: grid; gap: 3px; min-width: 0; }
+.ap-t b { font-size: 14px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ap-t small { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); }
+.ap-rename { flex: 1; min-width: 0; }
+.ap-rename input { width: 100%; height: 36px; border-radius: 9px; border: 1px solid var(--accent); background: #0c0c0e; color: var(--text); font: inherit; font-size: 14px; padding: 0 10px; }
+.ap-ic { width: 40px; height: 44px; display: grid; place-items: center; background: none; border: 0; color: var(--muted); flex: none; }
+.ap-ic.is-off { color: var(--faint); }
+.ap-new { height: 48px; border-radius: 14px; border: 1px dashed rgba(255, 255, 255, 0.28); background: none; color: var(--text); font: inherit; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.ap-new:disabled { opacity: 0.4; }
+.ap-back { justify-self: start; display: inline-flex; align-items: center; gap: 4px; height: 32px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; }
+.ap-lead { margin: 0 0 2px; font-size: 13px; color: var(--muted); }
+.ap-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ap-tile { display: grid; align-content: start; gap: 6px; padding: 14px 12px; min-height: 120px; border-radius: 16px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.03); color: var(--text); font: inherit; text-align: left; }
+.ap-tile:first-child { border-color: rgba(240, 180, 58, 0.5); background: rgba(240, 180, 58, 0.07); }
+.ap-tile .ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: rgba(255, 255, 255, 0.06); color: var(--accent); }
+.ap-tile b { font-size: 14px; }
+.ap-tile span:last-child { font-size: 12px; line-height: 1.35; color: var(--muted); }
+.ap-tile:active { transform: scale(0.98); }
+.imb-maskbar .mid { display: flex; justify-content: center; gap: 6px; }
+.imb-maskbar .ic { width: 44px; padding: 0; justify-content: center; }
+.imb-maskbar .ic:disabled { opacity: 0.3; }
+.im-masktitle { position: absolute; top: 8px; left: 50%; z-index: 5; padding: 0 16px; height: 36px; display: flex; align-items: center; border-radius: 999px; background: rgba(10, 10, 12, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(240, 180, 58, 0.45); color: var(--muted); font-size: 13px; white-space: nowrap; pointer-events: none; }
+.im-masktitle b { color: var(--text); font-weight: 600; margin-right: 4px; }
+.im-masktitle { transition: opacity 0.18s ease; }
+.im-masktitle.away { opacity: 0 !important; }
+.ap-row { flex-wrap: wrap; }
+.ap-ic.is-on { color: var(--accent); }
+.ap-acts { flex-basis: 100%; display: flex; gap: 6px; padding: 0 8px 10px 72px; flex-wrap: wrap; }
+.ap-acts button { height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; font-size: 13px; }
+.ap-acts button.bad { color: #ff8a8a; }
+.ap-acts button:disabled { opacity: 0.4; }
+/* an area's look */
+.al { display: grid; gap: 10px; padding-bottom: 12px; }
+.al-none { justify-self: start; height: 34px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--line-2); background: none; color: var(--text); font: inherit; font-size: 13px; }
+.al-none.on, .al-chip.on { border-color: var(--accent); color: var(--accent); background: rgba(240, 180, 58, 0.08); }
+.al-g h4 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.al-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.al-chip { flex: none; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; font-size: 13px; white-space: nowrap; }
+.al-k { position: sticky; bottom: 0; padding: 10px 0 4px; background: #101012; }
+/* the desktop's Areas panel */
+.ar { display: grid; gap: 12px; }
+.ar .ap { padding: 0; }
+.ar .ap-main img, .ar .ap-noimg { width: 44px; height: 44px; }
+.ar .ap-tile { min-height: 0; padding: 10px; }
+.ar-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.ar-mask { display: grid; gap: 10px; padding: 12px; border-radius: 12px; border: 1px solid rgba(240, 180, 58, 0.45); background: rgba(240, 180, 58, 0.05); }
+.ar-mask-h { margin: 0; font-size: 13px; color: var(--muted); }
+.ar-mask-h b { color: var(--text); }
+.ar-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ar-tools .mt-tool { justify-content: flex-start; }
+.ar-mask-b { display: flex; gap: 6px; }
+.ar-mask-b .tb { flex: 1; justify-content: center; }
+.ar-mask-b .tb.primary { flex: 1.4; }
+/* the readout's one-liner: what the chosen setting does */
+.imb-read .l.desc { font-size: 12px; line-height: 1.25; color: var(--muted); white-space: normal; max-width: 210px; text-align: left; }
+/* area look cards: the area with that look */
+.al-card { flex: none; width: 84px; display: grid; gap: 4px; padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11.5px; text-align: center; }
+.al-card img, .al-card .al-ph { width: 84px; height: 84px; border-radius: 12px; object-fit: cover; background: #1c1c20; border: 2px solid transparent; box-sizing: border-box; display: block; }
+.al-card.on { color: var(--accent); }
+.al-card.on img { border-color: var(--accent); }
+.al-card span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* the desktop panel stays inside its column */
+.ar { min-width: 0; width: 100%; box-sizing: border-box; }
+.ar > * { min-width: 0; }
+.ar .ap, .ar .ap-row, .ar .ap-new { box-sizing: border-box; max-width: 100%; }
+.al, .al > *, .al-g { min-width: 0; }
+.al-g .hs { min-width: 0; max-width: 100%; }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Shot } from '@shared/types'
-import { BASE_JPEG, BASE_RAW, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
+import { BASE_JPEG, BASE_RAW, MAX_LOCAL, centreColour, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type AreaMask, type Radial, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
 import { api, aiEnabled, desktop, type AiState, type GradeJob, type GradeState, type Preset, type Version, type VideoState } from '../api'
 import { GradeGL, parseWorking, strokeMask, workingSampler, type Working } from '../grade/gl'
 import { Icon } from './Icon'
@@ -13,6 +13,7 @@ import { LooksPanel, withVignette, type AiLook, type WB } from './edit/LooksPane
 import { LOOKS, TONES, type Tone } from '@shared/looks'
 import { DEFAULT_KIND, EditsPanel, SaveKind, type PresetKind } from './edit/EditsPanel'
 import { RetouchOverlay, RetouchPanel, type Adding, type Brush, type Sel } from './edit/Retouch'
+import { AreaLooks, AreaPicker, MaskBar, MaskTitle, MaskTools, areaEdits, areaKind, areaName, nextAreaName, useMaskThumbs } from './edit/Areas'
 import { Bulk } from './edit/Bulk'
 import { MiniMap } from './edit/MiniMap'
 import { VideoBar } from './edit/VideoBar'
@@ -78,13 +79,15 @@ const store = {
   }
 }
 
-type Tool = 'looks' | 'light' | 'colour' | 'detail' | 'local' | 'crop' | 'edits' | 'export' | 'ai'
+type Tool = 'looks' | 'light' | 'colour' | 'detail' | 'areas' | 'local' | 'crop' | 'edits' | 'export' | 'ai'
 const TOOLS: { id: Tool; label: string; icon: string }[] = [
   { id: 'looks', label: 'Looks', icon: 'M4 6h11v11H4zM9 3h11v11' },
   { id: 'light', label: 'Light', icon: 'M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
   { id: 'colour', label: 'Colour', icon: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z' },
   { id: 'detail', label: 'Detail', icon: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4' },
-  { id: 'local', label: 'Local', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
+  // ShotLab: Areas (desktop): parts of the photo with their own adjustments; Local keeps retouching there
+  { id: 'areas', label: 'Areas', icon: 'M5 3l14 8-6 2-2 6zM3 21h18' },
+  { id: 'local', label: 'Retouch', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
   // ShotLab
   { id: 'crop', label: 'Crop', icon: 'M7 3v14h14M3 7h14v14' },
   { id: 'edits', label: 'Edits', icon: 'M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10' },
@@ -103,7 +106,7 @@ const IM_HIST_KEY = 'shotlab.edit.imHistogram'
 // AI Denoise is suggested (a glowing button) on high-ISO RAWs until it's pressed once for that photo.
 const DN_SEEN_KEY = 'shotlab.edit.denoiseSeen'
 const DN_ISO = 3200
-const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', local: 'Local adjustments', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'AI' }
+const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', areas: 'Areas', local: 'Retouch', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'AI' }
 
 const pm = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 const TEMP_TRACK = 'linear-gradient(90deg,#4a7fd4,#d8d8d8,#e3b23c)'
@@ -182,7 +185,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [sel, setSel] = useState<Sel>(null)
   const [adding, setAdding] = useState<Adding>(null)
   // Dodge & burn marks start hidden: the photo shows the effect, not a tangle of lines (the eye / M shows them).
-  const [brush, setBrush] = useState<Brush>({ size: 3, strength: 30, soft: 60, marks: false })
+  const [brush0, setBrush0] = useState<Brush>({ size: 3, strength: 30, soft: 60, marks: false })
+  // Painting a mask gets its own, bigger brush (a 3% dodge brush is a thin line on an arm).
+  const [maskBrush, setMaskBrush] = useState<Brush>({ size: 9, strength: 30, soft: 60, marks: false })
+  const maskPainting = adding === 'smart' || adding === 'paint' || adding === 'erase'
+  const brush = maskPainting ? maskBrush : brush0
+  const setBrush = maskPainting ? setMaskBrush : setBrush0
   // ShotLab: phones: "More" opens a tool's full panel instead of the quick chips + ruler; the Local tool's selected parameter.
   const [more, setMore] = useState(false)
   // ShotLab: the new phone editor (see edit/Immersive): which group, which setting in each, which drawer is open,
@@ -195,8 +203,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const im = mobile && phoneUi === 'new'
   const [imGroup, setImGroup] = useState<ImGroupId>('light')
   const [imSel, setImSel] = useState<Record<SliderGroup, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow' })
-  const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai' | 'colour' | 'export'>(null)
-  const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'center'); return v === 'right' || v === 'left' ? v : 'center' })
+  const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai' | 'colour' | 'export' | 'areas' | 'newarea' | 'arealook'>(null)
+  const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'right'); return v === 'center' || v === 'left' ? v : 'right' })
   const [imSliding, setImSliding] = useState(false)
   const [imMore, setImMore] = useState(false)
   // A tap on the photo dims the strip and the Edits button; choosing a group or a setting brings them back.
@@ -221,6 +229,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const closeTip = useCallback(() => setImTip(false), [])
   useEffect(() => setImDim(false), [imGroup, imSel])
   const offVals = useRef<Record<string, number>>({})
+  // Areas: the bar, strip and gestures edit the selected area (a local) instead of the whole photo.
+  const [areaMode, setAreaMode] = useState(false)
+  const areaOff = useRef<Record<number, Record<string, number>>>({})
   const [, bumpOff] = useState(0)
   const [localParam, setLocalParam] = useState('exposure')
   const [maskVer, setMaskVer] = useState(0)
@@ -684,8 +695,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       : [])
   ]
   // ShotLab: the new phone editor's groups. Moving a setting by hand forgets it was "switched off".
-  const imWrap = (p: DialParam): DialParam => ({ ...p, onChange: (v) => { delete offVals.current[p.key]; p.onChange(v) } })
-  const imParams: Record<SliderGroup, DialParam[]> = {
+  const imLocal = localTool({ brush, setBrush, sampler, recipe, update, sel, setSel, adding, setAdding, noLocal: im })
+  const areasOn = im ? areaMode : !mobile && tool === 'areas'
+  const areaI = areasOn && sel?.kind === 'local' && recipe.local?.[sel.i] ? sel.i : null
+  const areaThumbs = useMaskThumbs((im && imDrawer === 'areas') || (!mobile && tool === 'areas') ? recipe.local ?? [] : [], sampler)
+  // building a selected area: taps select, the brush adds or erases (the photo takes one finger; no swipes)
+  const areaBuilding = areasOn && (adding === 'select' || adding === 'paint' || adding === 'erase' || adding === 'smart')
+  const imOff = (): Record<string, number> => (areaI !== null ? (areaOff.current[areaI] ??= {}) : offVals.current)
+  const imWrap = (p: DialParam): DialParam => ({ ...p, onChange: (v) => { delete imOff()[p.key]; p.onChange(v) } })
+  const imWhole: Record<SliderGroup, DialParam[]> = {
     light: params.light.map(imWrap),
     colour: params.colour.map(imWrap),
     detail: params.detail.filter((p) => ['sharpen', 'clarity', 'nrLuma', 'nrColor'].includes(p.key)).map(imWrap),
@@ -696,14 +714,44 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       ...focusParams
     ].map(imWrap)
   }
+  // Every area setting's eye shows the area itself in red (what any of them affects); not for a hidden area.
+  const areaEye = areaI !== null && !recipe.local?.[areaI]?.off ? eyeFor(11, (recipe.local ?? []).slice(0, areaI).filter((x) => !x.off).length, `area-${areaI}`) : undefined
+  // The area's extra controls (the ones only a full grade or the final pass has): whites, blacks, vibrance, sharpen.
+  const areaL = areaI !== null ? recipe.local![areaI] : null
+  const setArea = (patch: (l: Radial) => Partial<Radial>): void => {
+    if (areaI === null) return
+    update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === areaI ? { ...l, ...patch(l) } : l)) }))
+  }
+  const setAdj = (patch: NonNullable<Radial['adj']>): void =>
+    setArea((l) => {
+      const a = { ...l.adj, ...patch }
+      for (const k of Object.keys(a) as (keyof typeof a)[]) if (a[k] === undefined || a[k] === 0) delete a[k]
+      return { adj: Object.keys(a).length ? a : undefined }
+    })
+  const adjP = (key: 'whites' | 'blacks' | 'vibrance' | 'sharpen', label: string, min = -100): DialParam => ({
+    key, label, value: areaL?.adj?.[key] ?? 0, min, max: 100, onChange: (v) => setAdj({ [key]: v || undefined })
+  })
+  const areaAll = areaL ? [...imLocal.params, adjP('whites', 'Whites'), adjP('blacks', 'Blacks'), adjP('vibrance', 'Vibrance'), adjP('sharpen', 'Sharpen', 0)] : []
+  // An area's settings in the same groups as the whole photo's (Effects becomes Shape); its Wash hue only with a wash.
+  const areaGroup = (keys: string[]): DialParam[] =>
+    keys
+      .flatMap((k) => areaAll.filter((p) => p.key === k))
+      .filter((p) => p.key !== 'hue' || recipe.local?.[areaI ?? 0]?.colour)
+      .map((p) => imWrap({ ...p, ...(p.key === 'hue' || p.key === 'angle' ? { sub: true } : {}), ...(areaEye ? { eye: areaEye } : {}) }))
+  const imParams: Record<SliderGroup, DialParam[]> =
+    areaI !== null
+      ? { light: areaGroup(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks']), colour: areaGroup(['temp', 'tint', 'vibrance', 'saturation', 'wash', 'hue', 'match']), detail: areaGroup(['sharpen', 'clarity', 'blur']), effects: areaGroup(['size', 'sens', 'feather', 'stretch', 'angle']) }
+      : areaMode
+        ? { light: [], colour: [], detail: [], effects: [] }
+        : imWhole
   const isSliderGroup = (g: ImGroupId): g is SliderGroup => (SLIDER_GROUPS as string[]).includes(g)
   const imSelOf = (g: SliderGroup): string => (imParams[g].some((p) => p.key === imSel[g]) ? imSel[g] : imParams[g][0]?.key ?? '')
   const imCurP = isSliderGroup(imGroup) ? imParams[imGroup].find((p) => p.key === imSelOf(imGroup)) ?? null : null
   /** A second tap on the chosen setting: off (back to its reset value), and on again (to the value it had). */
   const imToggle = (key: string): void => {
-    const raw = [...params.light, ...params.colour, ...params.detail].find((p) => p.key === key)
+    const raw = (areaI !== null ? areaAll : [...params.light, ...params.colour, ...params.detail]).find((p) => p.key === key)
     if (!raw) return
-    const r = raw.reset ?? 0, off = offVals.current
+    const r = raw.reset ?? 0, off = imOff()
     if (raw.value !== r) {
       off[key] = raw.value
       raw.onChange(r)
@@ -722,7 +770,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     light: params.light.filter((x) => x.value !== (x.reset ?? 0)).length,
     colour: params.colour.filter((x) => x.value !== 0).length + Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length,
     detail: (recipe.sharpen ? 1 : 0) + (recipe.clarity ? 1 : 0) + (recipe.glow ? 1 : 0) + (recipe.halation ? 1 : 0) + (recipe.fringe ? 1 : 0) + (recipe.flare ? 1 : 0) + (recipe.vignette?.amount ? 1 : 0) + (recipe.focus ? 1 : 0) + (dn.luma !== dnBase.luma ? 1 : 0) + (dn.color !== dnBase.color ? 1 : 0),
-    local: (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0),
+    local: (mobile ? recipe.local?.length ?? 0 : 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0),
+    areas: recipe.local?.length ?? 0,
     crop: (['rot', 'flipH', 'flipV', 'angle', 'crop'] as const).filter((k) => recipe.geometry?.[k]).length,
     edits: 0,
     export: 0,
@@ -740,7 +789,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       if (t === 'light') for (const k of ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'] as const) delete n[k]
       if (t === 'colour') for (const k of ['temp', 'tint', 'vibrance', 'saturation', 'hsl', 'grade'] as const) delete n[k]
       if (t === 'detail') for (const k of ['sharpen', 'clarity', 'glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY', 'vignette', 'focus', 'denoise'] as const) delete n[k]
-      if (t === 'local') for (const k of ['local', 'spots', 'strokes'] as const) delete n[k]
+      if (t === 'local') for (const k of mobile ? (['local', 'spots', 'strokes'] as const) : (['spots', 'strokes'] as const)) delete n[k]
+      if (t === 'areas') delete n.local
       if (t === 'crop') delete n.geometry
       return n
     })
@@ -1213,7 +1263,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       if (e.key === 'z' || e.key === 'Z') return (zoomRef.current.toggle(), stop())
       if (e.key === '=' || e.key === '+') return (zoomRef.current.step(1.5), stop())
       if (e.key === '-' || e.key === '_') return (zoomRef.current.step(1 / 1.5), stop())
-      if ((e.key === 'm' || e.key === 'M') && k.tool === 'local') return (setBrush((b) => ({ ...b, marks: b.marks === false })), stop())
+      if ((e.key === 'm' || e.key === 'M') && k.tool === 'local') return (setBrush0((b) => ({ ...b, marks: b.marks === false })), stop())
       if (e.key === 'a' || e.key === 'A') return (aiBar.current?.focus(), stop())
       if (e.key === 'Escape' && k.picking) return (setPicking(false), stop())
       if (e.key === 'Escape' && k.pointing) return (setPointing(false), setPinEdit(null), stop())
@@ -1305,9 +1355,16 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     setZoom,
     clampZoom,
     stage: () => stage.current,
-    canDoubleTap: () => !picking && !pointing && tool !== 'crop' && !(tool === 'local' && adding),
-    onTap: () => {
-      if (im && isSliderGroup(imGroup) && !imDrawer) setImDim((d) => !d)
+    canDoubleTap: () => !picking && !pointing && tool !== 'crop' && !((tool === 'local' || tool === 'areas') && adding),
+    onTap: (cx, cy) => {
+      if (im && areaMode && !adding && !imDrawer) {
+        const i = areaAt(cx, cy)
+        if (i !== null) {
+          if (i !== areaI) navigator.vibrate?.(8)
+          return setSel({ kind: 'local', i })
+        }
+      }
+      if (im && isSliderGroup(imGroup) && !imDrawer && !adding) setImDim((d) => !d)
     },
     onDoubleTap: (cx, cy) => {
       if (zoom.s > 1.001) return setZoom({ s: 1, x: 0, y: 0 })
@@ -1319,10 +1376,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     swipe: () => {
       if (im) {
         const g = imGroup
-        if (imDrawer || picking || pointing) return null
+        if (imDrawer || picking || pointing || areaBuilding) return null
         // Retouch: a swipe on the photo adjusts the selected spot, local or stroke (not while placing or painting).
         if (g === 'retouch') return !adding && imLocal.params.length ? { params: imLocal.params, sel: imLocalP?.key ?? '', setSel: setLocalParam } : null
-        if (!isSliderGroup(g)) return null
+        if (!isSliderGroup(g) || !imParams[g].length) return null
         return { params: imParams[g], sel: imSelOf(g), setSel: (k) => (setShow(null), setImSel((s) => ({ ...s, [g]: k }))) }
       }
       return swipeTool && !more && !picking && !pointing ? { params: params[swipeTool], sel: dialSel[swipeTool], setSel: (k) => (setShow(null), setDialSel((s) => ({ ...s, [swipeTool]: k }))) } : null
@@ -1335,10 +1392,146 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // ShotLab: the new phone editor keeps the classic tool state in step (the Crop and Retouch overlays, the geometry view).
   useEffect(() => {
     if (!im) return
-    const t: Tool = imGroup === 'retouch' ? 'local' : imGroup === 'crop' ? 'crop' : imGroup === 'light' ? 'light' : imGroup === 'colour' ? 'colour' : 'detail'
+    const t: Tool = imGroup === 'retouch' || areaMode ? 'local' : imGroup === 'crop' ? 'crop' : imGroup === 'light' ? 'light' : imGroup === 'colour' ? 'colour' : 'detail'
     if (tool !== t) setTool(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [im, imGroup])
+  }, [im, imGroup, areaMode])
+  useEffect(() => {
+    if (!im) setAreaMode(false)
+  }, [im])
+  useEffect(() => {
+    if (!mobile && tool !== 'areas' && tool !== 'local') setAdding(null)
+    if (!mobile && (tool === 'areas' ? sel?.kind !== 'local' : tool === 'local' && sel?.kind === 'local')) setSel(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tool])
+  const buildShow = areaBuilding && sel?.kind === 'local' && recipe.local?.[sel.i] && !recipe.local[sel.i].off ? (recipe.local ?? []).slice(0, sel.i).filter((x) => !x.off).length : -1
+  // the red mask stays on for the whole of mask mode (a finished drag clears its own highlight: put it back)
+  const showGone = !show
+  useEffect(() => {
+    if (buildShow >= 0) setShow({ mode: 11, hue: buildShow, label: 'local-area' })
+    else setShow((s) => (s?.mode === 11 ? null : s))
+  }, [buildShow, showGone])
+  // an area's eye goes off when another area (or none) is picked
+  useEffect(() => setShow((s) => (s?.label.startsWith('area-') && s.label !== `area-${areaI}` ? null : s)), [areaI])
+  /** Whole photo or Areas. Areas opens on the last area, or ready to place the first one. */
+  const setScope = (on: boolean): void => {
+    setAreaMode(on)
+    setAdding(null)
+    setShow(null)
+    if (!on) return setSel(null)
+    if (!isSliderGroup(imGroup)) setImGroup('light')
+    const n = recipe.local?.length ?? 0
+    if (n) {
+      setSel({ kind: 'local', i: Math.min(n - 1, sel?.kind === 'local' ? sel.i : n - 1) })
+      // with a few areas, show them to choose from rather than guessing which
+      if (n > 1) setImDrawer('areas')
+    } else {
+      setSel(null)
+      setImDrawer('newarea')
+    }
+  }
+  /** The area under a tap on the photo (screen point): the strongest weight there, the last on top; null for none. */
+  const areaAt = (cx: number, cy: number): number | null => {
+    const c = canvas.current, ls = recipe.local ?? []
+    if (!c || !work || !ls.length) return null
+    const box = c.getBoundingClientRect(), a = c.width / c.height
+    const dw = box.width / box.height > a ? box.height * a : box.width, dh = dw / a
+    let u = (cx - box.left - (box.width - dw) / 2) / dw, v = (cy - box.top - (box.height - dh) / 2) / dh
+    if (u < 0 || v < 0 || u > 1 || v > 1) return null
+    if (geo) {
+      const m = geo.m
+      ;[u, v] = [m[0] * u + m[3] * v + m[6], m[1] * u + m[4] * v + m[7]]
+    }
+    let best: number | null = null, bw = 0.3
+    ls.forEach((l, i) => {
+      if (l.off) return
+      const vi = ls.slice(0, i).filter((x) => !x.off).length
+      const w = glRef.current?.areaWeight(prepared, vi, u, v) ?? 0
+      if (w >= bw) [best, bw] = [i, w]
+    })
+    return best
+  }
+  /** Start a new area: brushes and taps go into mask mode, a radial lands in the middle, a gradient waits for a drag. */
+  const newArea = (how: 'smart' | 'select' | 'radial' | 'gradient'): void => {
+    setImDrawer(null)
+    setAreaMode(true)
+    if (!isSliderGroup(imGroup)) setImGroup('light')
+    setSel(null)
+    if (how === 'radial') {
+      const ls = recipe.local ?? [], mc = sampler ? centreColour(sampler.sample, sampler.w, sampler.h, 0.5, 0.5) : undefined
+      update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.5, r: 0.2, feather: 60, label: nextAreaName('Radial', ls), ...(mc && { match: 50, mc }) }] }))
+      setSel({ kind: 'local', i: ls.length })
+      setAdding(null)
+    } else setAdding(how)
+  }
+  // Mask mode: what the area was when it began (Cancel puts it back; a new area is removed), and its own undo / redo.
+  const maskS = useRef<{ i: number | null; before?: AreaMask; n0: number } | null>(null)
+  const maskPast = useRef<(AreaMask | undefined)[]>([])
+  const maskFuture = useRef<(AreaMask | undefined)[]>([])
+  const maskLast = useRef<string | undefined>(undefined)
+  const maskApplying = useRef(false)
+  const [, bumpMask] = useState(0)
+  const buildI = areaBuilding && sel?.kind === 'local' && recipe.local?.[sel.i] ? sel.i : null
+  const buildMask = buildI !== null ? recipe.local![buildI].mask : undefined
+  useEffect(() => {
+    if (!areaBuilding) {
+      maskS.current = null
+      return
+    }
+    if (!maskS.current) {
+      maskS.current = { i: buildI, before: buildMask, n0: recipe.local?.length ?? 0 }
+      maskPast.current = []
+      maskFuture.current = []
+      maskLast.current = JSON.stringify(buildMask ?? null)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [areaBuilding])
+  const maskKey = JSON.stringify(buildMask ?? null)
+  useEffect(() => {
+    if (!areaBuilding || !maskS.current) return
+    if (maskApplying.current) {
+      maskApplying.current = false
+      maskLast.current = maskKey
+      return
+    }
+    if (maskLast.current !== maskKey) {
+      maskPast.current.push(maskLast.current ? (JSON.parse(maskLast.current) as AreaMask | null) ?? undefined : undefined)
+      maskFuture.current = []
+      maskLast.current = maskKey
+      bumpMask((n) => n + 1)
+    }
+  }, [maskKey, areaBuilding])
+  const setBuildMask = (m: AreaMask | undefined): void => {
+    if (buildI === null) return
+    maskApplying.current = true
+    if (m === undefined) {
+      // undoing the first stroke of a new area: the area goes
+      update((r) => ({ ...r, local: (r.local ?? []).filter((_, j) => j !== buildI) }))
+      setSel(null)
+    } else update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === buildI ? { ...l, mask: m } : l)) }))
+    bumpMask((n) => n + 1)
+  }
+  const maskUndo = (): void => {
+    if (!maskPast.current.length) return
+    maskFuture.current.push(buildMask)
+    setBuildMask(maskPast.current.pop())
+  }
+  const maskRedo = (): void => {
+    if (!maskFuture.current.length) return
+    maskPast.current.push(buildMask)
+    setBuildMask(maskFuture.current.pop())
+  }
+  const maskCancel = (): void => {
+    const ms = maskS.current
+    if (ms) {
+      if (ms.i === null) {
+        // a new area: everything made since mask mode began goes
+        update((r) => ({ ...r, local: (r.local ?? []).slice(0, ms.n0) }))
+        setSel(null)
+      } else update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === ms.i ? { ...l, mask: ms.before } : l)) }))
+    }
+    setAdding(null)
+  }
   useEffect(() => {
     if (!swipeOn || Number(store.get(SWIPE_KEY, '0')) >= 3) return setSwipeHint(false)
     setSwipeHint(true)
@@ -1380,7 +1573,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
 
   const dock = (
     <nav className="ed-dock" aria-label="Edit tools">
-      {(mobile ? [...TOOLS.filter((t) => t.id !== 'export'), ...(aiEnabled ? [AI_TOOL] : [])] : TOOLS).filter((t) => !(isVideo && t.id === 'local')).map((t, i) => (
+      {(mobile ? [...TOOLS.filter((t) => t.id !== 'export' && t.id !== 'areas').map((t) => (t.id === 'local' ? { ...t, label: 'Local' } : t)), ...(aiEnabled ? [AI_TOOL] : [])] : TOOLS).filter((t) => !(isVideo && t.id === 'local')).map((t, i) => (
         <button key={t.id} className={`ed-tool ${tool === t.id ? 'on' : ''}`} onClick={() => setTool(tool === t.id ? null : t.id)} aria-pressed={tool === t.id} title={`${t.label}${mobile ? '' : ` (Alt+${i + 1})`}`}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={t.icon} />
@@ -1481,6 +1674,125 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         <Slider label="Balance" value={recipe.grade?.balance ?? 0} onChange={(v) => update((r) => ({ ...r, grade: { ...r.grade, balance: v } }))} />
       </Group>
     </>
+  )
+  // While building a selected area: Sensitivity (select) or the brush (paint, erase) in the strip and slider.
+  const buildParams = !areaBuilding ? [] : adding === 'select' ? imLocal.params.filter((x) => x.key === 'sens' || x.key === 'feather') : imLocal.params
+  const buildP = buildParams.find((x) => x.key === localParam) ?? buildParams[0] ?? null
+  const imLocalP = imGroup === 'retouch' ? imLocal.params.find((x) => x.key === localParam) ?? imLocal.params[0] ?? null : null
+  const nAreas = recipe.local?.length ?? 0
+  const bTool = (id: 'smart' | 'select' | 'paint' | 'erase', label: string, icon: string) => (
+    <button key={id} className={`mt-tool ${adding === id ? 'on' : ''}`} onClick={() => setAdding(id)} aria-pressed={adding === id} disabled={id === 'erase' && buildI === null}>
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={icon} /></svg> {label}
+    </button>
+  )
+  const SMART_ICON = 'M18 3l3 3-9 9-3-3zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4M3 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1z', SEL_ICON = 'M5 3l14 8-6 2-2 6z', BRUSH_ICON = 'M18 3l3 3-9 9-3-3zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4', ERASE_ICON = 'M4 20h16M7 16l9-9 4 4-9 9H7l-3-3 3-1z'
+  // What the Areas list does (the phone's sheet and the desktop panel)
+  const pickerActs = {
+    locals: recipe.local ?? [],
+    sel: areaI,
+    thumbs: areaThumbs,
+    full: (recipe.local?.length ?? 0) >= MAX_LOCAL,
+    onToggle: (i: number) => update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === i ? { ...l, off: !l.off || undefined } : l)) })),
+    onRename: (i: number, name: string) => update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === i ? { ...l, label: name } : l)) })),
+    onEditMask: (i: number) => {
+      const l = recipe.local![i]
+      setImDrawer(null)
+      if (im) {
+        setAreaMode(true)
+        if (!isSliderGroup(imGroup)) setImGroup('light')
+      }
+      setSel({ kind: 'local', i })
+      // a selection or brushed area opens mask mode; a radial or gradient is reshaped by its handles
+      setAdding(l.mask && !l.mask.grad ? (l.mask.taps?.length ? 'select' : 'smart') : null)
+    },
+    onDuplicate: (i: number) => {
+      const l = recipe.local![i]
+      update((r) => ({ ...r, local: [...(r.local ?? []), { ...l, label: `${areaName(l, i)} copy` }] }))
+    },
+    onDelete: (i: number) => {
+      update((r) => ({ ...r, local: (r.local ?? []).filter((_, j) => j !== i) }))
+      if (areaI !== null && areaI >= i) setSel(areaI === i ? null : { kind: 'local', i: areaI - 1 })
+    },
+    onNew: newArea
+  }
+  const areaMixer = areaL ? (
+    <>
+      <p className="ap-lead">The colour mixer and grade for <b>{areaName(areaL, areaI!)}</b> only. They add to the photo's own.</p>
+      <Group title="Colour mixer" count={Object.keys(areaL.adj?.hsl ?? {}).length}>
+        <Mixer recipe={{ hsl: areaL.adj?.hsl }} onChange={(b, ch, v) => setAdj({ hsl: { ...areaL.adj?.hsl, [b]: { ...areaL.adj?.hsl?.[b], [ch]: v } } })} eye={() => areaEye ?? eyeFor(0, 0, 'none')} />
+      </Group>
+      <Group title="Colour grade" count={Object.keys(areaL.adj?.grade ?? {}).length}>
+        {(['shadows', 'midtones', 'highlights'] as const).map((w) => (
+          <WheelRow key={w} label={w[0].toUpperCase() + w.slice(1)} wheel={areaL.adj?.grade?.[w]} onChange={(p) => setAdj({ grade: { ...areaL.adj?.grade, [w]: { hue: 30, sat: 0, ...areaL.adj?.grade?.[w], ...p } } })} eye={areaEye ?? eyeFor(0, 0, 'none')} />
+        ))}
+        <Slider label="Balance" value={areaL.adj?.grade?.balance ?? 0} onChange={(v) => setAdj({ grade: { ...areaL.adj?.grade, balance: v } })} />
+      </Group>
+    </>
+  ) : null
+  // ShotLab: the desktop's Areas tool. The list of areas (new ones too), then the chosen area's look and controls; while a
+  // mask is built, its tools and Cancel / undo / redo / Done take the top of the panel.
+  const areasPanel = (
+    <div className="ar">
+      {areaBuilding && (
+        <section className="ar-mask">
+          <p className="ar-mask-h">
+            <b>{buildI !== null ? areaName(recipe.local![buildI], buildI) : 'New area'}</b> · building the mask
+          </p>
+          <div className="ar-tools">
+            {bTool('smart', 'Smart brush', SMART_ICON)}
+            {bTool('paint', 'Brush', BRUSH_ICON)}
+            {bTool('erase', 'Erase', ERASE_ICON)}
+            {bTool('select', 'Tap select', SEL_ICON)}
+          </div>
+          <p className="rt-hint">
+            {adding === 'select' ? 'Click what to select; click again to add more. Drag a dot to move it, hold to remove it.' : adding === 'smart' ? 'Paint roughly: it keeps to colours like where each stroke starts.' : adding === 'erase' ? 'Paint over what to take out.' : 'Paint over what to add.'}
+          </p>
+          <div className="ed-sliders">
+            {buildParams.map((x) => (
+              <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} onChange={x.onChange} />
+            ))}
+          </div>
+          <div className="ar-mask-b">
+            <button className="tb" onClick={maskCancel}>Cancel</button>
+            <button className="tb" onClick={maskUndo} disabled={!maskPast.current.length} title="Undo the last mask step">Undo</button>
+            <button className="tb" onClick={maskRedo} disabled={!maskFuture.current.length}>Redo</button>
+            <button className="tb primary" onClick={() => setAdding(null)}>Done</button>
+          </div>
+        </section>
+      )}
+      {!areaBuilding && (
+        <AreaPicker
+          {...pickerActs}
+          newOnly={false}
+          onPick={(i) => {
+            setAdding(null)
+            setSel({ kind: 'local', i })
+          }}
+        />
+      )}
+      {adding === 'gradient' && <p className="rt-hint">Drag across the photo: full where you start, fading out where you let go.</p>}
+      {areaL && !areaBuilding && (
+        <>
+          <div className="ar-acts">
+            {imLocal.actions}
+            <button className="mt-act" onClick={() => pickerActs.onDuplicate(areaI!)} disabled={pickerActs.full}>Duplicate</button>
+          </div>
+          <Group title={`Look${areaL.look ? `: ${LOOKS.find((l) => l.id === areaL.look!.id)?.name ?? ''}` : ''}`} count={areaL.look ? 1 : 0}>
+            <AreaLooks area={areaL} index={areaI!} recipe={recipe} work={work} base={base} onLook={(look) => setArea(() => ({ look }))} />
+          </Group>
+          {([['light', 'Light'], ['colour', 'Colour'], ['detail', 'Detail'], ['effects', 'Shape']] as const).map(([g, title]) => (
+            <Group key={g} title={title} count={imParams[g].filter((x) => x.value !== (x.reset ?? 0)).length} open={g === 'light'}>
+              <div className="ed-sliders">
+                {imParams[g].map((x) => (
+                  <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} />
+                ))}
+              </div>
+              {g === 'colour' && areaMixer}
+            </Group>
+          ))}
+        </>
+      )}
+    </div>
   )
   const sheetBody = (t: Tool): React.ReactNode => {
     if (quick && (t === 'light' || t === 'colour' || t === 'detail'))
@@ -1596,7 +1908,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         />
       )
     }
-    if (t === 'local') return <RetouchPanel brush={brush} setBrush={setBrush} sampler={sampler} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} />
+    if (t === 'local') return <RetouchPanel brush={brush} setBrush={setBrush} sampler={sampler} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} noLocal={!mobile} />
+    if (t === 'areas') return areasPanel
     if (isVideo)
       return (
         <div className="ed-export">
@@ -1704,12 +2017,34 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
 
   // ShotLab: the new phone editor's bottom panel and drawer
   const groupName: Record<SliderGroup, string> = { light: 'Light', colour: 'Colour', detail: 'Detail', effects: 'Effects' }
-  const imAll = (Object.keys(imParams) as SliderGroup[]).flatMap((g) => imParams[g].map((p) => ({ group: groupName[g], p })))
-  const imEditCount = imAll.filter(({ p }) => p.value !== (p.reset ?? 0)).length + (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) + (applied && applied !== 'natural' ? 1 : 0)
+  const imAll = (Object.keys(imWhole) as SliderGroup[]).flatMap((g) => imWhole[g].map((p) => ({ group: groupName[g], p })))
+  const imEditCount = imAll.filter(({ p }) => p.value !== (p.reset ?? 0)).length + (recipe.local ?? []).filter((l) => areaEdits(l)).length + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) + (applied && applied !== 'natural' ? 1 : 0)
   // Retouch: the tools and the selected item's actions sit above the slider; its settings go in the strip.
-  const imLocal = localTool({ brush, setBrush, sampler, recipe, update, sel, setSel, adding, setAdding })
-  const imLocalP = imGroup === 'retouch' ? imLocal.params.find((x) => x.key === localParam) ?? imLocal.params[0] ?? null : null
-  const imTop =
+  const imTop = areaMode && areaBuilding ? (
+    <MaskTools>
+      {bTool('smart', 'Smart', SMART_ICON)}
+      {bTool('paint', 'Brush', BRUSH_ICON)}
+      {bTool('erase', 'Erase', ERASE_ICON)}
+      {bTool('select', 'Tap', SEL_ICON)}
+    </MaskTools>
+  ) : areaMode ? (
+    <MaskTools>
+      {areaI !== null ? (
+        <>
+          {imLocal.actions}
+          <button className="mt-act" disabled={nAreas >= MAX_LOCAL} onClick={() => {
+            const l = recipe.local![areaI]
+            update((r) => ({ ...r, local: [...(r.local ?? []), { ...l, label: `${l.label || `Area ${areaI + 1}`} copy` }] }))
+            setSel({ kind: 'local', i: nAreas })
+          }}>Duplicate</button>
+        </>
+      ) : adding === 'gradient' ? (
+        <button className="mt-act" onClick={() => setAdding(null)}>Cancel</button>
+      ) : (
+        <button className="mt-tool" disabled={nAreas >= MAX_LOCAL} onClick={() => setImDrawer('newarea')}><Icon name="plus" size={12} /> New area</button>
+      )}
+    </MaskTools>
+  ) :
     imGroup === 'retouch' ? (
       // One row, so the photo never jumps: the tools, or the selected item's actions with a way back to the tools.
       <div className="imb-rt">
@@ -1717,7 +2052,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           {sel ? (
             <>
               <button className="mt-act" onClick={() => setSel(null)} aria-label="Back to the tools">
-                <Icon name="prev" size={14} />
+                <Icon name="prev" size={14} /> Tools
               </button>
               {imLocal.actions}
             </>
@@ -1743,15 +2078,20 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       group={imGroup}
       onGroup={(g) => {
         if (g === 'more') return setImDrawer('edits')
+        if (areaMode && g === 'looks') return areaI !== null ? setImDrawer('arealook') : toast('Pick an area first')
+        if (areaMode && !isSliderGroup(g)) return toast(`${g === 'looks' ? 'Looks' : g === 'crop' ? 'Crop' : g === 'ai' ? 'AI' : 'Retouch'} works on the whole photo: switch to Whole photo at the top`)
         if (g === 'looks' || g === 'ai') return setImDrawer(g)
         setShow(null)
         setImGroup(g)
       }}
-      p={imCurP ?? imLocalP}
+      p={areaBuilding ? buildP : imCurP ?? (areaMode ? null : imLocalP)}
+      bar={areaBuilding ? <MaskBar onCancel={maskCancel} onDone={() => setAdding(null)} onUndo={maskUndo} onRedo={maskRedo} canUndo={maskPast.current.length > 0} canRedo={maskFuture.current.length > 0} /> : undefined}
+      disabled={areaMode ? ['retouch', 'crop', 'ai'] : undefined}
+      labels={areaMode ? { effects: 'Shape' } : undefined}
       panel={imPanel}
       editCount={imEditCount}
       top={imTop}
-      hint={imGroup === 'retouch' ? imLocal.hint : undefined}
+      hint={areaMode ? (adding === 'select' ? 'Tap what to select; tap again to add more. Drag a dot to move it, hold to remove' : adding === 'smart' ? 'Paint roughly: it keeps to what you start on' : adding === 'paint' ? 'Paint over what to add' : adding === 'erase' ? 'Paint over what to take out' : adding === 'gradient' ? 'Drag across the photo: full where you start, fading out where you stop' : nAreas ? 'Tap an area on the photo, or pick one at the top' : 'Add an area to edit part of the photo') : imGroup === 'retouch' ? imLocal.hint : undefined}
       pos={imPos}
       onPos={() => {
         const n: SliderPos = imPos === 'center' ? 'right' : imPos === 'right' ? 'left' : 'center'
@@ -1761,26 +2101,40 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       }}
       onSlide={setImSliding}
       dots={{
-        looks: !!(applied && applied !== 'natural'),
+        looks: areaMode ? !!areaL?.look : !!(applied && applied !== 'natural'),
         light: imParams.light.some((p) => p.value !== (p.reset ?? 0)),
         colour: imParams.colour.some((p) => p.value !== (p.reset ?? 0)),
         detail: imParams.detail.some((p) => p.value !== (p.reset ?? 0)),
         effects: imParams.effects.some((p) => p.value !== (p.reset ?? 0)),
-        retouch: (recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) > 0,
+        retouch: (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) > 0,
         crop: changed.crop > 0
       }}
     />
   )
   const dnGlow = mobile && !!work?.raw && !!denoiseChip && !denoiseChip.on && (iso ?? 0) >= DN_ISO && !!shot && !dnSeen.includes(shot.id)
   const imDrawerEl = (
-    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', export: 'Export' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' ? 1 : 0} photoTaps={imDrawer === 'ai' && pointing}>
+    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', export: 'Export', areas: 'Areas', newarea: 'New area', arealook: 'Area look' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' || imDrawer === 'newarea' || imDrawer === 'areas' ? 1 : 0} photoTaps={imDrawer === 'ai' && pointing}>
       {imDrawer === 'looks' && sheetBody('looks')}
       {imDrawer === 'ai' && assistant(true)}
-      {imDrawer === 'colour' && <div className="imd-panel">{mixerGrade}</div>}
+      {imDrawer === 'colour' && <div className="imd-panel">{areaL ? areaMixer : mixerGrade}</div>}
+      {imDrawer === 'arealook' && areaL && <div className="imd-panel"><AreaLooks area={areaL} index={areaI!} recipe={recipe} work={work} base={base} onLook={(look) => setArea(() => ({ look }))} /></div>}
       {imDrawer === 'export' && <div className="imd-panel">{sheetBody('export')}</div>}
+      {(imDrawer === 'areas' || imDrawer === 'newarea') && (
+        <AreaPicker
+          newOnly={imDrawer === 'newarea'}
+          onPick={(i) => {
+            setImDrawer(null)
+            setAreaMode(true)
+            setAdding(null)
+            if (!isSliderGroup(imGroup)) setImGroup('light')
+            setSel({ kind: 'local', i })
+          }}
+          {...pickerActs}
+        />
+      )}
       {imDrawer === 'edits' && (
         <>
-          <h3 className="imd-t">Edits</h3>
+          <h3 className="imd-t">Whole photo</h3>
           <ImEdits
             items={imAll}
             off={offVals.current}
@@ -1791,9 +2145,31 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               toast('Reset the adjustments (looks, local edits and crop stay)')
             }}
           />
-          {(recipe.local?.length || recipe.spots?.length || recipe.strokes?.length) ? (
-            <button className="imd-link" onClick={() => (setImDrawer(null), setImGroup('retouch'))}>
-              {(recipe.local?.length ?? 0) + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0)} retouch edits <span>›</span>
+          {nAreas > 0 && (
+            <>
+              <h3 className="imd-t">Areas</h3>
+              {(recipe.local ?? []).map((l, n) => {
+                const k = areaEdits(l)
+                const kind = areaKind(l)
+                return (
+                  <button
+                    key={n}
+                    className={`imd-link ${l.off ? 'off' : ''}`}
+                    onClick={() => {
+                      setImDrawer(null)
+                      setScope(true)
+                      setSel({ kind: 'local', i: n })
+                    }}
+                  >
+                    {l.label || `Area ${n + 1}`} <small>{kind} · {k} {k === 1 ? 'edit' : 'edits'}{l.off ? ' · hidden' : ''}</small> <span>›</span>
+                  </button>
+                )
+              })}
+            </>
+          )}
+          {(recipe.spots?.length || recipe.strokes?.length) ? (
+            <button className="imd-link" onClick={() => (setImDrawer(null), setScope(false), setImGroup('retouch'))}>
+              {(recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0)} retouch edits <span>›</span>
             </button>
           ) : null}
           <h3 className="imd-t">More</h3>
@@ -2082,7 +2458,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             }
             // Pan: Space+drag or middle button anywhere; a plain drag too when zoomed in (outside Local and picking).
             // ShotLab: on a touch screen one finger never pans (it adjusts); two fingers zoom and pan.
-            if (!splitOn && (e.button === 1 || (spaceDown && e.button === 0) || (zoom.s > 1 && e.button === 0 && e.pointerType !== 'touch' && tool !== 'local' && !picking))) {
+            if (!splitOn && (e.button === 1 || (spaceDown && e.button === 0) || (zoom.s > 1 && e.button === 0 && e.pointerType !== 'touch' && tool !== 'local' && tool !== 'areas' && !picking))) {
               e.preventDefault()
               return startPan(e)
             }
@@ -2096,7 +2472,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               e.currentTarget.setPointerCapture(e.pointerId)
               setDragging(true)
               setSplit(splitAt(e))
-            } else if (tool !== 'local' && !mobile) setBefore(true) // ShotLab: on a phone a tap never compares (the Compare button does)
+            } else if (tool !== 'local' && tool !== 'areas' && !mobile) setBefore(true) // ShotLab: on a phone a tap never compares (the Compare button does)
           }}
           onPointerMove={(e) => {
             if (touch.move(e)) return
@@ -2142,8 +2518,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               />
             )}
             {tool === 'crop' && work && !before && !splitOn && <CropOverlay w={work.width} h={work.height} recipe={recipe} update={update} zoom={zoom.s} />}
-            {tool === 'local' && work && !before && !splitOn && (
+            {(tool === 'local' || tool === 'areas') && work && !before && !splitOn && (
               <RetouchOverlay w={work.width} h={work.height} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} brush={brush} sampler={sampler} auto={!pinOutlines && !mobile} zoom={zoom.s} slim={im} geo={geo}
+                only={im ? (areaMode ? 'areas' : 'retouch') : mobile ? undefined : tool === 'areas' ? 'areas' : 'retouch'}
+                pass={im && areaMode && !adding}
                 // ShotLab: while a local moves or changes size, what it affects shows in red (index among the visible locals)
                 onActive={(a) => {
                   const l = a?.kind === 'local' ? recipe.local?.[a.i] : undefined
@@ -2232,18 +2610,33 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               hidden={im && mmIdle}
             />
           )}
-          {im && imCurP && isSliderGroup(imGroup) && !imDrawer && (
+          {im && areaBuilding && buildP && !imDrawer && (
+            <ImStrip
+              params={buildParams}
+              sel={buildP.key}
+              off={{}}
+              onPick={setLocalParam}
+              quietStart
+              mode={imSliding ? 'quiet' : 'idle'}
+              side={imPos === 'right' ? 'left' : 'right'}
+              top={52}
+              bottom={(stage.current?.clientHeight ?? 500) - 52}
+            />
+          )}
+          {im && imCurP && isSliderGroup(imGroup) && !imDrawer && !areaBuilding && (
             <ImStrip
               params={imParams[imGroup]}
               sel={imCurP.key}
-              off={offVals.current}
+              off={imOff()}
               onPick={(k) => (k === imCurP.key ? imToggle(k) : (setShow(null), setImSel((s) => ({ ...s, [imGroup]: k }))))}
               mode={touch.hud?.mode === 'sel' ? 'names' : touch.hud?.mode === 'val' || imSliding ? 'quiet' : 'idle'}
               side={imPos === 'right' ? 'left' : 'right'}
               top={52}
               bottom={(stage.current?.clientHeight ?? 500) - 52}
               tools={
-                imGroup === 'colour'
+                imGroup === 'colour' && areaI !== null
+                  ? [{ key: 'mixer', label: 'Mixer & grade', dot: !!(areaL?.adj?.hsl || areaL?.adj?.grade), run: () => setImDrawer('colour') }]
+                  : imGroup === 'colour'
                   ? [
                       { key: 'wbpick', label: 'White balance picker', on: picking, run: () => setPicking((v) => !v) },
                       { key: 'mixer', label: 'Mixer & grade', dot: Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length > 0, run: () => setImDrawer('colour') }
@@ -2265,6 +2658,21 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               bottom={(stage.current?.clientHeight ?? 500) - 52}
             />
           )}
+          {im && work && !imDrawer && !splitOn && !before && (
+            <div className={`im-scope ${areaBuilding ? 'away' : ''}`} role="group" aria-label="What the edits apply to" onPointerDown={(e) => e.stopPropagation()}>
+              <button className={!areaMode ? 'on' : ''} onClick={() => setScope(false)} aria-pressed={!areaMode}>
+                {!areaMode && <motion.span layoutId="im-scope-hl" className="hl" transition={{ type: 'spring', visualDuration: 0.25, bounce: 0.15 }} />}
+                <span>Whole photo</span>
+              </button>
+              <button className={areaMode ? 'on' : ''} onClick={() => (areaMode ? setImDrawer(nAreas ? 'areas' : 'newarea') : setScope(true))} aria-pressed={areaMode} aria-haspopup="dialog">
+                {areaMode && <motion.span layoutId="im-scope-hl" className="hl" transition={{ type: 'spring', visualDuration: 0.25, bounce: 0.15 }} />}
+                <span className="nm">{areaMode && areaI !== null ? areaName(recipe.local![areaI], areaI) : 'Areas'}</span>
+                {!areaMode && nAreas > 0 && <b>{nAreas}</b>}
+                {areaMode && <svg className="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden><path d="M6 9l6 6 6-6" /></svg>}
+              </button>
+            </div>
+          )}
+          {im && areaBuilding && !imDrawer && <MaskTitle name={buildI !== null ? areaName(recipe.local![buildI], buildI) : 'New area'} />}
           {im && splitOn && (
             <button className="badge chipx lit im-split-x" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSplitOn(false)}>
               Close compare
@@ -2282,7 +2690,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                 <button onClick={() => zoomTo(zoom.s * 1.5)} disabled={zoom.s >= MAX_ZOOM} aria-label="Zoom in" title="Zoom in (+)">+</button>
               </span>
             )}
-            {tool === 'local' && work && !splitOn && (
+            {(tool === 'local' || tool === 'areas') && work && !splitOn && (
               <button
                 className={`badge chipx ${pinOutlines ? 'lit' : ''}`}
                 onClick={() => {
@@ -2303,7 +2711,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             )}
           </div>
           {!splitOn && (
-            <div className="edit-hint">{tool === 'local' ? <>Hold <span className="key">\</span> to compare</> : mobile ? 'Press and hold to compare' : <>Hold <span className="key">\</span> or press the photo to compare</>}</div>
+            <div className="edit-hint">{tool === 'local' || tool === 'areas' ? <>Hold <span className="key">\</span> to compare</> : mobile ? 'Press and hold to compare' : <>Hold <span className="key">\</span> or press the photo to compare</>}</div>
           )}
         </div>
         {isVideo && video && <VideoBar video={video} onSeek={(t) => void seekVideo(t)} onKeys={(k) => void setKeys(k)} onAutoKeys={() => void autoKeys()} busy={keysBusy} />}
@@ -2344,8 +2752,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
 }
 
 /** A collapsible sub-section inside a sheet, with a changed count. */
-function Group({ title, count = 0, children }: { title: string; count?: number; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false)
+function Group({ title, count = 0, open: start = false, children }: { title: string; count?: number; open?: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(start)
   return (
     <section className={`ep-group ${open ? 'open' : ''}`}>
       <button className="ep-group-h" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
