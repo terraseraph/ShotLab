@@ -95,7 +95,7 @@ const TOOLS: { id: Tool; label: string; icon: string }[] = [
   { id: 'export', label: 'Export', icon: 'M12 15V4M8 8l4-4 4 4M5 13v6h14v-6' }
 ]
 /** ShotLab (phones): the AI gets its own tab in place of Export (Export lives in the top bar). */
-const AI_TOOL = { id: 'ai' as Tool, label: 'AI', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
+const AI_TOOL = { id: 'ai' as Tool, label: 'Ask', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
 const PIN_KEY = 'shotdrop.edit.pinOutlines'
 /** ShotLab: the phone editor: 'new' (the strip, curved slider and group bar) or 'classic' (the dock and sheets). */
 const PHONE_UI_KEY = 'shotlab.edit.phoneEditor'
@@ -112,7 +112,7 @@ const CLIP_KEYS = ['exposure', 'highlights', 'shadows', 'whites', 'blacks', 'con
 // AI Denoise is suggested (a glowing button) on high-ISO RAWs until it's pressed once for that photo.
 const DN_SEEN_KEY = 'shotlab.edit.denoiseSeen'
 const DN_ISO = 3200
-const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', areas: 'Areas', local: 'Retouch', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'AI' }
+const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', areas: 'Areas', local: 'Retouch', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'Ask AI' }
 
 const pm = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 const TEMP_TRACK = 'linear-gradient(90deg,#4a7fd4,#d8d8d8,#e3b23c)'
@@ -2235,7 +2235,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
   const dnGlow = mobile && !!work?.raw && !!denoiseChip && !denoiseChip.on && (iso ?? 0) >= DN_ISO && !!shot && !dnSeen.includes(shot.id)
   const imDrawerEl = (
-    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'AI', edits: 'Edits', colour: 'Mixer & grade', export: 'Export', areas: 'Areas', newarea: 'New area', arealook: 'Area look' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' || imDrawer === 'newarea' || imDrawer === 'areas' ? 1 : 0} photoTaps={imDrawer === 'ai' && pointing}>
+    <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'Ask AI', edits: 'Edits', colour: 'Mixer & grade', export: 'Export', areas: 'Areas', newarea: 'New area', arealook: 'Area look' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' || imDrawer === 'newarea' || imDrawer === 'areas' ? 1 : 0} photoTaps={imDrawer === 'ai' && pointing}>
       {imDrawer === 'looks' && sheetBody('looks')}
       {imDrawer === 'ai' && assistant(true)}
       {imDrawer === 'colour' && (

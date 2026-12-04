@@ -20,7 +20,7 @@ export const IM_GROUPS: { id: ImGroupId; label: string; icon: string }[] = [
   { id: 'effects', label: 'Effects', icon: 'M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
   { id: 'retouch', label: 'Retouch', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
   { id: 'crop', label: 'Crop', icon: 'M7 3v14h14M3 7h14v14' },
-  { id: 'ai', label: 'AI', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
+  { id: 'ai', label: 'Ask', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
 ]
 /** Editing an area, these groups (whole-photo only, and Effects, whose place the area's own shape takes) make way for the area's button. */
 const AREA_HIDES: ImGroupId[] = ['effects', 'retouch', 'crop', 'ai']
