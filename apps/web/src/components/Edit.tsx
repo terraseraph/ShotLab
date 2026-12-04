@@ -285,6 +285,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   /** The top bar's Export menu (format, Save as, copy / paste settings, batch). */
   const [exportMenu, setExportMenu] = useState(false)
   const exportWrap = useRef<HTMLDivElement>(null)
+  /** Export preview: downscaled JPEG data URL for Clarity recordings. */
+  const [exportPreview, setExportPreview] = useState<string | null>(null)
   useEffect(() => {
     if (!exportMenu) return
     const off = (e: PointerEvent): void => {
@@ -303,6 +305,18 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       window.removeEventListener('keydown', esc, true)
     }
   }, [exportMenu])
+  
+  // Generate export preview when export tool is shown
+  useEffect(() => {
+    if ((tool === 'export' || imDrawer === 'export') && work) {
+      // Small delay to ensure canvas is fully rendered
+      const timer = setTimeout(generateExportPreview, 50)
+      return () => clearTimeout(timer)
+    } else {
+      setExportPreview(null)
+    }
+  }, [tool, imDrawer, format, work])
+  
   const shotId = shot?.id ?? null
   const idRef = useRef(shotId)
   idRef.current = shotId
@@ -1195,6 +1209,30 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     }
   }
 
+  // ---- export preview for Clarity recordings
+  const generateExportPreview = (): void => {
+    if (!canvas.current || !work) return
+    try {
+      // Create a downscaled preview (~512px) from the current canvas
+      const sourceCanvas = canvas.current
+      const scale = Math.min(512 / Math.max(sourceCanvas.width, sourceCanvas.height), 1)
+      const previewW = Math.round(sourceCanvas.width * scale)
+      const previewH = Math.round(sourceCanvas.height * scale)
+      
+      const previewCanvas = document.createElement('canvas')
+      previewCanvas.width = previewW
+      previewCanvas.height = previewH
+      const ctx = previewCanvas.getContext('2d')
+      if (!ctx) return
+      
+      ctx.drawImage(sourceCanvas, 0, 0, previewW, previewH)
+      const dataUrl = previewCanvas.toDataURL('image/jpeg', 0.85)
+      setExportPreview(dataUrl)
+    } catch (e) {
+      console.warn('Failed to generate export preview:', e)
+    }
+  }
+
   // ---- export, save as, copy / paste
   const runExport = async (): Promise<void> => {
     if (shotId === null) return
@@ -2048,6 +2086,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       )
     return (
       <div className="ed-export">
+        {exportPreview && (
+          <div className="ed-export-preview" data-clarity-unmask="true">
+            <img src={exportPreview} alt="Export preview" />
+          </div>
+        )}
         <div className="ed-export-row">
           <div className="seg" role="radiogroup" aria-label="Export format">
             <button role="radio" aria-checked={format === 'jpeg'} className={format === 'jpeg' ? 'on' : ''} onClick={() => setFormat('jpeg')}>JPEG</button>
@@ -2635,7 +2678,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           // ShotLab: Android opens its "save image" menu on a long press; the photo is a gesture surface on phones
           onContextMenu={mobile ? (e) => e.preventDefault() : undefined}
         >
-          <div className="edit-zoom" style={{ transform: zoom.s !== 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : undefined }}>
+          <div className="edit-zoom" style={{ transform: zoom.s !== 1 ? `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.s})` : undefined }} data-clarity-unmask="true">
             <img className="edit-thumb" src={api.thumbUrl(shot)} alt="" aria-hidden />
             <canvas ref={canvas} className="edit-gl" aria-label={`${shot.name}, edited preview`} />
             {work && pins.length > 0 && !before && !splitOn && (
@@ -2668,7 +2711,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           </div>
           {splitOn && beforeUrl && (
             <>
-              <img className="edit-split-before" src={beforeUrl} alt={`${shot.name} as shot`} draggable={false} />
+              <img className="edit-split-before" src={beforeUrl} alt={`${shot.name} as shot`} draggable={false} data-clarity-unmask="true" />
               <div className="ba-handle" aria-hidden><div className="ba-knob">‹›</div></div>
               <span className="badge chipx edit-split-lab l">Original</span>
               <span className="badge chipx edit-split-lab r">Edited</span>

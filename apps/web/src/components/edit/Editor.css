@@ -38,6 +38,8 @@
 .ed-export-row .tb { justify-content: center; height: 32px; background: var(--panel-2); }
 .ed-export-row .tb.primary { background: var(--accent); }
 .ed-export .bk { grid-column: auto; }
+.ed-export-preview { display: flex; justify-content: center; padding: 12px 0; }
+.ed-export-preview img { max-width: 100%; max-height: 400px; border-radius: 8px; box-shadow: 0 2px 12px rgba(0, 0, 0, 0.3); }
 
 /* photo corner actions */
 .ed-canvas-actions { position: absolute; right: 12px; bottom: 12px; z-index: 4; display: flex; gap: 6px; }

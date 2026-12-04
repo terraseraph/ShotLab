@@ -150,7 +150,7 @@ export function AreaPicker(o: {
         const k = areaEdits(l)
         return (
           <div key={i} className={`ap-row ${o.sel === i ? 'on' : ''} ${l.off ? 'off' : ''}`}>
-            <button className="ap-main" onClick={() => o.onPick(i)} aria-label={`Edit ${areaName(l, i)}`}>
+            <button className="ap-main" onClick={() => o.onPick(i)} aria-label={`Edit ${areaName(l, i)}`} data-clarity-unmask="true">
               {o.thumbs[i] ? <img src={o.thumbs[i]} alt="" /> : <span className="ap-noimg" />}
               <span className="ap-t">
                 {renaming === i ? null : <b>{areaName(l, i)}</b>}
@@ -319,7 +319,7 @@ export function AreaLooks({ area, index, recipe, work, base, onLook }: { area: R
             <h4>{g.title}</h4>
             <HScroll className="al-row">
               {ls.map((l) => (
-                <button key={l.id} className={`al-card ${cur?.id === l.id ? 'on' : ''}`} onClick={() => onLook({ id: l.id, k: cur?.k ?? 100, rc: l.recipe })} title={l.description}>
+                <button key={l.id} className={`al-card ${cur?.id === l.id ? 'on' : ''}`} onClick={() => onLook({ id: l.id, k: cur?.k ?? 100, rc: l.recipe })} title={l.description} data-clarity-unmask="true">
                   {thumbs[l.id] ? <img src={thumbs[l.id]} alt="" /> : <span className="al-ph" />}
                   <span>{l.name}</span>
                 </button>

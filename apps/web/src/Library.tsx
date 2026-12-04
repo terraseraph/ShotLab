@@ -610,7 +610,7 @@ function PhotoCard(p: { source: PhotoSource; item: Item; selected: boolean; focu
       onContextMenu={lp.onContextMenu}
       title={p.mobile ? undefined : `${photo.name} · double-click to edit`}
     >
-      <span className="sl-card-th">
+      <span className="sl-card-th" data-clarity-unmask="true">
         {url ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" draggable={false} /> : <span className="sl-kind">{failed ? '!' : extensionOf(photo.name).toUpperCase() || photo.kind}</span>}
         <Badges item={p.item} />
         {!p.mobile || p.selecting ? (
@@ -717,7 +717,7 @@ function DetailRow(p: Parameters<typeof Details>[0] & { it: Item }) {
       <span className="sl-dt-ck" onClick={(e) => e.stopPropagation()}>
         {!p.mobile && <input type="checkbox" checked={on} onChange={(e) => p.onChoose(shot.id, { ...e, ctrlKey: true } as unknown as React.MouseEvent)} aria-label={`Select ${photo.name}`} />}
       </span>
-      <span className="sl-dt-th">{url && <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" draggable={false} />}</span>
+      <span className="sl-dt-th" data-clarity-unmask="true">{url && <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" draggable={false} />}</span>
       <span className="sl-dt-name">
         {photo.name}
         {p.mobile && <small>{[kindLabel(photo), fmtSize(photo.size), fmtDate(photo.modified)].filter(Boolean).join(' · ')}</small>}
@@ -759,7 +759,7 @@ function InspectorBody(p: { source: PhotoSource; it: Item; onEdit: () => void; o
   )
   return (
     <div className="sl-info-pad">
-      <button className="sl-info-pre" onClick={p.onView} title="View full size (Space)">
+      <button className="sl-info-pre" onClick={p.onView} title="View full size (Space)" data-clarity-unmask="true">
         {url ? <img src={url} alt="" referrerPolicy="no-referrer" /> : <span className="sl-kind">{kindLabel(photo)}</span>}
       </button>
       <div className="sl-info-title">
