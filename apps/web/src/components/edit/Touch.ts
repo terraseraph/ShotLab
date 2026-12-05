@@ -190,5 +190,11 @@ export function useTouchGestures(opts: Opts) {
     fade()
   }
 
-  return { hud, down, move, up, cancel }
+  /** Sets the swipe HUD from outside (action playback redraws it as it was). */
+  const force = (h: SwipeHud | null): void => {
+    hudRef.current = h
+    setHud(h)
+  }
+
+  return { hud, down, move, up, cancel, force }
 }

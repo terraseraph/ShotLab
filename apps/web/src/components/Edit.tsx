@@ -29,6 +29,8 @@ import { ImBottom, ImDrawer, ImEdits, ImGestureTip, ImStrip, SLIDER_GROUPS, type
 import { useTouchGestures } from './edit/Touch'
 import { SwipeList } from './edit/SwipeList'
 import { FullscreenButton } from '../Fullscreen'
+import { Player, RecordingPill, RecordingsSheet, type ReplayOpts } from './edit/Replay'
+import { Recorder, recordings, replayState, type Recording, type Scene } from '../lab/replay'
 import { subscribe as aiSubscribe } from '../lab/ai/ai'
 import { setTiffBits, tiffBits } from '../lab/render'
 import { geoView, vignetteMap } from '@shotlab/grade/geometry'
@@ -1364,6 +1366,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   useEffect(() => {
     const typing = (e: KeyboardEvent): boolean => !!(e.target as HTMLElement | null)?.closest?.('input, textarea, select')
     const down = (e: KeyboardEvent): void => {
+      if (replayState.playing) return
       const k = keyRef.current
       if (e.key === '\\' && !typing(e)) return setBefore(true)
       if (typing(e)) return
@@ -1451,6 +1454,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   useEffect(() => {
     const typing = (e: KeyboardEvent): boolean => !!(e.target as HTMLElement | null)?.closest?.('input, textarea, select')
     const down = (e: KeyboardEvent): void => {
+      if (replayState.playing) return
       if (e.code === 'Space' && !typing(e) && !e.repeat) {
         setSpaceDown(true)
         e.preventDefault()
@@ -1512,6 +1516,73 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       return swipeTool && !more && !picking && !pointing ? { params: params[swipeTool], sel: dialSel[swipeTool], setSel: (k) => (setShow(null), setDialSel((s) => ({ ...s, [swipeTool]: k }))) } : null
     }
   })
+
+  // ShotLab: action recordings (⋯ › Record actions): the editor's state as it changes plus the raw touches, played back
+  // as a clean take for app videos. Only the editor is recorded; leaving it (or switching photo) stops and saves.
+  const edRoot = useRef<HTMLDivElement>(null)
+  const [recOpen, setRecOpen] = useState(false)
+  const [recSince, setRecSince] = useState<number | null>(null)
+  const [playing, setPlaying] = useState<{ rec: Recording; opts: ReplayOpts; before: Scene } | null>(null)
+  const recorder = useRef<{ r: Recorder; shotId: number; shotName: string } | null>(null)
+  const scene: Scene = {
+    recipe, zoom, tool, more, view, dialSel, before, splitOn, split, show, sel, adding, localParam, picking,
+    applied, strength, appliedFull, imGroup, imSel, imDrawer, imSliding, imDim, imClean, imHist, imMore, exportMenu, areaMode,
+    hud: touch.hud
+  }
+  const sceneRef = useRef(scene)
+  sceneRef.current = scene
+  useEffect(() => {
+    recorder.current?.r.observe(scene)
+  })
+  const setters: Record<string, (v: never) => void> = {
+    recipe: setRecipe, zoom: setZoom, tool: setToolState, more: setMore, view: setViewState, dialSel: setDialSel, before: setBefore,
+    splitOn: setSplitOn, split: setSplit, show: setShow, sel: setSel, adding: setAdding, localParam: setLocalParam, picking: setPicking,
+    applied: setApplied, strength: setStrength, appliedFull: setAppliedFull, imGroup: setImGroup, imSel: setImSel, imDrawer: setImDrawer,
+    imSliding: setImSliding, imDim: setImDim, imClean: setImClean, imHist: setImHist, imMore: setImMore, exportMenu: setExportMenu,
+    areaMode: setAreaMode, hud: touch.force
+  }
+  /** Sets editor state from a recording (the recipe too, but never saved: playback doesn't touch the photo's edit). */
+  const applyScene = (p: Scene): void => {
+    for (const [k, v] of Object.entries(p)) setters[k]?.(v as never)
+  }
+  const startRecording = (): void => {
+    const root = edRoot.current
+    if (!root || !shot || !work) return
+    setRecOpen(false)
+    setImMore(false)
+    setExportMenu(false)
+    recorder.current = { r: new Recorder(root), shotId: shot.id, shotName: shot.name }
+    setRecSince(Date.now())
+  }
+  const stopRecording = useCallback(async (quiet = false): Promise<void> => {
+    const c = recorder.current
+    recorder.current = null
+    setRecSince(null)
+    if (!c) return
+    const n = (await recordings.list()).filter((x) => x.shotId === c.shotId).length + 1
+    const rec = c.r.stop({ name: `Take ${n}`, shotId: c.shotId, shotName: c.shotName })
+    if (!rec || rec.dur < 300) return quiet ? undefined : toast('Recording too short; nothing saved')
+    await recordings.save(rec)
+    if (!quiet) toast(`Saved "${rec.name}": play it from Record actions`, 'info')
+  }, [toast])
+  // Leaving the editor or switching photo ends the recording.
+  useEffect(() => () => void stopRecording(true), [shotId, stopRecording])
+  const playRecording = (rec: Recording, opts: ReplayOpts): void => {
+    if (rec.shotId !== shotId) return toast(`Recorded on ${rec.shotName}: open that photo to play it`)
+    if (!work) return
+    setRecOpen(false)
+    setPlaying({ rec, opts, before: { ...sceneRef.current, imMore: false, exportMenu: false } })
+  }
+  const closePlayer = (): void => {
+    if (playing) applyScene(playing.before)
+    setPlaying(null)
+  }
+  const openRecordings = (): void => {
+    setImMore(false)
+    setExportMenu(false)
+    if (recorder.current) void stopRecording()
+    else setRecOpen(true)
+  }
 
   // ShotLab: the swipe gestures explain themselves when a swipeable tool opens, until they've been used a few times.
   const [swipeHint, setSwipeHint] = useState(false)
@@ -2370,7 +2441,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
 
   return (
-    <div className={`${im && imDim ? 'im-dim ' : ''}${im && imHist ? 'im-hist ' : ''}${im && imClean ? 'im-clean ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
+    <div ref={edRoot} className={`${im && imDim ? 'im-dim ' : ''}${im && imHist ? 'im-hist ' : ''}${im && imClean ? 'im-clean ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
       {!mobile && dock}
       <div className="ed-stage">
         <div className="ed-top">
@@ -2516,6 +2587,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                     <button role="menuitem" onClick={() => (setExportMenu(false), pasteSettings())}>Paste settings <span className="key">Ctrl+Shift+V</span></button>
                     <div className="ed-menu-sep" />
                     <button role="menuitem" onClick={() => (setExportMenu(false), im ? setImDrawer('export') : setTool('export'))}>Batch apply / export… <span className="ed-menu-note">more photos</span></button>
+                    <div className="ed-menu-sep" />
+                    <button role="menuitem" disabled={!work} onClick={openRecordings}>
+                      {recSince !== null ? 'Stop recording' : 'Record actions…'} <span className="ed-menu-note">{recSince !== null ? 'save this take' : 'record and play back for videos'}</span>
+                    </button>
                     {mobile && (
                       <button role="menuitem" onClick={() => (setExportMenu(false), setPhoneUi(im ? 'classic' : 'new'))}>
                         {im ? 'Classic editor' : 'New phone editor'} <span className="ed-menu-note">{im ? 'the dock and panels' : 'strip, curved slider'}</span>
@@ -2632,6 +2707,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                         </button>
                         <button role="menuitem" disabled={!work} onClick={() => (setImMore(false), setZoom({ s: 1, x: 0, y: 0 }), setSplitOn(true))}>
                           Compare side by side <span className="ed-menu-note">drag the line</span>
+                        </button>
+                        <button role="menuitem" disabled={!work} onClick={openRecordings}>
+                          {recSince !== null ? 'Stop recording' : 'Record actions'} <span className="ed-menu-note">{recSince !== null ? 'save this take' : 'record and play back for videos'}</span>
                         </button>
                         <button role="menuitem" onClick={() => (setImMore(false), setImGroup((g) => (isSliderGroup(g) ? g : 'light')), setImTip(true))}>
                           Gestures <span className="ed-menu-note">how to use the photo</span>
@@ -2929,6 +3007,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             return null
           })()}
           {im && imClean && <button className="im-clean-x" aria-label="Show the controls" onClick={() => setImClean(false)} />}
+          {recSince !== null && !playing && <RecordingPill since={recSince} onStop={() => void stopRecording()} />}
+          <AnimatePresence>{recOpen && <RecordingsSheet shotId={shotId} canRecord={!!work} onClose={() => setRecOpen(false)} onRecord={startRecording} onPlay={playRecording} />}</AnimatePresence>
+          {playing && edRoot.current && <Player key={playing.rec.id} rec={playing.rec} opts={playing.opts} root={edRoot.current} apply={applyScene} onClose={closePlayer} />}
           <div className={`ed-canvas-actions ${im ? 'im-hide' : ''}`} onPointerDown={(e) => e.stopPropagation()}>
             {work && !splitOn && (
               <span className="ed-zoom" role="group" aria-label="Zoom">
