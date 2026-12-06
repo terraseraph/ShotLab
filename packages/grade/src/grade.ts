@@ -130,7 +130,15 @@ export interface AreaPaint { pts: [number, number][]; r: number; soft?: number; 
 /** What a selected area is made of: tap points with how readily the fill stops at an edge (0..100), then brushing. */
 /** grad: a linear gradient, full strength at (x0, y0) fading to none at (x1, y1) (0..1 of the photo).
  *  seg: parts of the photo the subject segmenter found (SEG_PARTS indices): the area is wherever they are. */
-export interface AreaMask { taps?: [number, number][]; sens?: number; paint?: AreaPaint[]; grad?: [number, number, number, number]; seg?: number[] }
+/** rad: a radial in the mask (centre 0..1, r a fraction of the long edge, its own feather 0..100, stretch and angle). */
+export interface AreaMask { taps?: AreaTap[]; sens?: number; paint?: AreaPaint[]; grad?: [number, number, number, number]; seg?: number[]; rad?: AreaRad; parts?: AreaPart[] }
+/** One of the areas a combined area was made from: its mask as it was (with its Outside), unioned into the new one. */
+export type AreaPart = AreaMask & { invert?: boolean }
+/** Whether a mask (or a part of it) uses the subject segmenter's map: its pixels change when the map arrives. */
+export const maskUsesSeg = (m: AreaMask | undefined): boolean => !!m && (!!m.seg?.length || !!m.parts?.some(maskUsesSeg))
+/** A tap point (0..1), with its own sensitivity 0..100 when it was given one (else the area's). */
+export type AreaTap = [number, number, number?]
+export type AreaRad = Pick<Radial, 'x' | 'y' | 'r' | 'feather' | 'e' | 'a'>
 
 /** What the subject segmenter (MediaPipe's selfie multiclass model) tells apart, by its class index. */
 export const SEG_PARTS = ['background', 'hair', 'skin', 'face', 'clothes', 'other'] as const
@@ -145,6 +153,8 @@ export function setSeg(map: SegMap | null): void {
 }
 export const MAX_AREA_TAPS = 40
 export const MAX_AREA_PAINT = 60
+/** Areas one combined area can hold (each may itself be combined, two levels deep). */
+export const MAX_AREA_PARTS = 8
 
 /** Spot heal: replaces a small round area with a patch from a nearby source spot. */
 /** Spot fix. 'heal' copies a nearby patch (sx, sy), colour-matched by `g`; 'fill' paints the area in from its own
@@ -181,6 +191,33 @@ export type Slider = (typeof SLIDERS)[number]
 
 const num = (v: unknown, lo: number, hi: number): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined
+
+/** A recipe's area mask, checked and clamped (depth: how deep inside combined areas' parts it is). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function sanMask(m: any, depth = 0): AreaMask {
+  const pt = (q: any): q is [number, number] => Array.isArray(q) && q.length === 2
+  const xy = (q: [number, number]): [number, number] => [num(q[0], 0, 1) ?? 0, num(q[1], 0, 1) ?? 0]
+  const taps = Array.isArray(m.taps)
+    ? (m.taps as any[]).filter((q) => Array.isArray(q) && (q.length === 2 || q.length === 3)).slice(0, MAX_AREA_TAPS).map((q): AreaTap => { const s = num(q[2], 0, 100); return s === undefined ? xy(q) : [...xy(q), s] })
+    : []
+  const paint = Array.isArray(m.paint)
+    ? (m.paint as any[])
+        .filter((q) => q && Array.isArray(q.pts))
+        .slice(0, MAX_AREA_PAINT)
+        .map((q): AreaPaint => ({ pts: (q.pts as any[]).filter(pt).slice(0, 400).map(xy), r: num(q.r, 0.003, 0.2) ?? 0.03, soft: num(q.soft, 0, 100) ?? 60, ...(q.erase === true ? { erase: true } : {}), ...(q.smart === true ? { smart: true } : {}) }))
+        .filter((q) => q.pts.length)
+    : []
+  const gr = Array.isArray(m.grad) && m.grad.length === 4 ? (m.grad as any[]).map((v) => num(v, -0.5, 1.5) ?? 0.5) : null
+  // parts by index or by name (the AI says "skin", "hair", "person"...)
+  const seg = Array.isArray(m.seg)
+    ? [...new Set((m.seg as unknown[]).flatMap((v) => (typeof v === 'number' && v >= 0 && v < SEG_PARTS.length ? [Math.round(v)] : typeof v === 'string' ? SEG_GROUPS[v] ?? (SEG_PARTS.indexOf(v as never) >= 0 ? [SEG_PARTS.indexOf(v as never)] : []) : [])))].sort()
+    : []
+  const rd = m.rad && typeof m.rad === 'object' ? m.rad : null
+  const rad: AreaRad | null = rd ? { x: num(rd.x, 0, 1) ?? 0.5, y: num(rd.y, 0, 1) ?? 0.5, r: num(rd.r, 0.01, 1) ?? 0.2, feather: num(rd.feather, 0, 100) ?? 60, ...(num(rd.e, 1, 8) ? { e: num(rd.e, 1, 8), a: num(rd.a, -180, 180) ?? 0 } : {}) } : null
+  // a combined area: each area it was made from, as its own mask (unioned before this one's taps and brushing)
+  const parts = depth < 2 && Array.isArray(m.parts) ? (m.parts as unknown[]).filter((q): q is Record<string, unknown> => !!q && typeof q === 'object').slice(0, MAX_AREA_PARTS).map((q): AreaPart => ({ ...sanMask(q, depth + 1), ...(q.invert === true ? { invert: true } : {}) })) : []
+  return { ...(taps.length ? { taps } : {}), sens: num(m.sens, 0, 100) ?? 50, ...(paint.length ? { paint } : {}), ...(gr ? { grad: gr as [number, number, number, number] } : {}), ...(seg.length ? { seg } : {}), ...(rad ? { rad } : {}), ...(parts.length ? { parts } : {}) }
+}
 
 /** Clamp an untrusted recipe (model output, request body) into range; drops unknown fields and neutral values. */
 export function sanitize(r: unknown): Recipe {
@@ -270,22 +307,7 @@ export function sanitize(r: unknown): Recipe {
         else delete o.match
         if (l.edges === true) o.edges = true
         if (l.mask && typeof l.mask === 'object') {
-          const pt = (q: any): q is [number, number] => Array.isArray(q) && q.length === 2
-          const xy = (q: [number, number]): [number, number] => [num(q[0], 0, 1) ?? 0, num(q[1], 0, 1) ?? 0]
-          const taps = Array.isArray(l.mask.taps) ? (l.mask.taps as any[]).filter(pt).slice(0, MAX_AREA_TAPS).map(xy) : []
-          const paint = Array.isArray(l.mask.paint)
-            ? (l.mask.paint as any[])
-                .filter((q) => q && Array.isArray(q.pts))
-                .slice(0, MAX_AREA_PAINT)
-                .map((q): AreaPaint => ({ pts: (q.pts as any[]).filter(pt).slice(0, 400).map(xy), r: num(q.r, 0.003, 0.2) ?? 0.03, soft: num(q.soft, 0, 100) ?? 60, ...(q.erase === true ? { erase: true } : {}), ...(q.smart === true ? { smart: true } : {}) }))
-                .filter((q) => q.pts.length)
-            : []
-          const gr = Array.isArray(l.mask.grad) && l.mask.grad.length === 4 ? (l.mask.grad as any[]).map((v) => num(v, -0.5, 1.5) ?? 0.5) : null
-          // parts by index or by name (the AI says "skin", "hair", "person"...)
-          const seg = Array.isArray(l.mask.seg)
-            ? [...new Set((l.mask.seg as unknown[]).flatMap((v) => (typeof v === 'number' && v >= 0 && v < SEG_PARTS.length ? [Math.round(v)] : typeof v === 'string' ? SEG_GROUPS[v] ?? (SEG_PARTS.indexOf(v as never) >= 0 ? [SEG_PARTS.indexOf(v as never)] : []) : [])))].sort()
-            : []
-          o.mask = { ...(taps.length ? { taps } : {}), sens: num(l.mask.sens, 0, 100) ?? 50, ...(paint.length ? { paint } : {}), ...(gr ? { grad: gr as [number, number, number, number] } : {}), ...(seg.length ? { seg } : {}) }
+          o.mask = sanMask(l.mask)
           delete o.edges
         }
         if (typeof l.label === 'string' && l.label.trim()) o.label = l.label.trim().slice(0, 60)
@@ -650,7 +672,8 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
   const locals = new Float32Array(MAX_LOCAL * LOCAL_STRIDE)
   const ls = (rc.local ?? []).filter((l) => !l.off)
   ls.forEach((l, i) => {
-    const mt = l.match && l.mc ? l.mc : null
+    // (a selected area has no match colour: its mask is all its shape)
+    const mt = !l.mask && l.match && l.mc ? l.mc : null
     // a selected area is a circle over everything, cut by its mask (the edge layer; areaMask, inverted there)
     const m = !!l.mask
     locals.set([
@@ -1461,12 +1484,15 @@ export function cubeLut(rc: Recipe, size = 33, title = 'ShotLab look'): string {
 export const selStep = (sens: number): number => 0.035 + (1 - sens / 100) * 0.25
 
 /**
- * A selected area over grid `g`: each tap floods out over cells no further than selStep from their neighbour and 2.5x that
- * from the tapped colour (so it doesn't creep along a slow gradient), the union of them all; then each brushed path in
- * order (adds lift the mask, erases cut it); softened by `feather`; inverted last. 0..255, row-major g.w x g.h.
+ * A selected area over grid `g`, the union of its parts: subject parts, a gradient and a radial, then the taps, each
+ * flooding out over cells no further than selStep from their neighbour and 2.5x that from the tapped colour (so it doesn't
+ * creep along a slow gradient). A tap joins what is already in the mask (those parts, the brushing, earlier taps): its
+ * fill stops where that red begins rather than running on through it (unless the tap is on it), and the seam between
+ * them closes. Then each brushed path in order (adds lift the mask, erases cut it); softened by `feather`; inverted
+ * last. 0..255, row-major g.w x g.h.
  */
 export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g: Grid): Uint8Array {
-  const { w, h, rgb } = g, n = w * h
+  const { w, h, rgb } = g, n = w * h, long = Math.max(w, h)
   const Y = new Float32Array(n), C = new Float32Array(n * 3)
   for (let j = 0; j < n; j++) {
     const r = Math.sqrt(Math.max(0, rgb[j * 3])), gr = Math.sqrt(Math.max(0, rgb[j * 3 + 1])), b = Math.sqrt(Math.max(0, rgb[j * 3 + 2]))
@@ -1493,28 +1519,77 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
   if (m.grad) {
     const [x0, y0, x1, y1] = m.grad, ax = x0 * w, ay = y0 * h, dx = x1 * w - ax, dy = y1 * h - ay, L2 = dx * dx + dy * dy || 1
     for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) v[y * w + x] = 1 - smooth(0, 1, ((x + 0.5 - ax) * dx + (y + 0.5 - ay) * dy) / L2)
+      for (let x = 0; x < w; x++) v[y * w + x] = Math.max(v[y * w + x], 1 - smooth(0, 1, ((x + 0.5 - ax) * dx + (y + 0.5 - ay) * dy) / L2))
   }
-  const reach = new Uint8Array(n), queue = new Int32Array(n)
-  for (const [tx, ty] of m.taps ?? []) {
-    const seed = Math.min(h - 1, Math.max(0, Math.floor(ty * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(tx * w)))
-    reach.fill(0)
-    let head = 0, tail = 0
-    queue[tail++] = seed
-    reach[seed] = 1
-    while (head < tail) {
-      const a = queue[head++], x = a % w
-      for (const b of [x > 0 ? a - 1 : -1, x < w - 1 ? a + 1 : -1, a - w, a + w]) {
-        if (b < 0 || b >= n || reach[b] || step(a, b) > T || step(seed, b) > T * 2) continue
-        reach[b] = 1
-        queue[tail++] = b
+  // a combined area's parts, each its own mask as it was (its edge feathered with this area's, below)
+  for (const p of m.parts ?? []) {
+    const pm = areaMask({ ...p, feather: 0 }, g)
+    for (let j = 0; j < n; j++) if (pm[j] / 255 > v[j]) v[j] = pm[j] / 255
+  }
+  // a radial, drawn as radialMask draws one (an oval: r across, e times that along angle a)
+  if (m.rad) {
+    const { x: rx, y: ry, r, feather = 60, e = 1, a = 0 } = m.rad, R = Math.max(0.5, r * long), E = Math.max(1, e), f = feather / 100
+    const ca = Math.cos((a * Math.PI) / 180), sa = Math.sin((a * Math.PI) / 180)
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const dx = x + 0.5 - rx * w, dy = y + 0.5 - ry * h, d = Math.hypot((dx * ca + dy * sa) / (R * E), (-dx * sa + dy * ca) / R)
+        const k = f > 0 ? 1 - smooth(1 - f, 1, d) : d <= 1 ? 1 : 0
+        if (k > v[y * w + x]) v[y * w + x] = k
+      }
+  }
+  // brushing: a soft disc stamped along each path (about three stamps per radius), cells in the grid's own pixels
+  const paint = (dst: Float32Array): void => {
+    for (const pa of m.paint ?? []) {
+      const R = Math.max(0.75, pa.r * long), hard = 1 - (pa.soft ?? 60) / 100
+      const s0 = Math.min(h - 1, Math.max(0, Math.floor(pa.pts[0][1] * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(pa.pts[0][0] * w)))
+      const stamp = (cx: number, cy: number): void => {
+        for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(h - 1, Math.ceil(cy + R)); y++)
+          for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(w - 1, Math.ceil(cx + R)); x++) {
+            const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / R
+            if (d >= 1) continue
+            const j = y * w + x
+            // the smart brush fades out over colours unlike where the stroke began
+            const k = (d <= hard ? 1 : 1 - smooth(hard, 1, d)) * (pa.smart ? 1 - smooth(T, T * 2, step(s0, j)) : 1)
+            dst[j] = pa.erase ? Math.min(dst[j], 1 - k) : Math.max(dst[j], k)
+          }
+      }
+      const pts = pa.pts
+      stamp(pts[0][0] * w, pts[0][1] * h)
+      for (let s = 1; s < pts.length; s++) {
+        const ax = pts[s - 1][0] * w, ay = pts[s - 1][1] * h, bx = pts[s][0] * w, by = pts[s][1] * h
+        const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (R / 3)))
+        for (let t = 1; t <= steps; t++) stamp(ax + ((bx - ax) * t) / steps, ay + ((by - ay) * t) / steps)
       }
     }
-    for (let j = 0; j < n; j++) if (reach[j]) v[j] = 1
   }
-  // close small holes (a highlight, a patch of coloured light inside the thing tapped): grow by a few cells, shrink back
   if (m.taps?.length) {
-    const k = Math.max(2, Math.round(Math.max(w, h) / 128)), tmp = new Float32Array(n)
+    // `has`: what is in the mask before the taps (and, as each one floods, the taps before it); `tv`: the taps' own fill
+    const has = v.slice(), tv = new Float32Array(n)
+    paint(has)
+    const reach = new Uint8Array(n), queue = new Int32Array(n)
+    for (const [tx, ty, ts] of m.taps) {
+      // a tap can have its own sensitivity (set after placing it); else the area's
+      const Tt = ts === undefined ? T : selStep(ts)
+      const seed = Math.min(h - 1, Math.max(0, Math.floor(ty * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(tx * w)))
+      // a tap on red that's already there fills out as it always did; one beside it stops where the red begins
+      const free = has[seed] >= 0.5
+      reach.fill(0)
+      let head = 0, tail = 0
+      queue[tail++] = seed
+      reach[seed] = 1
+      while (head < tail) {
+        const a = queue[head++], x = a % w
+        for (const b of [x > 0 ? a - 1 : -1, x < w - 1 ? a + 1 : -1, a - w, a + w]) {
+          if (b < 0 || b >= n || reach[b] || (!free && has[b] >= 0.5) || step(a, b) > Tt || step(seed, b) > Tt * 2) continue
+          reach[b] = 1
+          queue[tail++] = b
+        }
+      }
+      for (let j = 0; j < n; j++) if (reach[j]) tv[j] = has[j] = 1
+    }
+    // close small holes and seams (a highlight inside the thing tapped; the edge line between its fill and the red next to
+    // it): grow it all by a few cells and shrink it back, keeping what that adds only next to the taps' fill
+    const k = Math.max(2, Math.round(long / 128)), tmp = new Float32Array(n), near = new Float32Array(n)
     const pass = (src: Float32Array, dst: Float32Array, grow: boolean, dx: number, dy: number): void => {
       for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
@@ -1526,47 +1601,45 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
           dst[y * w + x] = r
         }
     }
-    pass(v, tmp, true, 1, 0)
-    pass(tmp, v, true, 0, 1)
-    pass(v, tmp, false, 1, 0)
-    pass(tmp, v, false, 0, 1)
+    pass(tv, tmp, true, 1, 0)
+    pass(tmp, near, true, 0, 1)
+    pass(has, tmp, true, 1, 0)
+    pass(tmp, has, true, 0, 1)
+    pass(has, tmp, false, 1, 0)
+    pass(tmp, has, false, 0, 1)
+    for (let j = 0; j < n; j++) v[j] = Math.max(v[j], tv[j], Math.min(has[j], near[j]))
   }
-  // brushing: a soft disc stamped along each path (about three stamps per radius), cells in the grid's own pixels
-  const long = Math.max(w, h)
-  for (const pa of m.paint ?? []) {
-    const R = Math.max(0.75, pa.r * long), hard = 1 - (pa.soft ?? 60) / 100
-    const s0 = Math.min(h - 1, Math.max(0, Math.floor(pa.pts[0][1] * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(pa.pts[0][0] * w)))
-    const stamp = (cx: number, cy: number): void => {
-      for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(h - 1, Math.ceil(cy + R)); y++)
-        for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(w - 1, Math.ceil(cx + R)); x++) {
-          const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / R
-          if (d >= 1) continue
-          const j = y * w + x
-          // the smart brush fades out over colours unlike where the stroke began
-          const k = (d <= hard ? 1 : 1 - smooth(hard, 1, d)) * (pa.smart ? 1 - smooth(T, T * 2, step(s0, j)) : 1)
-          v[j] = pa.erase ? Math.min(v[j], 1 - k) : Math.max(v[j], k)
-        }
-    }
-    const pts = pa.pts
-    stamp(pts[0][0] * w, pts[0][1] * h)
-    for (let s = 1; s < pts.length; s++) {
-      const ax = pts[s - 1][0] * w, ay = pts[s - 1][1] * h, bx = pts[s][0] * w, by = pts[s][1] * h
-      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (R / 3)))
-      for (let t = 1; t <= steps; t++) stamp(ax + ((bx - ax) * t) / steps, ay + ((by - ay) * t) / steps)
-    }
-  }
-  // soften: [1 2 1] each way, once for a hard edge and up to five times more with feather
-  const passes = m.grad ? 1 : 1 + Math.round((m.feather ?? 30) / 20)
+  paint(v)
+  // soften: a [1 2 1] pass each way for the cells' stair steps, then the feather: three box blurs each way, up to about 3%
+  // of the long edge wide at 100 (squared, so low feathers stay crisp)
   const tmp = new Float32Array(n)
-  for (let k = 0; k < passes; k++) {
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) tmp[y * w + x] = (v[y * w + Math.max(0, x - 1)] + 2 * v[y * w + x] + v[y * w + Math.min(w - 1, x + 1)]) / 4
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) v[y * w + x] = (tmp[Math.max(0, y - 1) * w + x] + 2 * tmp[y * w + x] + tmp[Math.min(h - 1, y + 1) * w + x]) / 4
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) tmp[y * w + x] = (v[y * w + Math.max(0, x - 1)] + 2 * v[y * w + x] + v[y * w + Math.min(w - 1, x + 1)]) / 4
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) v[y * w + x] = (tmp[Math.max(0, y - 1) * w + x] + 2 * tmp[y * w + x] + tmp[Math.min(h - 1, y + 1) * w + x]) / 4
+  const fr = Math.round(((m.feather ?? 30) / 100) ** 2 * long * 0.03)
+  for (let k = 0; fr > 0 && k < 3; k++) {
+    boxBlur(v, tmp, w, h, fr, true)
+    boxBlur(tmp, v, w, h, fr, false)
   }
   const out = new Uint8Array(n)
   for (let j = 0; j < n; j++) out[j] = Math.round((m.invert ? 1 - v[j] : v[j]) * 255)
   return out
+}
+
+/** A running-sum box blur of radius r along each row (or each column), edges clamped: src -> dst, both w x h. */
+function boxBlur(src: Float32Array, dst: Float32Array, w: number, h: number, r: number, rows: boolean): void {
+  const len = rows ? w : h, lines = rows ? h : w, d = 2 * r + 1
+  for (let l = 0; l < lines; l++) {
+    const idx = (i: number): number => (rows ? l * w + i : i * w + l)
+    const at = (i: number): number => src[idx(Math.min(len - 1, Math.max(0, i)))]
+    let s = 0
+    for (let i = -r; i <= r; i++) s += at(i)
+    for (let i = 0; i < len; i++) {
+      dst[idx(i)] = s / d
+      s += at(i + r + 1) - at(i - r)
+    }
+  }
 }
 
 /** An area that needs its own full grade (a look, or controls the per-pixel area adjustments don't have). */

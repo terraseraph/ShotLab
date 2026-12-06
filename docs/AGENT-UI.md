@@ -75,6 +75,10 @@ await phone.locator('.sl-editor .ed').waitFor()               // the editor is l
   `pointerType` isn't `'touch'`. A 390px-wide window driven by a mouse gets the phone layout but no swipe, pinch or
   double-tap. Use a context with `hasTouch: true` and real touch input, such as `page.touchscreen`, or CDP
   `Input.dispatchTouchEvent` for multi-touch.
+- **The page never zooms.** The viewport has `maximum-scale=1, user-scalable=no`, `html` has `touch-action: pan-x
+  pan-y`, and `main.tsx` cancels iOS `gesture*` events and two-finger `touchmove`s, so a pinch outside the photo (or a
+  double-tap) leaves `visualViewport.scale` at 1. Only the editor's own pinch (pointer events) zooms the photo. The
+  viewer has no pinch zoom: tap the image for 100%.
 - Some CSS uses `@media (pointer: coarse)` (bigger hit areas, bigger retouch handles). It applies only when touch is
   emulated.
 - **There are two phone editors**, stored in `localStorage['shotlab.edit.phoneEditor']`:
@@ -541,37 +545,68 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - The classic phone editor has no Areas.
 - **Area list:** `.ap-row`, each with:
   - `[aria-label="Edit <name>"]`.
-  - `[aria-label="More for <name>"]` → Edit mask/shape, Rename (`input[aria-label="Area name"]`), Duplicate, Delete.
+  - `[aria-label="More for <name>"]` → Edit mask, Rename (`input[aria-label="Area name"]`), Duplicate, Delete.
   - `[aria-label="Hide <name>"|"Show <name>"]`.
   - `button.ap-new` "New area".
+  - `button.ap-combine` "Combine areas…" (two or more areas; desktop Areas panel too): rows become
+    `[role=checkbox][aria-label="Combine <name>"]` with their pick order in `.ap-check`; the area picked at the time is
+    ticked first. The first ticked keeps its adjustments, name, look and Feather; the others give only their masks
+    ("mask only"). `button.ap-go` "Combine N" (needs 2) merges them into one "Combined" area, one undo step; "Cancel"
+    leaves. Each area goes in as a part of the new mask, exactly as it was (a plain radial as its circle, an Outside
+    area still outside, its own taps and brushing). "Edit mask" on it adds taps, brushing (Erase cuts every part), a
+    radial, a gradient or subject parts on top; the parts' own radials and gradients have no handles any more.
 - **New area** (`button.ap-tile` by its bold text):
   - **"Select by tap"**, "Smart brush": start mask mode.
   - "Radial": placed in the centre.
   - "Gradient": drag across the photo, from full strength to none. A plain tap gives a default gradient.
   - "Select subject": disabled until the on-device model loads. It then offers Person, Skin, Body skin, Face, Hair,
     Clothes and Background.
-- **Mask mode:**
+- **Mask mode** (one area's mask; every way of adding to it, and Erase to take out):
+  - Opening it: a new "Select by tap" / "Smart brush" area starts in it; for any existing area (a radial, gradient or
+    subject too) use "Edit mask" (the area's ⋯ menu in the list, or `button.mt-act` "Edit mask" on its Shape row). A
+    plain radial becomes a mask holding that radial; Cancel, or undoing back past it, makes it a plain radial again.
   - Tools:
-    - Phone: `button.mt-tool` "Smart", "Brush", "Erase", "Tap".
-    - Desktop: "Smart brush", "Brush", "Erase", "Tap select".
+    - Phone: `button.mt-tool` "Smart", "Brush", "Erase", "Tap", "Radial", "Gradient", "Subject" (one row that scrolls
+      sideways).
+    - Desktop: "Smart brush", "Brush", "Erase", "Tap select", "Radial", "Gradient", "Subject".
+    - Erase, Radial, Gradient and Subject are disabled until the area exists (the first tap or stroke makes it).
+      Subject is also disabled until the on-device model is ready.
   - Bar:
     - Phone: the MaskBar `.imb-maskbar`, which replaces the group bar: "Cancel",
       `[aria-label="Undo the last mask step"]`, `[aria-label="Redo the mask step"]`, **"Done"**.
     - Desktop: Cancel / Undo / Redo / Done buttons.
+    - Every change to the mask is one undo step (a handle drag counts once, when let go). Feather isn't a mask step.
   - Tap select:
     - Each tap adds a seed; the first tap creates the area.
+    - A tap beside red that's already in the mask (brushed, a subject part, a radial, earlier taps) fills up to it and
+      stops there; the seam between them closes. A tap on existing red fills out as before.
     - Drag a seed dot to move it. **Long-press a dot for 550 ms to delete it.**
-    - Settings: "Sensitivity" and "Feather".
-  - Brushes: drag to paint. Settings: "Brush size", "Softness", "Sensitivity" (smart brush only), "Feather".
+    - Settings: "Tap sensitivity" (the last tap's own, 0..100; higher stops more easily at edges; lower it to fill a
+      gap) and "Feather".
+  - Brushes: drag to paint. Settings: "Brush size", "Softness" (for the next stroke), then "Sensitivity" (the area's:
+    taps without their own and the smart brush's strokes; shown once the mask has taps or smart strokes) and "Feather".
+  - Radial: the tool adds a radial in the middle if the mask has none. Tap the photo to move it there; its handles
+    (centre pin, `inner` feather, `stretch`, `edge` size) work as a radial area's. Settings: "Radial size", "Radial
+    feather", then the mask's.
+  - Gradient: drag across the photo (it may start just off the photo): full where you start, none where you let go. A
+    new drag replaces the mask's gradient; `g0`, `gmid`, `g1` reshape it.
+  - Subject: the row becomes `[aria-label="Back to the mask tools"]` "Tools" plus part chips (Person, Skin, Body skin,
+    Face, Hair, Clothes, Background, `aria-pressed` when in). A chip adds its parts, or takes them out when they're all
+    in (Person then Face takes the face out).
+  - "Feather" softens the whole mask's edge (0 crisp, 100 about 3% of the long edge), any time after the fact.
   - Photo swipes are off in mask mode.
 - **A selected area:**
   - Its own Light/Colour/Detail sliders, plus "Whites", "Blacks", "Vibrance", "Sharpen", "Texture", "Dehaze".
-  - Shape sliders: Size, Feather, Stretch, Angle.
-  - Actions `button.mt-act`: "Edit mask" (radials: "Edges"), "Outside", "Hide"/"Show", "Delete", "Duplicate".
+  - Shape sliders: Size, Feather, Stretch, Angle (a masked area: Sensitivity, Feather).
+  - Actions `button.mt-act`: "Edit mask" (every kind), "Edges" (plain radials), "Outside", "Hide"/"Show", "Delete",
+    "Duplicate".
   - In area mode, Looks opens the "Area look" drawer: "No look" `.al-none`, cards `.al-card`, and a strength slider.
+  - The other areas show only as their small dot `.rt-pick` (tap one to switch to it), never their rings or handles.
+    With no area picked, radials show their rings.
 - **Handles on the photo:**
   - Radial: the centre pin moves it, `inner` sets feather, `stretch` sets the oval and angle, `edge` sets size.
   - Gradient: `g0`, `gmid`, `g1`.
+  - A masked area's radial and gradient show their handles while it's picked and no tool is on (or their own tool).
   - Two fingers while holding a radial: pinch to resize, twist to rotate.
 
 ## 11. AI assistant and AI denoise
@@ -684,6 +719,12 @@ Recordings capture an editing session and play it back, for app demo videos.
   - A red pill at the top centre with `[aria-label="Stop recording"]`.
   - Takes under 300 ms are dropped.
   - Leaving the photo stops and saves.
+  - The take so far is saved every 5 s and when the page is hidden or closed. After a reload or crash it is in the list
+    as "Unfinished take" with an "unfinished" mark (`.rp-unfinished`), and plays as far as it got.
+  - **Carry a take on:** on the photo it was recorded on, each take has `.rp-resume`, "Resume" (unfinished; red) or
+    "Continue" (`[aria-label="Resume recording <name>"]` / `"Continue recording <name>"`). It puts the editor where the
+    take ended and records on into the same take, 0.4 s after its end; Stop saves it as a finished take (an unfinished
+    one gets its "Take N" name then; a finished one keeps its name).
 - **Player** `.rp-player`:
   - It blocks input. Tap it to show the bar: Play/Pause, `input[aria-label="Position"]`, `[aria-label="Speed"]`,
     `[aria-label="Close playback"]`.

@@ -28,6 +28,8 @@ export interface Recording {
   steps: Step[]
   touches: Tp[]
   scrolls: Sc[]
+  /** Saved as it went along and never stopped (the page was reloaded or closed mid-take): kept, playable as far as it got. */
+  unfinished?: boolean
 }
 
 const PATCHED = new Set(['recipe'])
@@ -58,7 +60,20 @@ export function elAt(root: Element, path: string): Element | null {
   return n
 }
 
+/** Resuming a take: the new part starts this long after where it ended (a short beat, not the real pause). */
+export const RESUME_GAP = 400
+
+/** The editor's state at the end of a take (its start with every step applied). */
+export function endScene(rec: Recording): Scene {
+  const scene = clone(rec.start)
+  advance(rec, scene, 0, Infinity)
+  return scene
+}
+
 export class Recorder {
+  /** The take's id from the start: the copies saved while recording and the final one are the same take. */
+  readonly id: string = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  private created = Date.now()
   private t0 = performance.now()
   private last: Scene = {}
   private steps: Step[] = []
@@ -68,7 +83,29 @@ export class Recorder {
   private moved = new Map<string, number>()
   private off: () => void
 
-  constructor(private root: HTMLElement) {
+  /** from: a take to carry on (same id, same start; new steps follow its end after RESUME_GAP). The editor should
+   *  already show the take's end state (endScene), so nothing jumps where the two parts meet. */
+  constructor(private root: HTMLElement, from?: Recording) {
+    if (from) {
+      this.id = from.id
+      this.created = from.created
+      this.start = clone(from.start)
+      this.last = endScene(from)
+      this.steps = [...from.steps]
+      this.touches = [...from.touches]
+      this.scrolls = [...from.scrolls]
+      const t = from.dur + RESUME_GAP
+      this.t0 = performance.now() - t
+      // fingers still down where it stopped lift as it carries on (no finger stuck on screen in playback)
+      for (const p of pointersAt(from, from.dur)) if (p.down) this.touches.push({ t: from.dur, id: p.id, x: p.x, y: p.y, e: 2, m: p.m })
+      // the strips and lists as they are now
+      this.root.querySelectorAll('*').forEach((el) => {
+        if (el.scrollLeft || el.scrollTop) {
+          const p = pathOf(this.root, el)
+          if (p !== null) this.scrolls.push({ t, p, x: Math.round(el.scrollLeft), y: Math.round(el.scrollTop) })
+        }
+      })
+    }
     const now = (): number => Math.round(performance.now() - this.t0)
     const mine = (e: Event): boolean => e.target instanceof Element && !!e.target.closest(`[${UI_ATTR}]`)
     const ptr = (e: PointerEvent): void => {
@@ -136,19 +173,29 @@ export class Recorder {
 
   stop(meta: { name: string; shotId: number; shotName: string }): Recording | null {
     this.off()
+    return this.take(meta, false)
+  }
+
+  /** The take so far, to save while still recording (so a reload or a crash doesn't lose it). */
+  snapshot(meta: { name: string; shotId: number; shotName: string }): Recording | null {
+    return this.take(meta, true)
+  }
+
+  private take(meta: { name: string; shotId: number; shotName: string }, unfinished: boolean): Recording | null {
     if (!this.start) return null
     let end = Math.round(performance.now() - this.t0)
     // Stopped from an open menu: cut at the tap that opened it.
-    const open = MENUS.filter((k) => this.last[k])
+    const open = unfinished ? [] : MENUS.filter((k) => this.last[k])
     if (open.length) {
       const opened = Math.min(...open.map((k) => [...this.steps].reverse().find((s) => s.k === k && s.v)?.t ?? end))
       const tap = [...this.touches].reverse().find((p) => p.e === 1 && p.t <= opened)
       end = Math.max(0, (tap?.t ?? opened) - 1)
     }
     return {
-      id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      id: this.id,
       ...meta,
-      created: Date.now(),
+      created: this.created,
+      ...(unfinished ? { unfinished } : {}),
       dur: end,
       start: this.start,
       steps: this.steps.filter((s) => s.t <= end),

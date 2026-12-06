@@ -50,6 +50,7 @@ const L: Record<string, Look> = {
   bsize: { c: '#c8c8c8', d: 'M12 6a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z' },
   bstr: { c: '#f2c55c', d: 'M13 3 5 13h6l-1 8 8-10h-6Z' },
   strength: { c: '#f2c55c', d: 'M13 3 5 13h6l-1 8 8-10h-6Z' },
+  rfeather: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' },
   bsoft: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' },
   soft: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' }
 }

@@ -93,7 +93,7 @@ const HUE = 'linear-gradient(90deg,hsl(0 70% 50%),hsl(60 70% 50%),hsl(120 70% 50
 const pm2 = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 const stretchFmt = (v: number): string => (v <= 1.02 ? 'Round' : `${v.toFixed(1)}×`)
 
-type LocalBase = Omit<LocalProps, 'param' | 'setParam' | 'more'> & { /** The new phone editor: locals are Areas, not a Retouch tool. */ noLocal?: boolean }
+type LocalBase = Omit<LocalProps, 'param' | 'setParam' | 'more'> & { /** The new phone editor: locals are Areas, not a Retouch tool. */ noLocal?: boolean; /** Opens an area's mask (any kind) in mask mode. */ onEditMask?: (i: number) => void }
 
 /** The Retouch tool for a phone screen: the selected item's settings, its actions, a hint, the tool buttons and the item chips. */
 export function localTool(p: LocalBase) {
@@ -164,11 +164,8 @@ export function localTool(p: LocalBase) {
       ]
     actions = (
       <>
-        {mk?.grad ? null : mk ? (
-          <button className="mt-act" onClick={() => p.setAdding('select')}>Edit mask</button>
-        ) : (
-          <button className={`mt-act ${sl.edges ? 'on' : ''}`} onClick={() => setLocal(i, { edges: !sl.edges || undefined })} aria-pressed={!!sl.edges} title="Stop at edges">Edges</button>
-        )}
+        {(p.onEditMask || (mk && !mk.grad)) && <button className="mt-act" onClick={() => (p.onEditMask ? p.onEditMask(i) : p.setAdding('select'))}>Edit mask</button>}
+        {!mk && <button className={`mt-act ${sl.edges ? 'on' : ''}`} onClick={() => setLocal(i, { edges: !sl.edges || undefined })} aria-pressed={!!sl.edges} title="Stop at edges">Edges</button>}
         <button className={`mt-act ${sl.invert ? 'on' : ''}`} onClick={() => setLocal(i, { invert: !sl.invert })} aria-pressed={!!sl.invert}>Outside</button>
         <button className={`mt-act ${sl.off ? 'on' : ''}`} onClick={() => toggleOff('local', i)} aria-pressed={!!sl.off}>{sl.off ? 'Show' : 'Hide'}</button>
         <button className="mt-act bad" onClick={() => remove('local', i)}>Delete</button>

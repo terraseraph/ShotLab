@@ -206,6 +206,56 @@ describe('selected areas', () => {
     expect(sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, mask: { grad: [0, 0, 9, 'x'] } }] }).local![0].mask!.grad).toEqual([0, 0, 1.5, 0.5])
   })
 
+  it('a tap joins the red already there: it closes the seam next to it and stops where it begins', () => {
+    // dark | bright | a grey edge line at x 39 | dark; the bright band brushed in
+    const s = gridOf(sampler((x) => (x === 39 ? [0.25, 0.25, 0.25] : x < 20 || x >= 40 ? [0.02, 0.02, 0.02] : [0.6, 0.5, 0.4])), 60, 20, 60)
+    const brushed = [{ pts: [[29.5 / 60, 0], [29.5 / 60, 1]] as [number, number][], r: 0.16, soft: 0 }]
+    expect(at(areaMask({ paint: brushed, feather: 0 }, s), 39)).toBeLessThan(0.3) // only the anti-aliasing
+    const m = areaMask({ paint: brushed, taps: [[0.85, 0.5]], feather: 0 }, s)
+    expect(at(m, 39)).toBeGreaterThan(0.5) // the edge line between them is filled
+    expect(at(m, 50)).toBeGreaterThan(0.95)
+    expect(at(m, 5)).toBeLessThan(0.05)
+    // all one colour: a tap left of a brushed bar stops at the bar; a tap on the bar fills everything as before
+    const flat = gridOf(sampler(() => [0.3, 0.3, 0.3]), 60, 20, 60)
+    const bar = [{ pts: [[0.5, 0], [0.5, 1]] as [number, number][], r: 0.03, soft: 0 }]
+    expect(at(areaMask({ paint: bar, taps: [[0.1, 0.5]], feather: 0 }, flat), 50)).toBeLessThan(0.05)
+    expect(at(areaMask({ paint: bar, taps: [[0.5, 0.5]], feather: 0 }, flat), 50)).toBeGreaterThan(0.95)
+  })
+
+  it('a radial in the mask, and feather softens the edge further as it goes up', () => {
+    const r = areaMask({ rad: { x: 0.5, y: 0.5, r: 0.1, feather: 0 }, feather: 0 }, g)
+    expect(at(r, 30)).toBeGreaterThan(0.95)
+    expect(at(r, 5)).toBeLessThan(0.05)
+    const hard = areaMask({ taps: [[0.5, 0.5]], feather: 0 }, g), soft = areaMask({ taps: [[0.5, 0.5]], feather: 100 }, g)
+    expect(at(hard, 17)).toBeLessThan(0.05)
+    expect(at(soft, 17)).toBeGreaterThan(0.1)
+    const [l] = sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, mask: { rad: { x: 2, y: 0.4, r: 0.3, e: 3, a: 20 } } }] }).local!
+    expect(l.mask?.rad).toEqual({ x: 1, y: 0.4, r: 0.3, feather: 60, e: 3, a: 20 })
+    // a tap may carry its own sensitivity: a low one fills where the area's would stop
+    expect(sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, mask: { taps: [[0.1, 0.2, 140], [0.3, 0.4]] } }] }).local![0].mask!.taps).toEqual([[0.1, 0.2, 100], [0.3, 0.4]])
+    const ramp = gridOf(sampler((x) => [0.05 + x * 0.006, 0.05 + x * 0.006, 0.05 + x * 0.006]), 60, 20, 60)
+    expect(at(areaMask({ taps: [[0.05, 0.5, 0]], sens: 100, feather: 0 }, ramp), 40)).toBeGreaterThan(at(areaMask({ taps: [[0.05, 0.5]], sens: 100, feather: 0 }, ramp), 40))
+  })
+
+  it('a combined area is the union of its parts, each as it was (an Outside part still outside)', async () => {
+    const { maskUsesSeg } = await import('./grade')
+    const left = { rad: { x: 0.1, y: 0.5, r: 0.05, feather: 0 } }, mid = { taps: [[0.5, 0.5]] as [number, number][] }
+    const m = areaMask({ parts: [left, mid], feather: 0 }, g)
+    expect(at(m, 6)).toBeGreaterThan(0.95)
+    expect(at(m, 30)).toBeGreaterThan(0.95)
+    expect(at(m, 50)).toBeLessThan(0.05)
+    // the middle band outside: everything but it
+    const out = areaMask({ parts: [{ ...mid, invert: true }], feather: 0 }, g)
+    expect([at(out, 5), at(out, 30), at(out, 55)].map((v) => v > 0.5)).toEqual([true, false, true])
+    // erasing the combined area cuts every part
+    expect(at(areaMask({ parts: [left, mid], paint: [{ pts: [[0.5, 0], [0.5, 1]], r: 0.05, soft: 0, erase: true }], feather: 0 }, g), 30)).toBeLessThan(0.05)
+    const [l] = sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, mask: { parts: [{ seg: ['hair'], invert: true }, 'x', { parts: [{ parts: [{ taps: [[0.5, 0.5]] }] }] }] } }] }).local!
+    expect(l.mask?.parts?.[0]).toEqual({ sens: 50, seg: [1], invert: true })
+    expect(l.mask?.parts?.length).toBe(2)
+    expect(l.mask?.parts?.[1].parts?.[0]).toEqual({ sens: 50 }) // two levels deep at most
+    expect(maskUsesSeg(l.mask)).toBe(true)
+  })
+
   it('a selected area is everywhere its mask is: prepare turns on the mask layer and drops the circle', () => {
     const [l] = sanitize({ local: [{ x: 0.2, y: 0.2, r: 0.1, edges: true, mask: { taps: [[0.5, 0.5], 'x'], sens: 300, paint: [{ pts: [[0, 0]], r: 9 }] } }] }).local!
     expect(l.mask).toEqual({ taps: [[0.5, 0.5]], sens: 100, paint: [{ pts: [[0, 0]], r: 0.2, soft: 60 }] })

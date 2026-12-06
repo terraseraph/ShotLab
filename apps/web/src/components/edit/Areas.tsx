@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { SEG, edgeMask, gridOf, prepare, radialMask, type Base, type Radial, type Recipe, type Sampler } from '@shared/grade'
+import { SEG, edgeMask, gridOf, maskUsesSeg, prepare, radialMask, type Base, type Radial, type Recipe, type Sampler } from '@shared/grade'
 import { GradeGL, shrinkWorking, type Working } from '../../grade/gl'
 import { Icon } from '../Icon'
 import { LOOKS, LOOK_GROUPS } from '@shared/looks'
@@ -10,8 +10,11 @@ import { Slider } from './Slider'
 // ShotLab: Areas in the new phone editor: what kind each is, its name, a small picture of its mask, and the sheet that
 // lists them and starts new ones.
 
-export type AreaKind = 'Radial' | 'Selection' | 'Brush' | 'Gradient' | 'Subject'
-export const areaKind = (l: Radial): AreaKind => (l.mask?.grad ? 'Gradient' : l.mask?.seg?.length ? 'Subject' : l.mask ? (l.mask.taps?.length ? 'Selection' : 'Brush') : 'Radial')
+export type AreaKind = 'Radial' | 'Selection' | 'Brush' | 'Gradient' | 'Subject' | 'Combined'
+export const areaKind = (l: Radial): AreaKind => {
+  const m = l.mask
+  return !m ? 'Radial' : m.parts?.length ? 'Combined' : m.grad ? 'Gradient' : m.seg?.length ? 'Subject' : m.taps?.length ? 'Selection' : m.paint?.length || !m.rad ? 'Brush' : 'Radial'
+}
 /** "Brush 2": the next free number for that kind. */
 export const nextAreaName = (kind: AreaKind, locals: Radial[]): string => `${kind} ${locals.filter((l) => areaKind(l) === kind).length + 1}`
 export const areaName = (l: Radial, i: number): string => l.label || `${areaKind(l)} ${i + 1}`
@@ -28,7 +31,7 @@ export function useMaskThumbs(locals: Radial[], sampler: { sample: Sampler; w: n
   return locals.map((l) => {
     if (!grid || typeof document === 'undefined') return ''
     const shape = { x: l.x, y: l.y, r: l.r, feather: l.feather, invert: l.invert, e: l.e, a: l.a, mask: l.mask, edges: l.edges, match: l.match, mc: l.mc }
-    const key = JSON.stringify(shape) + (l.mask?.seg ? `:seg${SEG.ver}` : '')
+    const key = JSON.stringify(shape) + (maskUsesSeg(l.mask) ? `:seg${SEG.ver}` : '')
     const hit = cache.get(key)
     if (hit) return hit
     const p = prepare({ local: [{ ...shape, exposure: 1 } as Radial] })
@@ -57,7 +60,8 @@ const KIND_ICON: Record<AreaKind, string> = {
   Selection: 'M5 3l14 8-6 2-2 6z',
   Brush: 'M18 3l3 3-9 9-3-3zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4',
   Gradient: 'M4 4h16v16H4zM4 9h16M4 14h16',
-  Subject: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM6 21v-2a6 6 0 0 1 12 0v2'
+  Subject: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM6 21v-2a6 6 0 0 1 12 0v2',
+  Combined: 'M9 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM15 10a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z'
 }
 const Svg = ({ d, size = 16 }: { d: string; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -76,7 +80,7 @@ const NEW: { id: NewArea; kind: AreaKind; title: string; text: string }[] = [
 ]
 
 /** The parts Select subject offers (SEG_GROUPS names). */
-const PARTS: { id: string; title: string; text: string }[] = [
+export const SEG_PART_CHOICES: { id: string; title: string; text: string }[] = [
   { id: 'person', title: 'Person', text: 'Everything but the background' },
   { id: 'skin', title: 'Skin', text: 'Face and body' },
   { id: 'body', title: 'Body skin', text: 'Arms, back, legs' },
@@ -100,6 +104,8 @@ export function AreaPicker(o: {
   onDuplicate: (i: number) => void
   onDelete: (i: number) => void
   onNew: (how: NewArea, parts?: string) => void
+  /** Merges these areas (in the order picked) into one: the first keeps its adjustments, the masks are unioned. */
+  onCombine: (picked: number[]) => void
   /** The subject segmenter: still loading, ready, or not available on this device / connection. */
   subject: 'loading' | 'ready' | 'failed'
 }) {
@@ -107,6 +113,8 @@ export function AreaPicker(o: {
   const [renaming, setRenaming] = useState<number | null>(null)
   // the row whose actions are open (⋯)
   const [menu, setMenu] = useState<number | null>(null)
+  // Combine: the areas ticked so far, in the order they were ticked (null: not combining)
+  const [combining, setCombining] = useState<number[] | null>(null)
   if (view === 'parts')
     return (
       <div className="ap">
@@ -115,7 +123,7 @@ export function AreaPicker(o: {
         </button>
         <p className="ap-lead">Which part? Found by an AI model on this device.</p>
         <div className="ap-parts">
-          {PARTS.map((p) => (
+          {SEG_PART_CHOICES.map((p) => (
             <button key={p.id} className="ap-part" onClick={() => o.onNew('subject', p.id)}>
               <b>{p.title}</b>
               <span>{p.text}</span>
@@ -144,6 +152,40 @@ export function AreaPicker(o: {
         </div>
       </div>
     )
+  if (combining) {
+    const first = combining[0]
+    return (
+      <div className="ap">
+        <p className="ap-lead">
+          Pick the areas to combine into one. {first !== undefined ? <><b>{areaName(o.locals[first], first)}</b> keeps its adjustments; the others' are dropped.</> : 'The first one you pick keeps its adjustments.'}
+        </p>
+        {o.locals.map((l, i) => {
+          const at = combining.indexOf(i)
+          return (
+            <div key={i} className={`ap-row ${at >= 0 ? 'on' : ''}`}>
+              <button className="ap-main" role="checkbox" aria-checked={at >= 0} aria-label={`Combine ${areaName(l, i)}`} onClick={() => setCombining(at >= 0 ? combining.filter((x) => x !== i) : [...combining, i])} data-clarity-unmask="true">
+                {o.thumbs[i] ? <img src={o.thumbs[i]} alt="" /> : <span className="ap-noimg" />}
+                <span className="ap-t">
+                  <b>{areaName(l, i)}</b>
+                  <small>
+                    <Svg d={KIND_ICON[areaKind(l)]} size={11} /> {areaKind(l)}
+                    {at === 0 ? ' · keeps its edits' : at > 0 ? ' · mask only' : ''}
+                  </small>
+                </span>
+                <span className={`ap-check ${at >= 0 ? 'on' : ''}`} aria-hidden>{at >= 0 ? at + 1 : ''}</span>
+              </button>
+            </div>
+          )
+        })}
+        <div className="ap-combine-b">
+          <button className="ap-new" onClick={() => setCombining(null)}>Cancel</button>
+          <button className="ap-new ap-go" disabled={combining.length < 2} onClick={() => (o.onCombine(combining), setCombining(null))}>
+            Combine {combining.length >= 2 ? combining.length : ''}
+          </button>
+        </div>
+      </div>
+    )
+  }
   return (
     <div className="ap">
       {o.locals.map((l, i) => {
@@ -184,7 +226,7 @@ export function AreaPicker(o: {
             </button>
             {menu === i && (
               <motion.div className="ap-acts" initial={{ opacity: 0, transform: 'translateY(-4px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.16 }}>
-                <button onClick={() => (setMenu(null), o.onEditMask(i))}>{l.mask && !l.mask.grad ? 'Edit mask' : 'Edit shape'}</button>
+                <button onClick={() => (setMenu(null), o.onEditMask(i))}>Edit mask</button>
                 <button onClick={() => (setMenu(null), setRenaming(i))}>Rename</button>
                 <button disabled={o.full} onClick={() => (setMenu(null), o.onDuplicate(i))}>Duplicate</button>
                 <button className="bad" onClick={() => (setMenu(null), o.onDelete(i))}>Delete</button>
@@ -196,6 +238,11 @@ export function AreaPicker(o: {
       <button className="ap-new" disabled={o.full} onClick={() => setView('new')}>
         <Icon name="plus" size={13} /> New area
       </button>
+      {o.locals.length >= 2 && (
+        <button className="ap-new ap-combine" onClick={() => (setMenu(null), setCombining(o.sel !== null ? [o.sel] : []))}>
+          <Svg d={KIND_ICON.Combined} size={14} /> Combine areas…
+        </button>
+      )}
     </div>
   )
 }
@@ -233,9 +280,10 @@ export const MaskTools = ({ children }: { children: ReactNode }) => <div classNa
 function areaBox(l: Radial, W: number, H: number): [number, number, number, number] {
   const long = Math.max(W, H), m = l.mask
   let x0: number, y0: number, x1: number, y1: number
-  if (m?.grad) [x0, y0, x1, y1] = [0, 0, 1, 1]
+  if (m?.grad || m?.seg?.length || m?.parts?.length) [x0, y0, x1, y1] = [0, 0, 1, 1]
   else if (m) {
-    const pts = [...(m.taps ?? []), ...(m.paint ?? []).flatMap((p) => p.pts)]
+    const rr = m.rad ? m.rad.r * (m.rad.e ?? 1) : 0
+    const pts: [number, number][] = [...(m.taps ?? []).map(([x, y]): [number, number] => [x, y]), ...(m.paint ?? []).flatMap((p) => p.pts), ...(m.rad ? [[m.rad.x - rr, m.rad.y - rr], [m.rad.x + rr, m.rad.y + rr]] as [number, number][] : [])]
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), pad = 0.12
     ;[x0, y0, x1, y1] = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad]
   } else {

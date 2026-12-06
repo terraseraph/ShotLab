@@ -5,7 +5,7 @@
 //         [detail only] D -> small blur Bs (full size); D -> quarter size -> large blur Bl
 //         final: detail (sharpen, clarity, local blur) + vignette -> canvas
 import type { GeoView } from './geometry'
-import { DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_MED, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, SEG, edgeMask, gridOf, hasTexture, radialMask, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
+import { DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_MED, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, SEG, edgeMask, maskUsesSeg, gridOf, hasTexture, radialMask, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
 
 // Source image rows are top-first; flip once when reading it so every framebuffer after is upright GL-style.
 const VERT_FLIP = `#version 300 es
@@ -650,7 +650,7 @@ export class GradeGL {
       if (L[o + 23] < 0.5 || !this.edgeSrc) continue
       // all the mask depends on: position, radius, feather, invert, stretch, angle, match
       const am = p.areas?.[i]
-      const key = `${this.gridId}:${[0, 1, 2, 3, 4, 11, 15, 16, 17, 18, 19].map((j) => L[o + j]).join(',')}${am ? JSON.stringify(am) : ''}${am?.seg ? `:seg${SEG.ver}` : ''}`
+      const key = `${this.gridId}:${[0, 1, 2, 3, 4, 11, 15, 16, 17, 18, 19].map((j) => L[o + j]).join(',')}${am ? JSON.stringify(am) : ''}${maskUsesSeg(am) ? `:seg${SEG.ver}` : ''}`
       if (this.edgeKeys[i] === key) continue
       if (!this.grid) {
         // 512 cells on the long side: fine enough for a selected area's edge, still quick to flood

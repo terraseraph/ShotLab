@@ -479,6 +479,11 @@
 .ap-ic.is-off { color: var(--faint); }
 .ap-new { height: 48px; border-radius: 14px; border: 1px dashed rgba(255, 255, 255, 0.28); background: none; color: var(--text); font: inherit; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .ap-new:disabled { opacity: 0.4; }
+.ap-combine-b { display: flex; gap: 8px; }
+.ap-combine-b .ap-new { flex: 1; }
+.ap-new.ap-go { border: 0; background: var(--accent); color: #111; font-weight: 600; }
+.ap-check { margin-left: auto; flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid rgba(255, 255, 255, 0.4); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: #111; }
+.ap-check.on { background: var(--accent); border-color: var(--accent); }
 .ap-back { justify-self: start; display: inline-flex; align-items: center; gap: 4px; height: 32px; background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; }
 .ap-lead { margin: 0 0 2px; font-size: 13px; color: var(--muted); }
 .ap-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }

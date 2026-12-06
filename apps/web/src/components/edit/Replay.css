@@ -126,7 +126,11 @@
 .rp-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .rp-info b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: text; }
 .rp-info small { font-size: 11.5px; color: var(--faint, #888); }
+.rp-unfinished { color: var(--accent, #f0b43a); }
 .rp-info input { font: inherit; font-size: 13.5px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line-2, #555); background: var(--bg, #111); color: inherit; }
+.rp-resume { flex: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line-2, #555); background: none; color: var(--text-2, #aaa); padding: 6px 10px; border-radius: 16px; cursor: pointer; font: inherit; font-size: 12px; }
+.rp-resume.on { color: #fff; border-color: #c53b3b; }
+.rp-resume .rp-dot { width: 8px; height: 8px; }
 .rp-del { flex: none; border: 0; background: none; color: var(--text-2, #aaa); padding: 8px; border-radius: 8px; cursor: pointer; font: inherit; font-size: 12px; }
 .rp-del.sure { color: #fff; background: #c53b3b; }
 

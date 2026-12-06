@@ -3,6 +3,8 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+/* The page never zooms (a stray pinch used to zoom the whole app off screen): scrolling only, the photo zooms by itself. */
+html { touch-action: pan-x pan-y; }
 body {
   background: var(--bg);
   color: var(--text);

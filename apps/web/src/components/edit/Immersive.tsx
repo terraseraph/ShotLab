@@ -71,6 +71,7 @@ const DESCRIBE: Record<string, string> = {
   vignette: 'Darker (or lighter) corners',
   midpoint: 'How far in the vignette reaches',
   feather: 'How soft the edge is',
+  rfeather: 'How soft the radial in the mask is',
   sens: 'How easily the selection stops at an edge',
   focus: 'Keep one tonal range in colour, sink the rest',
   focusDarken: 'How dark the rest goes',

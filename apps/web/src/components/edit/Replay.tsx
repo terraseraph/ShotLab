@@ -53,7 +53,7 @@ export function RecordingPill({ since, onStop }: { since: number; onStop: () => 
 }
 
 /** The Recordings sheet: start a recording, playback options, and this device's takes. */
-export function RecordingsSheet({ shotId, canRecord, onClose, onRecord, onPlay }: { shotId: number | null; canRecord: boolean; onClose: () => void; onRecord: () => void; onPlay: (r: Recording, o: ReplayOpts) => void }) {
+export function RecordingsSheet({ shotId, canRecord, onClose, onRecord, onPlay, onResume }: { shotId: number | null; canRecord: boolean; onClose: () => void; onRecord: () => void; onPlay: (r: Recording, o: ReplayOpts) => void; onResume: (r: Recording) => void }) {
   const [list, setList] = useState<Recording[] | null>(null)
   const [opts, setOptsState] = useState(loadOpts)
   const [renaming, setRenaming] = useState<string | null>(null)
@@ -144,8 +144,14 @@ export function RecordingsSheet({ shotId, canRecord, onClose, onRecord, onPlay }
                       {fmtDur(r.dur)}
                       {opts.trim && <> ({fmtDur(timeMap(r, TRIM_CAP).len)} trimmed)</>} · {new Date(r.created).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}
                       {!here && <> · {r.shotName}</>}
+                      {r.unfinished && <> · <span className="rp-unfinished" title="The app closed or reloaded while recording: kept as far as it got">unfinished</span></>}
                     </small>
                   </div>
+                  {here && canRecord && (
+                    <button className={`rp-resume ${r.unfinished ? 'on' : ''}`} onClick={() => onResume(r)} aria-label={`${r.unfinished ? 'Resume' : 'Continue'} recording ${r.name}`} title="Carry on recording from where this take ends">
+                      <span className="rp-dot" aria-hidden /> {r.unfinished ? 'Resume' : 'Continue'}
+                    </button>
+                  )}
                   <button
                     className={`rp-del ${confirm === r.id ? 'sure' : ''}`}
                     onClick={() => {
