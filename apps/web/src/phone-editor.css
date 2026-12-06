@@ -458,6 +458,12 @@
 /* a selection's tap dots: moved by dragging, removed by holding */
 .rt-taps .tp { fill: var(--accent); stroke: #111; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .rt-taps .tp-ring { fill: none; stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; transform-box: fill-box; transform-origin: center; animation: tp-ping 0.6s ease-out 1; }
+.rt-overlay .rt-taps .picked .tp { fill: #fff; stroke: var(--accent); stroke-width: 3; }
+/* Mask mode: a sparkle where each smart stroke began (tap to pick it); the picked one bigger, with its path dashed */
+.rt-strokes .sk-star { fill: var(--accent); stroke: #111; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.rt-strokes .erase .sk-star { fill: #fff; }
+.rt-overlay .rt-strokes .picked .sk-star { stroke: #fff; stroke-width: 2.5; }
+.rt-strokes .sk-path { fill: none; stroke: #fff; stroke-width: 1.5; stroke-dasharray: 4 4; vector-effect: non-scaling-stroke; pointer-events: none; }
 @keyframes tp-ping { from { transform: scale(1); opacity: 0.9; } to { transform: scale(4); opacity: 0; } }
 /* a dodge or burn stroke just painted shows for a moment, then fades */
 .rt-stroke.flash { stroke-dasharray: none; animation: db-flash 0.9s ease-out forwards; }
@@ -621,3 +627,16 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .im-scope.bottom.at-right { right: 10px; left: auto; }
 .ed.im .im-clipchip { bottom: 58px; }
 .ed.im.im-pos-left .im-clipchip { left: auto; right: 10px; }
+
+/* Mask mode tools: icon over a short label, all six in one row even at 360px; a sparkle on the ones that follow the photo */
+.imb-rt-row .mt-tool.mt-stack { flex: 1 1 0; min-width: 0; height: 46px; padding: 0 2px; border-radius: 12px; flex-direction: column; justify-content: center; gap: 2px; font-size: 11px; }
+.mt-stack .mt-ic { position: relative; display: grid; place-items: center; }
+.mt-stack .mt-spark { position: absolute; top: -4px; right: -7px; fill: var(--accent); }
+.mt-stack.on .mt-spark { fill: currentColor; }
+/* the active tool's modes (Brush / Erase: Smart, Colour, Edges): one short line under the tools */
+.imb-rt-row.imb-rt-sub { gap: 4px; }
+.imb-rt-row .mt-tool.mt-mode { height: 28px; padding: 0 10px; border-radius: 14px; font-size: 11.5px; gap: 4px; }
+.ar-tools:has(.mt-stack) { grid-template-columns: repeat(3, 1fr); }
+.ar-tools .mt-tool.mt-stack { height: 48px; flex-direction: column; justify-content: center; gap: 3px; }
+.ar-modes { display: flex; gap: 6px; }
+.ar-modes .mt-tool { height: 30px; padding: 0 12px; border-radius: 15px; }

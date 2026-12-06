@@ -197,6 +197,26 @@ describe('selected areas', () => {
     expect(at(smart, 50)).toBeGreaterThan(0.95) // the other dark band is
   })
 
+  it('edge-aware strokes stay on their side; smart erase takes out only what is like its start; each has its own sensitivity', () => {
+    // a stroke along the middle of the bright band, wide enough to spill onto both dark bands
+    const down: [number, number][] = [[0.5, 0], [0.5, 1]]
+    const wide = { pts: down, r: 0.3, soft: 0 }
+    expect(at(areaMask({ paint: [wide], feather: 0 }, g), 15)).toBeGreaterThan(0.95)
+    const edged = areaMask({ paint: [{ ...wide, edges: true }], feather: 0 }, g)
+    expect(at(edged, 30)).toBeGreaterThan(0.95)
+    expect(at(edged, 15)).toBeLessThan(0.05) // across the edge from the path
+    // everything in, then a smart erase started on the bright band: the dark bands stay
+    const all = { pts: [[0, 0.5], [1, 0.5]] as [number, number][], r: 0.9, soft: 0 }
+    const cut = areaMask({ paint: [all, { ...wide, erase: true, smart: true }], feather: 0 }, g)
+    expect([at(cut, 15), at(cut, 30), at(cut, 45)].map((v) => v > 0.5)).toEqual([true, false, true])
+    // a sensitivity of 0 lets the smart stroke spread over everything; the area's 100 would stop it
+    const soft = gridOf(sampler((x) => (x < 20 || x >= 40 ? [0.25, 0.25, 0.25] : [0.4, 0.4, 0.4])), 60, 20, 60)
+    const near = (m: Uint8Array): number => m[10 * soft.w + 15] / 255
+    expect(near(areaMask({ sens: 100, paint: [{ ...wide, smart: true, sens: 0 }], feather: 0 }, soft))).toBeGreaterThan(0.95)
+    expect(near(areaMask({ sens: 100, paint: [{ ...wide, smart: true }], feather: 0 }, soft))).toBeLessThan(0.05)
+    expect(sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, mask: { paint: [{ pts: [[0, 0]], r: 0.05, edges: true, sens: 140, erase: true, smart: true }] } }] }).local![0].mask!.paint![0]).toEqual({ pts: [[0, 0]], r: 0.05, soft: 60, erase: true, smart: true, edges: true, sens: 100 })
+  })
+
   it('a gradient is full where it starts and gone where it ends, whatever the photo', () => {
     const m = areaMask({ grad: [0.1, 0.5, 0.9, 0.5], feather: 0 }, g)
     expect(at(m, 3)).toBeGreaterThan(0.95)

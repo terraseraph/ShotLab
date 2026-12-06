@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { centreColour, planSpot, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, type Radial, type Recipe, type Sampler, type Spot } from '@shared/grade'
+import { centreColour, planSpot, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, type AreaTap, type Radial, type Recipe, type Sampler, type Spot } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Eye } from './Eye'
 import { ParamIcon } from './ParamIcon'
@@ -99,7 +99,7 @@ type LocalBase = Omit<LocalProps, 'param' | 'setParam' | 'more'> & { /** The new
 export function localTool(p: LocalBase) {
   const locals = p.recipe.local ?? [], spots = p.recipe.spots ?? [], strokes = p.recipe.strokes ?? []
   const brushing = p.adding === 'dodge' || p.adding === 'burn'
-  const areaBrush = p.adding === 'paint' || p.adding === 'erase' || p.adding === 'smart'
+  const areaBrush = p.adding === 'paint' || p.adding === 'erase'
   const setLocal = (i: number, patch: Partial<Radial>): void => p.update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === i ? { ...l, ...patch } : l)) }))
   const setSpot = (i: number, patch: Partial<Spot>): void => p.update((r) => ({ ...r, spots: (r.spots ?? []).map((s, j) => (j === i ? { ...s, ...patch } : s)) }))
   const setStroke = (i: number, patch: { amount?: number; soft?: number }): void => p.update((r) => ({ ...r, strokes: (r.strokes ?? []).map((s, j) => (j === i ? { ...s, ...patch } : s)) }))
@@ -130,7 +130,7 @@ export function localTool(p: LocalBase) {
       { key: 'bsize', label: 'Brush size', value: p.brush.size, min: 0.5, max: 15, step: 0.5, reset: 3, fmt: (v) => `${v}%`, onChange: (v) => p.setBrush({ ...p.brush, size: v }) },
       { key: 'bsoft', label: 'Softness', value: p.brush.soft, min: 0, max: 100, reset: 60, fmt: (v) => `${Math.round(v)}`, onChange: (v) => p.setBrush({ ...p.brush, soft: v }) }
     ]
-    hint = p.adding === 'erase' ? 'Paint over what to take out of the area.' : p.adding === 'smart' ? 'Paint roughly: it keeps to what you start on.' : 'Paint over what to add to the area.'
+    hint = p.adding === 'erase' ? 'Paint over what to take out of the area.' : 'Paint over what to add to the area.'
   } else if (p.adding === 'radial') hint = 'Tap the photo to place a local adjustment.'
   else if (p.adding === 'spot') hint = 'Tap a mark or blemish. A matching patch is found nearby.'
   else if (sl) {
@@ -159,7 +159,8 @@ export function localTool(p: LocalBase) {
     else if (mk)
       params = [
         ...params.filter((x) => !['size', 'stretch', 'angle', 'match', 'feather'].includes(x.key)),
-        { key: 'sens', label: 'Sensitivity', value: mk.sens ?? 50, min: 0, max: 100, reset: 50, fmt: (v) => `${Math.round(v)}`, onChange: (v) => setLocal(i, { mask: { ...mk, sens: v } }) },
+        // for the whole area: every tap and smart stroke takes it (their own sensitivities go)
+        { key: 'sens', label: 'Sensitivity', value: mk.sens ?? 50, min: 0, max: 100, reset: 50, fmt: (v) => `${Math.round(v)}`, onChange: (v) => setLocal(i, { mask: { ...mk, sens: v, ...(mk.taps ? { taps: mk.taps.map((t): AreaTap => [t[0], t[1]]) } : {}), ...(mk.paint ? { paint: mk.paint.map(({ sens: _s, ...q }) => q) } : {}) } }) },
         { key: 'feather', label: 'Feather', value: sl.feather ?? 30, min: 0, max: 100, reset: 30, fmt: (v) => `${Math.round(v)}`, onChange: (v) => setLocal(i, { feather: v }) }
       ]
     actions = (

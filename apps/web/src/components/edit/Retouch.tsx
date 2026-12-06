@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { centreColour, MAX_AREA_PAINT, MAX_AREA_TAPS, MAX_LOCAL, MAX_SPOTS, MAX_STROKE_PATHS, MAX_STROKES, planSpot, snapSpot, type AreaRad, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
+import { centreColour, MAX_AREA_PAINT, MAX_AREA_TAPS, MAX_LOCAL, MAX_SPOTS, MAX_STROKE_PATHS, MAX_STROKES, planSpot, snapSpot, type AreaPaint, type AreaRad, type AreaTap, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
 import { areaKind, nextAreaName } from './Areas'
@@ -9,7 +9,12 @@ import type { GeoView } from '@shotlab/grade/geometry'
 export type Sel = { kind: 'local' | 'spot' | 'stroke'; i: number } | null
 /** select / paint / erase build a selected area (the selected one, or a new one): tap to flood, brush in, brush out.
  *  mrad / mgrad / mseg add a radial, a gradient or subject parts to the mask being built. */
-export type Adding = 'radial' | 'spot' | 'dodge' | 'burn' | 'select' | 'smart' | 'paint' | 'erase' | 'gradient' | 'mrad' | 'mgrad' | 'mseg' | null
+export type Adding = 'radial' | 'spot' | 'dodge' | 'burn' | 'select' | 'paint' | 'erase' | 'gradient' | 'mrad' | 'mgrad' | 'mseg' | null
+/** How the next mask stroke paints: smart (keeps to colours like its start), edges (doesn't cross an edge from its path),
+ *  and the sensitivity it gets (new taps get it too). */
+export interface MaskSmart { smart: boolean; edges: boolean; sens: number }
+/** A tap or a stroke of the mask being built, picked to adjust its own sensitivity. */
+export type MaskItem = { kind: 'tap' | 'paint'; i: number }
 /** size % of long edge, strength 0..100, soft 0..100; marks: draw the dodge & burn strokes over the photo. */
 export interface Brush { size: number; strength: number; soft: number; marks?: boolean }
 
@@ -292,6 +297,10 @@ interface OverlayProps {
   only?: 'areas' | 'retouch'
   /** Touches on the photo go through (to the swipe gestures); only the handles take them. */
   pass?: boolean
+  /** Mask mode: how the next stroke paints; the picked tap or stroke, and picking one (a tap on its dot or marker). */
+  maskSmart?: MaskSmart
+  maskItem?: MaskItem | null
+  onMaskItem?: (it: MaskItem | null) => void
 }
 
 /** off: moving a point on a touch screen, it keeps this offset (overlay px) from the finger instead of hiding under it. */
@@ -405,7 +414,7 @@ export function RetouchOverlay(o: OverlayProps) {
     const hw = (t.text.length * 3.9 + 16) / zf
     return Math.min(Math.max(t.x, hw), size.cw - hw)
   }
-  const brushing = o.adding === 'dodge' || o.adding === 'burn' || o.adding === 'paint' || o.adding === 'erase' || o.adding === 'smart'
+  const brushing = o.adding === 'dodge' || o.adding === 'burn' || o.adding === 'paint' || o.adding === 'erase'
   // the selected area being built (select / paint / erase add to it), if it's a selected area
   const building = o.sel?.kind === 'local' && o.recipe.local?.[o.sel.i]?.mask ? o.sel.i : null
   const setArea = (i: number, f: (l: Radial) => Radial): void => o.update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === i ? f(l) : l)) }))
@@ -524,9 +533,11 @@ export function RetouchOverlay(o: OverlayProps) {
     if (x < 0 || x > 1 || y < 0 || y > 1) return
     if (o.adding === 'select') {
       // each tap adds to the area being built (or starts one); select stays on until Done
-      const t: [number, number] = [x, y]
+      // it carries the sensitivity set now, and is picked (the strip's Sensitivity is its own)
+      const t: AreaTap = o.maskSmart ? [x, y, o.maskSmart.sens] : [x, y]
       if (building !== null) setArea(building, (l) => ({ ...l, mask: { ...l.mask, taps: [...(l.mask?.taps ?? []), t].slice(-MAX_AREA_TAPS) } }))
       else newArea({ x, y, r: 0.2, feather: 30, mask: { taps: [t], sens: 50 } })
+      o.onMaskItem?.({ kind: 'tap', i: building !== null ? Math.min(MAX_AREA_TAPS, (o.recipe.local?.[building]?.mask?.taps?.length ?? 0) + 1) - 1 : 0 })
       return
     }
     if (o.adding === 'radial') {
@@ -556,6 +567,7 @@ export function RetouchOverlay(o: OverlayProps) {
         drag.current = null
         navigator.vibrate?.(14)
         setArea(d.i, (l) => ({ ...l, mask: { ...l.mask, taps: (l.mask?.taps ?? []).filter((_, k) => k !== d.ti) } }))
+        o.onMaskItem?.(null)
       }, 550)
     }
     e.stopPropagation()
@@ -681,13 +693,17 @@ export function RetouchOverlay(o: OverlayProps) {
       box.current?.releasePointerCapture?.(e.pointerId)
       return
     }
-    if (painting.current && (o.adding === 'paint' || o.adding === 'erase' || o.adding === 'smart')) {
+    if (painting.current && (o.adding === 'paint' || o.adding === 'erase')) {
       const pts = painting.current.slice(0, 400)
       painting.current = null
       setLive(null)
-      const pa = { pts, r: o.brush.size / 100 / 2, soft: o.brush.soft, ...(o.adding === 'erase' ? { erase: true } : {}), ...(o.adding === 'smart' ? { smart: true } : {}) }
+      const ms = o.maskSmart, smart = !!ms && (ms.smart || ms.edges)
+      const pa: AreaPaint = { pts, r: o.brush.size / 100 / 2, soft: o.brush.soft, ...(o.adding === 'erase' ? { erase: true } : {}), ...(ms?.smart ? { smart: true } : {}), ...(ms?.edges ? { edges: true } : {}), ...(smart ? { sens: ms.sens } : {}) }
       if (building !== null) setArea(building, (l) => ({ ...l, mask: { ...l.mask, paint: [...(l.mask?.paint ?? []), pa].slice(-MAX_AREA_PAINT) } }))
       else if (o.adding !== 'erase') newArea({ x: pts[0][0], y: pts[0][1], r: 0.2, feather: 30, mask: { sens: 50, paint: [pa] } })
+      // a smart stroke is picked (its Sensitivity can be changed afterwards); a plain one has none
+      if (building !== null || o.adding !== 'erase')
+        o.onMaskItem?.(smart ? { kind: 'paint', i: building !== null ? Math.min(MAX_AREA_PAINT, (o.recipe.local?.[building]?.mask?.paint?.length ?? 0) + 1) - 1 : 0 } : null)
     }
     if (painting.current) {
       const pts = painting.current.slice(0, 400)
@@ -707,6 +723,8 @@ export function RetouchOverlay(o: OverlayProps) {
     const d = drag.current
     drag.current = null
     box.current?.releasePointerCapture?.(e.pointerId)
+    // a tap dot tapped (not moved) is picked
+    if (d?.what === 'tap' && !d.live && d.ti !== undefined) o.onMaskItem?.({ kind: 'tap', i: d.ti })
     setTip(null)
     if (d?.live) o.onActive?.(null)
     // A gradient dropped with a tap (no drag): give it a length to start from.
@@ -783,12 +801,28 @@ export function RetouchOverlay(o: OverlayProps) {
             on && o.adding === 'select' && (
               <g key="t" className="rt-taps">
                 {(m.taps ?? []).map(([tx, ty], n) => (
-                  <g key={n} className="hd" onPointerDown={start({ what: 'tap', kind: 'local', i, ti: n })}>
+                  <g key={n} className={`hd ${o.maskItem?.kind === 'tap' && o.maskItem.i === n ? 'picked' : ''}`} onPointerDown={start({ what: 'tap', kind: 'local', i, ti: n })}>
                     <circle cx={X(tx)} cy={Y(ty)} r={20 / zf} className="hd-hit" />
                     <circle cx={X(tx)} cy={Y(ty)} r={6 / zf} className="tp" />
                     <circle cx={X(tx)} cy={Y(ty)} r={6 / zf} className="tp-ring" />
                   </g>
                 ))}
+              </g>
+            ),
+            // the smart strokes: a sparkle where each began (tap one to pick it); the picked one's path dashed
+            on && (o.adding === 'paint' || o.adding === 'erase') && (
+              <g key="p" className="rt-strokes">
+                {(m.paint ?? []).map((pa, n) => {
+                  if (!pa.smart && !pa.edges) return null
+                  const picked = o.maskItem?.kind === 'paint' && o.maskItem.i === n, [sx, sy] = pa.pts[0]
+                  return (
+                    <g key={n} className={`hd sk ${picked ? 'picked' : ''} ${pa.erase ? 'erase' : ''}`} onPointerDown={(e) => (e.stopPropagation(), o.onMaskItem?.(picked ? null : { kind: 'paint', i: n }))}>
+                      {picked && <polyline className="sk-path" points={(pa.pts.length === 1 ? [pa.pts[0], pa.pts[0]] : pa.pts).map(([x, y]) => `${X(x)},${Y(y)}`).join(' ')} />}
+                      <circle cx={X(sx)} cy={Y(sy)} r={14 / zf} className="hd-hit" />
+                      <path d={`M${X(sx)},${Y(sy) - 7 / zf}L${X(sx) + 2 / zf},${Y(sy) - 2 / zf}L${X(sx) + 7 / zf},${Y(sy)}L${X(sx) + 2 / zf},${Y(sy) + 2 / zf}L${X(sx)},${Y(sy) + 7 / zf}L${X(sx) - 2 / zf},${Y(sy) + 2 / zf}L${X(sx) - 7 / zf},${Y(sy)}L${X(sx) - 2 / zf},${Y(sy) - 2 / zf}Z`} className="sk-star" />
+                    </g>
+                  )
+                })}
               </g>
             ),
             on && m.rad && (!o.adding || o.adding === 'mrad') && radialG(m.rad, i, true, true),

@@ -126,7 +126,9 @@ export interface Radial {
 
 /** A brushed path into (or, `erase`, out of) a selected area: points 0..1, radius a fraction of the long edge. */
 /** smart: it only paints onto colours like the one where the stroke started (it keeps to an arm, not the background). */
-export interface AreaPaint { pts: [number, number][]; r: number; soft?: number; erase?: boolean; smart?: boolean }
+/** edges: it keeps to what its path reaches without crossing an edge. sens: its own sensitivity 0..100 for smart and
+ *  edges (else the area's). Erase strokes can be smart too (they take out only what's like where they start). */
+export interface AreaPaint { pts: [number, number][]; r: number; soft?: number; erase?: boolean; smart?: boolean; edges?: boolean; sens?: number }
 /** What a selected area is made of: tap points with how readily the fill stops at an edge (0..100), then brushing. */
 /** grad: a linear gradient, full strength at (x0, y0) fading to none at (x1, y1) (0..1 of the photo).
  *  seg: parts of the photo the subject segmenter found (SEG_PARTS indices): the area is wherever they are. */
@@ -204,7 +206,7 @@ function sanMask(m: any, depth = 0): AreaMask {
     ? (m.paint as any[])
         .filter((q) => q && Array.isArray(q.pts))
         .slice(0, MAX_AREA_PAINT)
-        .map((q): AreaPaint => ({ pts: (q.pts as any[]).filter(pt).slice(0, 400).map(xy), r: num(q.r, 0.003, 0.2) ?? 0.03, soft: num(q.soft, 0, 100) ?? 60, ...(q.erase === true ? { erase: true } : {}), ...(q.smart === true ? { smart: true } : {}) }))
+        .map((q): AreaPaint => ({ pts: (q.pts as any[]).filter(pt).slice(0, 400).map(xy), r: num(q.r, 0.003, 0.2) ?? 0.03, soft: num(q.soft, 0, 100) ?? 60, ...(q.erase === true ? { erase: true } : {}), ...(q.smart === true ? { smart: true } : {}), ...(q.edges === true ? { edges: true } : {}), ...(num(q.sens, 0, 100) !== undefined ? { sens: num(q.sens, 0, 100) } : {}) }))
         .filter((q) => q.pts.length)
     : []
   const gr = Array.isArray(m.grad) && m.grad.length === 4 ? (m.grad as any[]).map((v) => num(v, -0.5, 1.5) ?? 0.5) : null
@@ -1537,20 +1539,26 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
         if (k > v[y * w + x]) v[y * w + x] = k
       }
   }
-  // brushing: a soft disc stamped along each path (about three stamps per radius), cells in the grid's own pixels
+  // brushing: a soft disc stamped along each path (about three stamps per radius), cells in the grid's own pixels. A smart
+  // stroke (adding or erasing) keeps to colours like where it began (`smart`) and/or to what its path reaches without
+  // crossing an edge (`edges`), by its own sensitivity or the area's.
+  const cover = new Float32Array(n), seen = new Uint8Array(n), queue = new Int32Array(n)
   const paint = (dst: Float32Array): void => {
     for (const pa of m.paint ?? []) {
-      const R = Math.max(0.75, pa.r * long), hard = 1 - (pa.soft ?? 60) / 100
-      const s0 = Math.min(h - 1, Math.max(0, Math.floor(pa.pts[0][1] * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(pa.pts[0][0] * w)))
+      const R = Math.max(0.75, pa.r * long), hard = 1 - (pa.soft ?? 60) / 100, Tp = pa.sens === undefined ? T : selStep(pa.sens)
+      const cell = (u: number, v: number): number => Math.min(h - 1, Math.max(0, Math.floor(v))) * w + Math.min(w - 1, Math.max(0, Math.floor(u)))
+      const s0 = cell(pa.pts[0][0] * w, pa.pts[0][1] * h)
+      const touched: number[] = [], centres: number[] = []
       const stamp = (cx: number, cy: number): void => {
+        centres.push(cell(cx, cy))
         for (let y = Math.max(0, Math.floor(cy - R)); y <= Math.min(h - 1, Math.ceil(cy + R)); y++)
           for (let x = Math.max(0, Math.floor(cx - R)); x <= Math.min(w - 1, Math.ceil(cx + R)); x++) {
             const d = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / R
             if (d >= 1) continue
             const j = y * w + x
-            // the smart brush fades out over colours unlike where the stroke began
-            const k = (d <= hard ? 1 : 1 - smooth(hard, 1, d)) * (pa.smart ? 1 - smooth(T, T * 2, step(s0, j)) : 1)
-            dst[j] = pa.erase ? Math.min(dst[j], 1 - k) : Math.max(dst[j], k)
+            const k = (d <= hard ? 1 : 1 - smooth(hard, 1, d)) * (pa.smart ? 1 - smooth(Tp, Tp * 2, step(s0, j)) : 1)
+            if (!cover[j] && k > 0) touched.push(j)
+            if (k > cover[j]) cover[j] = k
           }
       }
       const pts = pa.pts
@@ -1559,6 +1567,25 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
         const ax = pts[s - 1][0] * w, ay = pts[s - 1][1] * h, bx = pts[s][0] * w, by = pts[s][1] * h
         const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / (R / 3)))
         for (let t = 1; t <= steps; t++) stamp(ax + ((bx - ax) * t) / steps, ay + ((by - ay) * t) / steps)
+      }
+      if (pa.edges) {
+        // only what the path reaches inside the stroke without crossing an edge
+        let head = 0, tail = 0
+        for (const c of centres) if (cover[c] > 0 && !seen[c]) ((seen[c] = 1), (queue[tail++] = c))
+        while (head < tail) {
+          const a = queue[head++], x = a % w
+          for (const b of [x > 0 ? a - 1 : -1, x < w - 1 ? a + 1 : -1, a - w, a + w]) {
+            if (b < 0 || b >= n || seen[b] || cover[b] <= 0 || step(a, b) > Tp) continue
+            seen[b] = 1
+            queue[tail++] = b
+          }
+        }
+      }
+      for (const j of touched) {
+        const k = pa.edges && !seen[j] ? 0 : cover[j]
+        dst[j] = pa.erase ? Math.min(dst[j], 1 - k) : Math.max(dst[j], k)
+        cover[j] = 0
+        seen[j] = 0
       }
     }
   }

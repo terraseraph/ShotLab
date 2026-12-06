@@ -274,7 +274,13 @@ export const MaskTitle = ({ name, away }: { name: string; away?: boolean }) => (
   </motion.div>
 )
 
-export const MaskTools = ({ children }: { children: ReactNode }) => <div className="imb-rt"><div className="imb-rt-row">{children}</div></div>
+/** The mask's tools in one row, and (sub) the active tool's modes in one more. */
+export const MaskTools = ({ children, sub }: { children: ReactNode; sub?: ReactNode }) => (
+  <div className="imb-rt">
+    <div className="imb-rt-row">{children}</div>
+    {sub && <div className="imb-rt-row imb-rt-sub">{sub}</div>}
+  </div>
+)
 
 /** The part of the photo an area covers (0..1, x0 y0 x1 y1), with room around it: where its look previews crop to. */
 function areaBox(l: Radial, W: number, H: number): [number, number, number, number] {

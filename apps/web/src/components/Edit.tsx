@@ -12,7 +12,7 @@ import { Assistant, type AssistantHandle, type Chip, type Turn } from './edit/As
 import { LooksPanel, withVignette, type AiLook, type WB } from './edit/LooksPanel'
 import { LOOKS, TONES, type Tone } from '@shared/looks'
 import { DEFAULT_KIND, EditsPanel, SaveKind, type PresetKind } from './edit/EditsPanel'
-import { RetouchOverlay, RetouchPanel, type Adding, type Brush, type Sel } from './edit/Retouch'
+import { RetouchOverlay, RetouchPanel, type Adding, type Brush, type MaskItem, type Sel } from './edit/Retouch'
 import { segmentPhoto } from '../lab/segment'
 import { AreaLooks, AreaPicker, MaskBar, MaskTitle, MaskTools, SEG_PART_CHOICES, areaEdits, areaKind, areaName, nextAreaName, useMaskThumbs } from './edit/Areas'
 import { Bulk } from './edit/Bulk'
@@ -196,7 +196,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [brush0, setBrush0] = useState<Brush>({ size: 3, strength: 30, soft: 60, marks: false })
   // Painting a mask gets its own, bigger brush (a 3% dodge brush is a thin line on an arm).
   const [maskBrush, setMaskBrush] = useState<Brush>({ size: 9, strength: 30, soft: 60, marks: false })
-  const maskPainting = adding === 'smart' || adding === 'paint' || adding === 'erase'
+  const maskPainting = adding === 'paint' || adding === 'erase'
+  // Mask mode: Brush and Erase each Smart or not (Smart: keep to Colour like the stroke's start and / or stop at Edges), the
+  // sensitivity new taps and smart strokes get, and the tap or stroke picked to adjust (its dot or sparkle on the photo).
+  const [maskModes, setMaskModes] = useState<Record<'paint' | 'erase', { on: boolean; col: boolean; edge: boolean }>>({ paint: { on: false, col: true, edge: false }, erase: { on: false, col: true, edge: false } })
+  const [maskSens, setMaskSens] = useState(50)
+  const [maskItem, setMaskItem] = useState<MaskItem | null>(null)
   const brush = maskPainting ? maskBrush : brush0
   const setBrush = maskPainting ? setMaskBrush : setBrush0
   // ShotLab: phones: "More" opens a tool's full panel instead of the quick chips + ruler; the Local tool's selected parameter.
@@ -783,7 +788,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const areaI = areasOn && sel?.kind === 'local' && recipe.local?.[sel.i] ? sel.i : null
   const areaThumbs = useMaskThumbs((im && imDrawer === 'areas') || (!mobile && tool === 'areas') ? recipe.local ?? [] : [], sampler)
   // building a selected area: taps select, the brush adds or erases (the photo takes one finger; no swipes)
-  const areaBuilding = areasOn && (adding === 'select' || adding === 'paint' || adding === 'erase' || adding === 'smart' || adding === 'mrad' || adding === 'mgrad' || adding === 'mseg')
+  const areaBuilding = areasOn && (adding === 'select' || adding === 'paint' || adding === 'erase' || adding === 'mrad' || adding === 'mgrad' || adding === 'mseg')
   const imOff = (): Record<string, number> => (areaI !== null ? (areaOff.current[areaI] ??= {}) : offVals.current)
   const imWrap = (p: DialParam): DialParam => ({ ...p, onChange: (v) => { delete imOff()[p.key]; p.onChange(v) } })
   const imWhole: Record<SliderGroup, DialParam[]> = {
@@ -1713,6 +1718,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.5, r: 0.2, feather: 60, label: nextAreaName('Radial', ls), ...(mc && { match: 50, mc }) }] }))
       setSel({ kind: 'local', i: ls.length })
       setAdding(null)
+    } else if (how === 'smart') {
+      // the "Smart brush" tile: Brush with Smart on
+      setMaskModes((m) => ({ ...m, paint: { ...m.paint, on: true, col: m.paint.col || !m.paint.edge } }))
+      setAdding('paint')
     } else setAdding(how)
   }
   // Mask mode: what the area was when it began (Cancel puts it back; a new area is removed), and its own undo / redo.
@@ -1727,6 +1736,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [, bumpMask] = useState(0)
   const buildI = areaBuilding && sel?.kind === 'local' && recipe.local?.[sel.i] ? sel.i : null
   const buildMask = buildI !== null ? recipe.local![buildI].mask : undefined
+  // a picked tap or stroke belongs to the mask being built (a new area's first one stays picked as the area appears)
+  const prevBuild = useRef<number | null>(null)
+  useEffect(() => {
+    if (!areaBuilding || (prevBuild.current !== null && prevBuild.current !== buildI)) setMaskItem(null)
+    prevBuild.current = buildI
+  }, [buildI, areaBuilding])
   useEffect(() => {
     if (!areaBuilding) {
       maskS.current = null
@@ -1749,13 +1764,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       return
     }
     // a handle being dragged is one step, taken when it's let go
-    if (maskLast.current !== maskKey && !maskDrag) {
+    if (maskLast.current !== maskKey && !maskDrag && !imSliding) {
       maskPast.current.push(maskLast.current ? (JSON.parse(maskLast.current) as AreaMask | null) ?? undefined : undefined)
       maskFuture.current = []
       maskLast.current = maskKey
       bumpMask((n) => n + 1)
     }
-  }, [maskKey, areaBuilding, maskDrag])
+  }, [maskKey, areaBuilding, maskDrag, imSliding])
   const setBuildMask = (m: AreaMask | undefined): void => {
     if (buildI === null) return
     maskApplying.current = true
@@ -1937,41 +1952,85 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       </Group>
     </>
   )
-  // While building a selected area, the strip: the brush (size, softness) while painting, the mask's radial (size, its own
-  // feather) with the Radial tool, then the mask's edge: Sensitivity (how readily taps and the smart brush stop at an edge)
-  // whenever taps or smart strokes use it, and Feather (how soft the whole mask's edge is). All change the mask after the fact.
+  // While building a selected area, the strip has only what the tool in use needs: Brush size, then Sensitivity (Tap, or a
+  // Smart brush / erase: the picked tap's or stroke's own, else what the next one gets), the mask's Feather (its whole
+  // edge), and Softness last; the Radial tool its radial's size and feather. All change the mask after the fact.
   const bl = buildI !== null ? recipe.local![buildI] : null
   const setBuild = (patch: (l: Radial) => Partial<Radial>): void => update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === buildI ? { ...l, ...patch(l) } : l)) }))
-  const bm = bl?.mask, brad = bm?.rad, lastTap = bm?.taps?.[bm.taps.length - 1]
+  const bm = bl?.mask, brad = bm?.rad
   const setRad = (p: Partial<NonNullable<AreaMask['rad']>>): void => setBuild((l) => (l.mask?.rad ? { mask: { ...l.mask, rad: { ...l.mask.rad, ...p } } } : {}))
-  const maskEdge: DialParam[] = bm
-    ? [
-        // tap selecting, it's the last tap's own (a gap tapped beside the red can fill more readily than the rest)
-        ...(adding === 'select' && lastTap
-          ? [{ key: 'sens', label: 'Tap sensitivity', value: lastTap[2] ?? bm.sens ?? 50, min: 0, max: 100, reset: bm.sens ?? 50, fmt: (v: number) => `${Math.round(v)}`, onChange: (v: number) => setBuild((l) => ({ mask: { ...l.mask, taps: (l.mask?.taps ?? []).map((t, k, all): AreaTap => (k === all.length - 1 ? [t[0], t[1], v] : t)) } })) }]
-          : adding === 'select' || adding === 'smart' || bm.taps?.length || bm.paint?.some((x) => x.smart) ? [{ key: 'sens', label: 'Sensitivity', value: bm.sens ?? 50, min: 0, max: 100, reset: 50, fmt: (v: number) => `${Math.round(v)}`, onChange: (v: number) => setBuild((l) => ({ mask: { ...l.mask, sens: v } })) }] : []),
-        { key: 'feather', label: 'Feather', value: bl!.feather ?? 30, min: 0, max: 100, reset: 30, fmt: (v: number) => `${Math.round(v)}`, onChange: (v: number) => setBuild(() => ({ feather: v })) }
-      ]
-    : []
+  // the picked tap or stroke, if it's still there (undo can take it away)
+  const pickedTap = maskItem?.kind === 'tap' ? bm?.taps?.[maskItem.i] : undefined
+  const pickedPaint = maskItem?.kind === 'paint' ? bm?.paint?.[maskItem.i] : undefined
+  const brushMode = adding === 'paint' || adding === 'erase' ? maskModes[adding] : null
+  const sensFor = adding === 'select' ? pickedTap : brushMode ? pickedPaint : undefined
+  const showSens = adding === 'select' || !!brushMode?.on || !!sensFor
+  const sensP: DialParam = {
+    key: 'sens', label: 'Sensitivity', value: sensFor ? (Array.isArray(sensFor) ? sensFor[2] : sensFor.sens) ?? bm?.sens ?? 50 : maskSens, min: 0, max: 100, reset: 50, fmt: (v: number) => `${Math.round(v)}`,
+    onChange: (v: number) => {
+      setMaskSens(v)
+      const it = maskItem
+      if (it && sensFor)
+        setBuild((l) => ({ mask: { ...l.mask, ...(it.kind === 'tap' ? { taps: (l.mask?.taps ?? []).map((t, k): AreaTap => (k === it.i ? [t[0], t[1], v] : t)) } : { paint: (l.mask?.paint ?? []).map((p, k) => (k === it.i ? { ...p, sens: v } : p)) }) } }))
+    }
+  }
+  const featherP: DialParam[] = bm ? [{ key: 'feather', label: 'Feather', value: bl!.feather ?? 30, min: 0, max: 100, reset: 30, fmt: (v: number) => `${Math.round(v)}`, onChange: (v: number) => setBuild(() => ({ feather: v })) }] : []
+  const maskEdge: DialParam[] = [...(showSens ? [sensP] : []), ...featherP]
   const radParams: DialParam[] = adding === 'mrad' && brad
     ? [
         { key: 'size', label: 'Radial size', value: Math.round(brad.r * 100), min: 1, max: 100, reset: 20, fmt: (v: number) => `${v}%`, onChange: (v: number) => setRad({ r: v / 100 }) },
         { key: 'rfeather', label: 'Radial feather', value: brad.feather ?? 60, min: 0, max: 100, reset: 60, fmt: (v: number) => `${Math.round(v)}`, onChange: (v: number) => setRad({ feather: v }) }
       ]
     : []
-  const buildParams = !areaBuilding ? [] : [...(maskPainting ? imLocal.params : []), ...radParams, ...maskEdge]
+  const brushP = (k: string): DialParam[] => (maskPainting ? imLocal.params.filter((x) => x.key === k) : [])
+  const buildParams = !areaBuilding ? [] : [...brushP('bsize'), ...radParams, ...maskEdge, ...brushP('bsoft')]
   const buildP = buildParams.find((x) => x.key === localParam) ?? buildParams[0] ?? null
   const imLocalP = imGroup === 'retouch' ? imLocal.params.find((x) => x.key === localParam) ?? imLocal.params[0] ?? null : null
   const nAreas = recipe.local?.length ?? 0
-  type MaskTool = 'smart' | 'select' | 'paint' | 'erase' | 'mrad' | 'mgrad' | 'mseg'
-  const bTool = (id: MaskTool, label: string, icon: string) => (
-    <button key={id} className={`mt-tool ${adding === id ? 'on' : ''}`} onClick={() => pickMaskTool(id)} aria-pressed={adding === id} disabled={(buildI === null && (id === 'erase' || id === 'mrad' || id === 'mgrad' || id === 'mseg')) || (id === 'mseg' && segState !== 'ready')}>
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={icon} /></svg> {label}
+  const SPARK = 'M12 1l2.6 7.4L22 11l-7.4 2.6L12 21l-2.6-7.4L2 11l7.4-2.6z'
+  type MaskTool = 'select' | 'paint' | 'erase' | 'mrad' | 'mgrad' | 'mseg'
+  // A tool: its icon over a short label; a sparkle on the ones that follow the photo (Tap, and Brush / Erase set to Smart).
+  const bTool = (id: MaskTool, label: string, icon: string) => {
+    const smart = id === 'select' || ((id === 'paint' || id === 'erase') && maskModes[id].on)
+    return (
+      <button key={id} className={`mt-tool mt-stack ${adding === id ? 'on' : ''}`} onClick={() => pickMaskTool(id)} aria-pressed={adding === id} aria-label={`${label}${smart && id !== 'select' ? ' (smart)' : ''}`} disabled={(buildI === null && (id === 'erase' || id === 'mrad' || id === 'mgrad' || id === 'mseg')) || (id === 'mseg' && segState !== 'ready')}>
+        <span className="mt-ic">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={icon} /></svg>
+          {smart && <svg className="mt-spark" width="9" height="9" viewBox="0 0 24 24" aria-hidden><path d={SPARK} /></svg>}
+        </span>
+        {label}
+      </button>
+    )
+  }
+  // Brush / Erase: Smart, and with it what it keeps to (Colour, Edges): one line under the tools. Both off turns Smart off.
+  const setMode = (p: Partial<{ on: boolean; col: boolean; edge: boolean }>): void => {
+    if (!brushMode || (adding !== 'paint' && adding !== 'erase')) return
+    const k = adding, n = { ...maskModes[k], ...p }
+    if (p.on && !n.col && !n.edge) n.col = true
+    if (!n.col && !n.edge) n.on = false
+    setMaskModes({ ...maskModes, [k]: n })
+  }
+  const modeChip = (label: string, on: boolean, onClick: () => void, title: string, spark = false) => (
+    <button key={label} className={`mt-tool mt-mode ${on ? 'on' : ''}`} onClick={onClick} aria-pressed={on} title={title}>
+      {spark && <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden><path d={SPARK} fill="currentColor" /></svg>}
+      {label}
     </button>
   )
+  const modeChips = brushMode
+    ? [
+        modeChip('Smart', brushMode.on, () => setMode({ on: !brushMode.on }), adding === 'erase' ? 'Take out only what is like where each stroke starts' : 'Keep each stroke to what it starts on', true),
+        ...(brushMode.on
+          ? [
+              modeChip('Colour', brushMode.col, () => setMode({ col: !brushMode.col }), 'Only colours like where the stroke starts'),
+              modeChip('Edges', brushMode.edge, () => setMode({ edge: !brushMode.edge }), "Don't cross an edge from the stroke's path")
+            ]
+          : [])
+      ]
+    : null
   // The mask's tools: the Radial tool brings a radial (centred) if the mask has none; Subject swaps the row for its parts.
   const pickMaskTool = (id: MaskTool): void => {
     if (id !== 'mseg') lastMaskTool.current = id
+    setMaskItem(null)
     if (id === 'mrad' && !bm?.rad) setBuild((l) => ({ mask: { ...l.mask, rad: { x: 0.5, y: 0.5, r: 0.2, feather: 60 } } }))
     setAdding(id)
   }
@@ -1986,14 +2045,14 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     <button key={p.id} className={`mt-tool ${segOn(p.id) ? 'on' : ''}`} onClick={() => segToggle(p.id)} aria-pressed={segOn(p.id)} title={p.text}>{p.title}</button>
   ))
   const maskHint = (click: string): string =>
-    adding === 'select' ? `${click} what to select; ${click.toLowerCase()} again to add more. Drag a dot to move it, hold to remove it.`
-      : adding === 'smart' ? 'Paint roughly: it keeps to colours like where each stroke starts.'
+    adding === 'select' ? `${click} what to select; ${click.toLowerCase()} again to add more. ${click} a dot to pick it, drag to move it, hold to remove it.`
+      : brushMode?.on ? `Paint roughly: it ${adding === 'erase' ? 'takes out only' : 'keeps to'} ${brushMode.col && brushMode.edge ? 'colours like the start, inside its edges' : brushMode.col ? 'colours like where each stroke starts' : 'what the stroke reaches without crossing an edge'}. ${click} a sparkle to pick a stroke.`
       : adding === 'erase' ? 'Paint over what to take out.'
       : adding === 'mrad' ? `${click} to place the radial; drag its handles to size and feather it.`
       : adding === 'mgrad' ? 'Drag across the photo: full where you start, fading out where you let go.'
       : adding === 'mseg' ? 'Pick the parts to add (again to take them out). Found by an AI model on this device.'
       : 'Paint over what to add.'
-  const SMART_ICON = 'M18 3l3 3-9 9-3-3zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4M3 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1z', SEL_ICON = 'M5 3l14 8-6 2-2 6z', BRUSH_ICON = 'M18 3l3 3-9 9-3-3zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4', ERASE_ICON = 'M4 20h16M7 16l9-9 4 4-9 9H7l-3-3 3-1z'
+  const SEL_ICON = 'M5 3l14 8-6 2-2 6z', BRUSH_ICON = 'M18 3l3 3-9 9-3-3zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4', ERASE_ICON = 'M4 20h16M7 16l9-9 4 4-9 9H7l-3-3 3-1z'
   const RAD_ICON = 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16Z', GRAD_ICON = 'M4 4h16v16H4zM4 9h16M4 14h16', SEG_ICON = 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM6 21v-2a6 6 0 0 1 12 0v2'
   // What the Areas list does (the phone's sheet and the desktop panel)
   const pickerActs = {
@@ -2020,7 +2079,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         update((r) => ({ ...r, local: (r.local ?? []).map((x, j) => (j === i ? { ...x, mask: { sens: 50, rad: { x: x.x, y: x.y, r: x.r, feather: x.feather ?? 60, ...(x.e ? { e: x.e, a: x.a ?? 0 } : {}) } } } : x)) }))
         return setAdding('mrad')
       }
-      setAdding(l.mask.taps?.length ? 'select' : l.mask.paint?.length || l.mask.seg?.length || !l.mask.grad ? 'smart' : 'mgrad')
+      setAdding(l.mask.taps?.length ? 'select' : l.mask.paint?.length || l.mask.seg?.length || !l.mask.grad ? 'paint' : 'mgrad')
     },
     onDuplicate: (i: number) => {
       const l = recipe.local![i]
@@ -2073,14 +2132,14 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <b>{buildI !== null ? areaName(recipe.local![buildI], buildI) : 'New area'}</b> · building the mask
           </p>
           <div className="ar-tools">
-            {bTool('smart', 'Smart brush', SMART_ICON)}
             {bTool('paint', 'Brush', BRUSH_ICON)}
             {bTool('erase', 'Erase', ERASE_ICON)}
-            {bTool('select', 'Tap select', SEL_ICON)}
+            {bTool('select', 'Tap', SEL_ICON)}
             {bTool('mrad', 'Radial', RAD_ICON)}
             {bTool('mgrad', 'Gradient', GRAD_ICON)}
             {bTool('mseg', 'Subject', SEG_ICON)}
           </div>
+          {modeChips && <div className="ar-modes">{modeChips}</div>}
           {adding === 'mseg' && <div className="ar-tools ar-parts">{segChips}</div>}
           <p className="rt-hint">{maskHint('Click')}</p>
           <div className="ed-sliders">
@@ -2362,7 +2421,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const imEditCount = imAll.filter(({ p }) => p.value !== (p.reset ?? 0)).length + (recipe.local ?? []).filter((l) => areaEdits(l)).length + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) + (applied && applied !== 'natural' ? 1 : 0)
   // Retouch: the tools and the selected item's actions sit above the slider; its settings go in the strip.
   const imTop = areaMode && areaBuilding ? (
-    <MaskTools>
+    <MaskTools sub={modeChips ?? undefined}>
       {adding === 'mseg' ? (
         <>
           <button className="mt-act" onClick={() => setAdding(lastMaskTool.current)} aria-label="Back to the mask tools">
@@ -2372,7 +2431,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         </>
       ) : (
         <>
-          {bTool('smart', 'Smart', SMART_ICON)}
           {bTool('paint', 'Brush', BRUSH_ICON)}
           {bTool('erase', 'Erase', ERASE_ICON)}
           {bTool('select', 'Tap', SEL_ICON)}
@@ -2917,6 +2975,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               <RetouchOverlay w={work.width} h={work.height} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} brush={brush} sampler={sampler} auto={!pinOutlines && !mobile} zoom={zoom.s} slim={im} geo={geo}
                 only={im ? (areaMode ? 'areas' : 'retouch') : mobile ? undefined : tool === 'areas' ? 'areas' : 'retouch'}
                 pass={im && areaMode && !adding}
+                maskSmart={areaBuilding ? { smart: !!brushMode?.on && brushMode.col, edges: !!brushMode?.on && brushMode.edge, sens: maskSens } : undefined}
+                maskItem={areaBuilding ? maskItem : null}
+                onMaskItem={(it) => {
+                  setMaskItem(it)
+                  // the strip shows the picked one's Sensitivity
+                  if (it) setLocalParam('sens')
+                }}
                 // ShotLab: while a local moves or changes size, what it affects shows in red (index among the visible locals)
                 onActive={(a) => {
                   setMaskDrag(!!a)

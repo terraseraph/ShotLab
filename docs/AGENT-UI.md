@@ -556,7 +556,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     area still outside, its own taps and brushing). "Edit mask" on it adds taps, brushing (Erase cuts every part), a
     radial, a gradient or subject parts on top; the parts' own radials and gradients have no handles any more.
 - **New area** (`button.ap-tile` by its bold text):
-  - **"Select by tap"**, "Smart brush": start mask mode.
+  - **"Select by tap"**, "Smart brush": start mask mode (Tap, or Brush with Smart on).
   - "Radial": placed in the centre.
   - "Gradient": drag across the photo, from full strength to none. A plain tap gives a default gradient.
   - "Select subject": disabled until the on-device model loads. It then offers Person, Skin, Body skin, Face, Hair,
@@ -565,12 +565,15 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - Opening it: a new "Select by tap" / "Smart brush" area starts in it; for any existing area (a radial, gradient or
     subject too) use "Edit mask" (the area's ⋯ menu in the list, or `button.mt-act` "Edit mask" on its Shape row). A
     plain radial becomes a mask holding that radial; Cancel, or undoing back past it, makes it a plain radial again.
-  - Tools:
-    - Phone: `button.mt-tool` "Smart", "Brush", "Erase", "Tap", "Radial", "Gradient", "Subject" (one row that scrolls
-      sideways).
-    - Desktop: "Smart brush", "Brush", "Erase", "Tap select", "Radial", "Gradient", "Subject".
+  - Tools: `button.mt-tool.mt-stack` (icon over label, one row that fits a 360px screen; desktop: a 3 x 2 grid)
+    "Brush", "Erase", "Tap", "Radial", "Gradient", "Subject". A sparkle on the icon marks the tools that follow the
+    photo: Tap always, Brush and Erase while Smart (their `aria-label` then reads "Brush (smart)" / "Erase (smart)").
     - Erase, Radial, Gradient and Subject are disabled until the area exists (the first tap or stroke makes it).
       Subject is also disabled until the on-device model is ready.
+    - Brush and Erase add one line of mode chips `.imb-rt-sub button.mt-mode` (desktop `.ar-modes`): "Smart", and
+      with it on, "Colour" (keep to colours like where the stroke starts) and "Edges" (don't cross an edge from the
+      stroke's path), each `aria-pressed`. Turning both off turns Smart off. Brush and Erase each remember their own.
+      There is no separate Smart tool any more; older smart strokes are Brush + Smart + Colour.
   - Bar:
     - Phone: the MaskBar `.imb-maskbar`, which replaces the group bar: "Cancel",
       `[aria-label="Undo the last mask step"]`, `[aria-label="Redo the mask step"]`, **"Done"**.
@@ -580,11 +583,16 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     - Each tap adds a seed; the first tap creates the area.
     - A tap beside red that's already in the mask (brushed, a subject part, a radial, earlier taps) fills up to it and
       stops there; the seam between them closes. A tap on existing red fills out as before.
-    - Drag a seed dot to move it. **Long-press a dot for 550 ms to delete it.**
-    - Settings: "Tap sensitivity" (the last tap's own, 0..100; higher stops more easily at edges; lower it to fill a
-      gap) and "Feather".
-  - Brushes: drag to paint. Settings: "Brush size", "Softness" (for the next stroke), then "Sensitivity" (the area's:
-    taps without their own and the smart brush's strokes; shown once the mask has taps or smart strokes) and "Feather".
+    - Drag a seed dot to move it. **Long-press a dot for 550 ms to delete it.** Tap a dot (no drag) to pick it: it
+      turns white, and "Sensitivity" is its own.
+    - Settings: "Sensitivity" and "Feather".
+  - Brush / Erase: drag to paint. Settings, in this order: "Brush size", "Sensitivity" (Smart only), "Feather",
+    "Softness". A smart stroke (Brush or Erase) gets a sparkle `.rt-strokes .sk` where it began (white for erase);
+    tap it to pick that stroke (its path shows dashed) and set its own Sensitivity. A smart Erase takes out only what's
+    like where it starts and / or inside its edges.
+  - **Sensitivity is per tap and per smart stroke.** Each new tap or smart stroke takes the strip's current value and
+    is picked as soon as it's made, so moving the slider adjusts it straight away; pick an older one to change it. A
+    slider drag is one undo step. Higher stops more easily at edges; lower it to fill a gap.
   - Radial: the tool adds a radial in the middle if the mask has none. Tap the photo to move it there; its handles
     (centre pin, `inner` feather, `stretch`, `edge` size) work as a radial area's. Settings: "Radial size", "Radial
     feather", then the mask's.
@@ -597,7 +605,8 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - Photo swipes are off in mask mode.
 - **A selected area:**
   - Its own Light/Colour/Detail sliders, plus "Whites", "Blacks", "Vibrance", "Sharpen", "Texture", "Dehaze".
-  - Shape sliders: Size, Feather, Stretch, Angle (a masked area: Sensitivity, Feather).
+  - Shape sliders: Size, Feather, Stretch, Angle (a masked area: Sensitivity, Feather; this Sensitivity sets every tap
+    and smart stroke of the area at once, dropping their own).
   - Actions `button.mt-act`: "Edit mask" (every kind), "Edges" (plain radials), "Outside", "Hide"/"Show", "Delete",
     "Duplicate".
   - In area mode, Looks opens the "Area look" drawer: "No look" `.al-none`, cards `.al-card`, and a strength slider.
