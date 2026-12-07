@@ -3,8 +3,10 @@ import { browserCanShow } from '@shotlab/sources'
 import { entry, fileKey, source } from './library'
 import { rawDevelop, rawInfo } from './raw/raw'
 import * as ai from './ai/ai'
+import { aiModelFor } from './ai/plan'
+import { SCUNET, type AiModelId } from './ai/model'
 import { heicToJpeg, isHeic } from './heic'
-import { aiMemoryNeeded, memoryBudget, setSlowFull, workEdge } from './device'
+import { aiMemoryNeeded, memoryBudget, photoMemoryNeeded, setSlowFull, workEdge } from './device'
 
 /** 8-bit sRGB code value -> 16-bit linear, the same linearisation ShotDrop applies to JPEGs. */
 const LIN16 = new Uint16Array(256).map((_, i) => Math.round(Math.min(1, srgbToLinear(i / 255)) * 65535))
@@ -233,29 +235,51 @@ export async function statsOf(id: number): Promise<GradeStats> {
 
 // ---- AI Denoise (lab/ai): the photo's AI result blended with its plain develop by Amount
 
-/** Whether AI Denoise can run on this photo: a Bayer RAW (not X-Trans, small RAWs or linear DNGs). */
-export async function aiSupported(id: number): Promise<boolean> {
+/** Which model AI Denoise uses for this photo (see ai/plan.aiModelFor), or null when it can't run (video, unreadable file). */
+const models = new Map<string, AiModelId | null>()
+export async function aiModelOf(id: number): Promise<AiModelId | null> {
   const src = source()
   const { photo } = entry(id)
-  if (photo.kind !== 'raw') return false
+  const fk = fileKey(src, photo)
+  if (models.has(fk)) return models.get(fk)!
+  let m: AiModelId | null
   try {
-    return (await rawInfo(fileKey(src, photo), await src.read(photo))).cfa === 'bayer'
+    m = aiModelFor(photo.kind === 'raw' ? 'raw' : photo.kind === 'video' ? 'video' : 'image', photo.kind === 'raw' ? (await rawInfo(fk, await src.read(photo))).cfa : null)
   } catch {
-    return false
+    return null // a RAW that can't be read: not remembered, it may be fine next time
   }
+  models.set(fk, m)
+  return m
+}
+
+/** Whether AI Denoise can run on this photo (Bayer RAWs: RawNIND; JPEG, PNG, WebP, HEIC and other RAWs: SCUNet). */
+export async function aiSupported(id: number): Promise<boolean> {
+  return (await aiModelOf(id)) !== null
 }
 
 /** Whether AI Denoise on this photo looks like it fits this device's memory (phones: large photos may not). */
 export async function aiFits(id: number): Promise<{ fits: boolean; needed: number; budget: number }> {
   const src = source()
   const { photo } = entry(id)
-  const info = await rawInfo(fileKey(src, photo), await src.read(photo))
-  const needed = aiMemoryNeeded(info.width, info.height), budget = memoryBudget()
+  const size = photo.kind === 'raw' ? await rawInfo(fileKey(src, photo), await src.read(photo)) : await (await import('./detail')).fullSizeOf(id, await workingImage(id)).then((s) => ({ width: s.w, height: s.h }))
+  const needed = (await aiModelOf(id)) === 'scunet' ? photoMemoryNeeded(size.width, size.height) : aiMemoryNeeded(size.width, size.height), budget = memoryBudget()
   return { fits: needed <= budget, needed, budget }
 }
 
+/** The key results, state and the OPFS cache are filed under: the file, plus the model when it isn't RawNIND (call aiModelOf first). */
 export function aiKey(id: number): string {
-  return fileKey(source(), entry(id).photo)
+  const fk = fileKey(source(), entry(id).photo)
+  return models.get(fk) === 'scunet' ? `${fk}~scunet${SCUNET.format}` : fk
+}
+
+/** Starts AI Denoise for a photo (a no-op if its result exists or is coming): RAWs go to the model as files, other pictures as the full-size decode. */
+function startAi(id: number, headroom: number, plain?: Linear16): Promise<Linear16> {
+  const key = aiKey(id)
+  return source().read(entry(id).photo).then((f) =>
+    ai.denoise(key, f, headroom, models.get(fileKey(source(), entry(id).photo)) === 'scunet'
+      ? () => (plain ? Promise.resolve({ ...plain, data: plain.data.slice() }) : decodeLinear(id, Infinity, undefined, headroom))
+      : undefined)
+  )
 }
 
 // The AI result shrunk to working size, per photo, so an Amount change only re-blends working-size pixels.
@@ -265,6 +289,7 @@ const hk = (key: string, h: number): string => (h > 1 ? `${key}#${h}w` : key)
 /** The working image with AI Denoise at `amount`, or null while its result isn't ready (then it's started). */
 export async function aiWorkingImage(id: number, amount: number, start = true): Promise<Linear16 | null> {
   const plain = await workingImage(id)
+  if (!(await aiModelOf(id))) return null
   // keyed by size too: the plain image can be the quick one or the upgraded one, and blend needs equal sizes
   const key = aiKey(id), h = plain.headroom ?? 1, edge = Math.max(plain.width, plain.height), wk = `${hk(key, h)}@${edge}`
   let small = aiWork.get(wk)
@@ -272,7 +297,7 @@ export async function aiWorkingImage(id: number, amount: number, start = true): 
     const full = ai.resultOf(key, h)
     if (!full) {
       // Started automatically only when it fits this device (or the user said to try anyway).
-      if (start && (ai.isAllowed(key) || (await aiFits(id)).fits)) void source().read(entry(id).photo).then((f) => ai.denoise(key, f, h)).catch(() => undefined)
+      if (start && (ai.isAllowed(key) || (await aiFits(id)).fits)) void startAi(id, h).catch(() => undefined)
       return null
     }
     small = shrinkLinear(full, edge)
@@ -284,6 +309,7 @@ export async function aiWorkingImage(id: number, amount: number, start = true): 
 
 /** Full size, for export: the AI result (computed now if it isn't cached) blended into `plain` by `amount`. */
 export async function aiFullImage(id: number, plain: Linear16, amount: number): Promise<Linear16> {
-  const full = await ai.denoise(aiKey(id), await source().read(entry(id).photo), plain.headroom ?? 1)
+  if (!(await aiModelOf(id))) return plain
+  const full = await startAi(id, plain.headroom ?? 1, plain)
   return ai.blend(plain, full, amount, true)
 }

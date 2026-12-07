@@ -2,6 +2,7 @@ import type { Linear16 } from '../decode'
 import type { AiMessage, AiRequest } from './denoise-worker'
 import { lowMemory } from '../device'
 import { getCached, putCached } from './cache' // ShotLab: OPFS persistence
+import type { AiModelId } from './model'
 
 /**
  * AI Denoise, from the page's side: one worker, one job at a time; per-photo state the UI subscribes to; results kept
@@ -25,7 +26,8 @@ export interface ModelState {
 let worker: Worker | null = null
 let nextId = 1
 const handlers = new Map<number, (m: AiMessage) => void>()
-function send(req: Omit<AiRequest, 'id'> & { op: AiRequest['op'] }, on: (m: AiMessage) => void): void {
+type Req = AiRequest extends infer R ? (R extends { id: number } ? Omit<R, 'id'> : never) : never
+function send(req: Req, on: (m: AiMessage) => void, transfer: Transferable[] = []): void {
   worker ??= (() => {
     const w = new Worker(new URL('./denoise-worker.ts', import.meta.url), { type: 'module', name: 'shotlab-ai' })
     w.onmessage = (e: MessageEvent<AiMessage>) => handlers.get(e.data.id)?.(e.data)
@@ -41,7 +43,7 @@ function send(req: Omit<AiRequest, 'id'> & { op: AiRequest['op'] }, on: (m: AiMe
     if (m.kind === 'done' || m.kind === 'error' || m.kind === 'status') handlers.delete(id)
     on(m)
   })
-  worker.postMessage({ ...req, id } as AiRequest)
+  worker.postMessage({ ...req, id } as AiRequest, transfer)
 }
 
 // ---- subscribers (the Detail panel and the editor's working image)
@@ -53,28 +55,34 @@ export function subscribe(fn: () => void): () => void {
 const emit = (): void => listeners.forEach((f) => f())
 
 // ---- the model
-const model: ModelState = { cached: false, webgpu: !!(navigator as Navigator & { gpu?: unknown }).gpu, downloading: null, error: null }
-let checked: Promise<void> | null = null
-export function modelState(): ModelState {
-  checked ??= new Promise<void>((resolve) =>
-    send({ op: 'status' }, (m) => {
+const gpu = !!(navigator as Navigator & { gpu?: unknown }).gpu
+const models: Record<AiModelId, ModelState> = {
+  rawnind: { cached: false, webgpu: gpu, downloading: null, error: null },
+  scunet: { cached: false, webgpu: gpu, downloading: null, error: null }
+}
+const checked: Partial<Record<AiModelId, true>> = {}
+export function modelState(which: AiModelId = 'rawnind'): ModelState {
+  const model = models[which]
+  if (!checked[which]) {
+    checked[which] = true
+    send({ op: 'status', model: which }, (m) => {
       if (m.kind === 'status') {
         model.cached = m.cached
         model.webgpu = m.webgpu
         emit()
       }
-      resolve()
     })
-  )
+  }
   return model
 }
 
-export function downloadModel(): Promise<void> {
+export function downloadModel(which: AiModelId = 'rawnind'): Promise<void> {
+  const model = models[which]
   model.error = null
   model.downloading = 0
   emit()
   return new Promise((resolve, reject) =>
-    send({ op: 'download' }, (m) => {
+    send({ op: 'download', model: which }, (m) => {
       if (m.kind === 'progress') {
         model.downloading = m.done / m.total
         emit()
@@ -136,14 +144,19 @@ export function exclusive<T>(f: () => Promise<T>): Promise<T> {
   return p
 }
 
-/** The photo's AI Denoise at full size (linear sRGB, like a full-size develop): cached, else computed. */
-export function denoise(key: string, file: Blob, headroom = 1): Promise<Linear16> {
+/**
+ * The photo's AI Denoise at full size (linear sRGB, like a full-size develop): cached, else computed. `load` is given for the
+ * photo model (SCUNet), which denoises the decoded picture instead of the file: it returns the full-size image to work on,
+ * which is handed to the worker (so it must be one nobody else is still using).
+ */
+export function denoise(key: string, file: Blob, headroom = 1, load?: () => Promise<Linear16>): Promise<Linear16> {
   const hit = resultOf(key, headroom), k = rk(key, headroom)
   if (hit) return Promise.resolve(hit)
   let p = pending.get(k)
   if (p) return p
   states.set(key, { phase: 'queued' })
   emit()
+  const which: AiModelId = load ? 'scunet' : 'rawnind'
   const job = async (): Promise<Linear16> => {
     // ShotLab: a result kept in OPFS from an earlier session or photo skips the model
     const stored = await getCached(k, file)
@@ -155,33 +168,42 @@ export function denoise(key: string, file: Blob, headroom = 1): Promise<Linear16
       emit()
       return stored
     }
+    const input = load ? await load() : null
+    const model = models[which]
     return new Promise((resolve, reject) =>
-      send({ op: 'run', key, file, headroom: headroom > 1 } as Omit<AiRequest, 'id'> & { op: 'run' }, (m) => {
-        if (m.kind === 'progress' && m.stage === 'denoise') {
-          states.set(key, { phase: 'running', done: m.done, total: m.total })
-          emit()
-        } else if (m.kind === 'progress' && m.stage === 'download') {
-          model.downloading = m.done / m.total
-          emit()
-        } else if (m.kind === 'done' && m.data) {
-          const img: Linear16 = { width: m.width!, height: m.height!, raw: true, data: new Uint16Array(m.data), headroom }
-          results.set(k, img)
-          while (results.size > KEEP) results.delete(results.keys().next().value!)
-          model.downloading = null
-          model.cached = true
-          states.set(key, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0, peakMB: m.peakMB })
-          emit()
-          void putCached(k, file, img)
-          resolve(img)
-        } else if (m.kind === 'error') {
-          states.set(key, { phase: 'error', error: m.error })
-          emit()
-          reject(new Error(m.error))
-        }
-      })
+      send(
+        input
+          ? { op: 'runImage', key, width: input.width, height: input.height, data: input.data.buffer as ArrayBuffer, headroom }
+          : { op: 'run', key, file, headroom: headroom > 1 },
+        (m) => {
+          if (m.kind === 'progress' && m.stage === 'denoise') {
+            states.set(key, { phase: 'running', done: m.done, total: m.total })
+            emit()
+          } else if (m.kind === 'progress' && m.stage === 'download') {
+            model.downloading = m.done / m.total
+            emit()
+          } else if (m.kind === 'done' && m.data) {
+            const img: Linear16 = { width: m.width!, height: m.height!, raw: true, data: new Uint16Array(m.data), headroom }
+            results.set(k, img)
+            while (results.size > KEEP) results.delete(results.keys().next().value!)
+            model.downloading = null
+            model.cached = true
+            states.set(key, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0, peakMB: m.peakMB })
+            emit()
+            void putCached(k, file, img)
+            resolve(img)
+          } else if (m.kind === 'error') {
+            model.downloading = null
+            states.set(key, { phase: 'error', error: m.error })
+            emit()
+            reject(new Error(m.error))
+          }
+        },
+        input ? [input.data.buffer] : []
+      )
     )
   }
-  p =queue.then(job, job)
+  p = queue.then(job, job)
   queue = p.catch(() => undefined)
   pending.set(k, p)
   p.finally(() => pending.delete(k)).catch(() => undefined)

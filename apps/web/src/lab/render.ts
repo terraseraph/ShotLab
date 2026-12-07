@@ -72,7 +72,7 @@ export async function renderPhoto(id: number, recipe: Recipe, o: ExportOptions, 
   const space = spacesFor(o.format, o.bits).includes(o.space) ? o.space : 'srgb'
   let img = await decodeLinear(id, Infinity)
   // AI Denoise replaces the develop before anything else (computed now if this photo has no result yet).
-  if (img.raw && recipe.denoise?.ai) img = await aiFullImage(id, img, recipe.denoise.ai)
+  if (recipe.denoise?.ai) img = await aiFullImage(id, img, recipe.denoise.ai)
   let geo = geoView(recipe.geometry, img.width, img.height, 'final', recipe.lens)
   const fw = geo?.w ?? img.width, fh = geo?.h ?? img.height
   const t = targetSize(fw, fh, o.resize)

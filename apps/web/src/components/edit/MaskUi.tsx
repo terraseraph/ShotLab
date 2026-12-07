@@ -39,7 +39,7 @@ export const MASK_COLOURS = [
 ] as const
 const COLOUR_KEY = 'shotlab.edit.maskColour'
 /** The chosen overlay colour (remembered), and a way to go to the next one. */
-export function useMaskColour(): [number, () => void] {
+export function useMaskColour(): [number, () => void, (i: number) => void] {
   const [c, setC] = useState(() => {
     try {
       const v = Number(localStorage.getItem(COLOUR_KEY))
@@ -48,18 +48,15 @@ export function useMaskColour(): [number, () => void] {
       return 0
     }
   })
-  return [
-    c,
-    () => {
-      const n = (c + 1) % MASK_COLOURS.length
-      setC(n)
-      try {
-        localStorage.setItem(COLOUR_KEY, String(n))
-      } catch {
-        /* not remembered */
-      }
+  const set = (n: number): void => {
+    setC(n)
+    try {
+      localStorage.setItem(COLOUR_KEY, String(n))
+    } catch {
+      /* not remembered */
     }
-  ]
+  }
+  return [c, () => set((c + 1) % MASK_COLOURS.length), set]
 }
 
 const LEGEND: { g: ReactNode; c: string; t: ReactNode }[] = [
@@ -73,8 +70,9 @@ const LEGEND: { g: ReactNode; c: string; t: ReactNode }[] = [
   { g: <Sv d="M5 19c8 0 14-6 14-14-8 0-14 6-14 14z" />, c: '#9fd0ff', t: <><b>Feather</b> softens the edge.</> }
 ]
 
-/** The one-line hint at the top of the photo in mask mode: the tool and what it does, the mask colour swatch and the ⓘ legend. */
-export function MaskHint({ tool, line, colour, onColour, inline = false, row = false, busy }: { tool: HintId; line?: string; colour: number; onColour: () => void; inline?: boolean; row?: boolean; busy?: string | null }) {
+/** The one-line hint in mask mode: tool icon, one line of text and the ⓘ legend (which also picks the overlay colour).
+ *  `flash` replaces the line for a moment ("+ Added Parts"). */
+export function MaskHint({ tool, line, flash, colour, onColour, inline = false, row = false, busy }: { tool: HintId; line?: string; flash?: string | null; colour: number; onColour: (i: number) => void; inline?: boolean; row?: boolean; busy?: string | null }) {
   const [info, setInfo] = useState(false)
   const t = TOOL[tool]
   return (
@@ -84,14 +82,22 @@ export function MaskHint({ tool, line, colour, onColour, inline = false, row = f
           <Sv d={t.d} size={18} />
           {tool === 'smart' && <Sv d={SPARK} size={8} fill />}
         </span>
-        <motion.span key={`${tool}-${line ?? ''}`} className="mh-t" role="status" initial={{ opacity: 0, transform: 'translateY(6px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}>
-          <b>{t.name}</b> {line ?? t.hint}
+        <motion.span key={`${tool}-${flash ?? line ?? ''}`} className="mh-t" role="status" initial={{ opacity: 0, transform: 'translateY(6px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}>
+          {flash ? <b>{flash}</b> : <><b>{t.name}</b> {line ?? t.hint}</>}
         </motion.span>
-        <button className="mh-sw" onClick={onColour} aria-label={`Mask colour: ${MASK_COLOURS[colour].name} (tap for the next)`} style={{ background: MASK_COLOURS[colour].css }} />
         <button className="mh-i" onClick={() => setInfo(true)} aria-label="What the marks mean">i</button>
       </div>
       {busy && !row && <MaskBusy busy={busy} />}
       <ImDrawer open={info} title="Marking an area" onClose={() => setInfo(false)} start={1}>
+        <div className="mlegend-col" role="radiogroup" aria-label="Mask colour on the photo">
+          <span>Mask colour</span>
+          {MASK_COLOURS.map((m, n) => (
+            <button key={m.name} role="radio" aria-checked={n === colour} className={`mf-chip ${n === colour ? 'on' : ''}`} style={{ ['--c' as string]: '#f3f3f3' }} onClick={() => onColour(n)}>
+              <i style={{ background: m.css }} aria-hidden />
+              {m.name}
+            </button>
+          ))}
+        </div>
         <div className="mlegend">
           {LEGEND.map((l, n) => (
             <div key={n} className="row">
@@ -161,8 +167,18 @@ export function OpSwitch({ take, disabled, onChange, label = 'The next piece' }:
 
 /** At the top of the photo while an area is built. Phone (`onOpen`): a status readout, not a button row: one pill "Name · N layers"
  *  and a tiny coloured badge per layer (+ − ∩); a tap opens the Layers sheet. Desktop (no sheet): the name and a chip per piece. */
-export function MaskTop({ name, dot, pieces, fresh, onOpen, onChip }: { name: string; dot: string; pieces: LayerPiece[]; fresh: string | null; onOpen?: () => void; onChip: (p: LayerPiece) => void }) {
+export function MaskTop({ name, colour, onColour, pieces, fresh, onOpen, onChip }: { name: string; colour: number; onColour: () => void; pieces: LayerPiece[]; fresh: string | null; onOpen?: () => void; onChip: (p: LayerPiece) => void }) {
   const row = useRef<HTMLDivElement>(null)
+  // the dot cycles the overlay colour and names the new one inside the pill for a moment
+  const [cname, setCname] = useState<string | null>(null)
+  const ct = useRef<number>(0)
+  const cycle = (e: { stopPropagation: () => void }): void => {
+    e.stopPropagation()
+    setCname(MASK_COLOURS[(colour + 1) % MASK_COLOURS.length].name)
+    window.clearTimeout(ct.current)
+    ct.current = window.setTimeout(() => setCname(null), 1100)
+    onColour()
+  }
   // the newest piece scrolls into view
   useEffect(() => {
     row.current?.querySelector<HTMLElement>('.new')?.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' })
@@ -171,8 +187,8 @@ export function MaskTop({ name, dot, pieces, fresh, onOpen, onChip }: { name: st
   return (
     <div className="mtop" onPointerDown={(e) => e.stopPropagation()} data-clarity-unmask="true">
       <button className={`mtop-name ${onOpen && fresh ? 'pulse' : ''}`} onClick={onOpen} disabled={!onOpen} aria-haspopup={onOpen ? 'dialog' : undefined} aria-label={onOpen ? `${name}: ${count}, open the layers list` : `${name}: ${count}`}>
-        <i style={{ background: dot }} />
-        <span>{name}{onOpen && n > 0 ? ` · ${count}` : ''}</span>
+        <i className="mtop-dot" role="button" tabIndex={0} style={{ background: MASK_COLOURS[colour].css }} onClick={cycle} onPointerDown={(e) => e.stopPropagation()} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), cycle(e))} aria-label={`Mask colour: ${MASK_COLOURS[colour].name} (tap for the next)`} />
+        <span>{name}{cname ? ` · ${cname}` : onOpen && n > 0 ? ` · ${count}` : ''}</span>
         {onOpen && (
           <em className="mtop-ops" aria-hidden>
             {pieces.map((p) => (

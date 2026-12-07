@@ -107,7 +107,21 @@ Open for AI Denoise:
       quarter of the quota (oldest out first). Reopening a photo skips the model. Not yet in Safari without `createWritable`;
       no "Clear AI cache" button yet (`clearAiCache()` is ready)
 - [ ] CPU (no WebGPU) path untested; expect minutes per photo
-- [ ] Bayer only: X-Trans (RAWmakase demosaics and re-samples it), small RAWs and linear DNGs aren't offered
+- [x] Bayer only for RawNIND; everything else goes to the photo model below (X-Trans, small RAWs and linear DNGs included)
+- [x] **AI Denoise for non-RAW photos (and RAWs RawNIND can't take):** second model **SCUNet `color_real_psnr`** (blind real-world
+      colour denoising; Kai Zhang et al., Apache-2.0 from cszn/SCUNet; ONNX export by Heliosoph, weights unchanged), `lab/ai/model.ts`
+      pinned to a Hugging Face commit with SHA-256 per file: graph 3.8 MB + external weights 73.1 MB = **77 MB**, downloaded only after the
+      consent card (size, licence, credit). The ONNX repo's README and metadata say Apache-2.0 but its `LICENSE.txt` is the MIT text
+      from Kai Zhang's other repos; ShotLab credits it as Apache-2.0 per upstream. Loads in onnxruntime-web with
+      `externalData: [{ path, data }]`. Used for JPEG / PNG / WebP / HEIC and for RAWs where the Bayer test fails
+      (`lab/ai/plan.ts aiModelFor`). Input is the decoded picture: sRGB-encoded, clamped to 0..1 (a RAW's Rec.2020 + headroom
+      develop is converted first); what the clamp removes (highlights above 1, colour outside sRGB) is added back to the denoised
+      pixel, so highlights keep the original's values. Tiles are 512 px with 64 px overlap (all sizes multiples of 8, edge pixels
+      repeated to pad, seams feathered across the overlap), WebGPU first, wasm fallback, through the shared `exclusive()` queue; the
+      result (16-bit linear, headroom as the plain develop) is cached in OPFS under the file + `~scunet<format>` and counted by
+      Cache size / Clear AI cache. Detail tab: one "AI Denoise" switch, a note ("Photo model (SCUNet)" / "RAW model (RawNIND)"),
+      Amount blends original and denoised like the RAW path. Full-detail zoom and export blend the same result.
+      SCUNet was trained on synthetic noise (Gaussian + JPEG + resampling), not camera noise: it can smooth real fine texture
 - [x] Run on a real phone (RAW photos; Terra confirmed 2026-12-07)
 - [ ] Check more photos and cameras for artifacts (a faint vertical texture showed in one dark crop in the spike)
 

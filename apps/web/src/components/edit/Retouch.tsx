@@ -318,6 +318,8 @@ interface OverlayProps {
   onMaskItem?: (it: MaskItem | null) => void
   /** Range mask, Colour tab: a tap on the photo picks the target colour (0..1 of the photo). */
   onPickColour?: (x: number, y: number) => void
+  /** Radial tool with Match colour on: a tap on the photo picks the colour (onPickColour) instead of adding a radial. */
+  matchPick?: boolean
   /** Select object: a tap adds an inside point (true) or an outside one (false); Alt / Shift always makes it outside; a drag draws a box. */
   objAdd?: boolean
 }
@@ -325,7 +327,7 @@ interface OverlayProps {
 /** off: moving a point on a touch screen, it keeps this offset (overlay px) from the finger instead of hiding under it. */
 /** g0 / g1 / gmid: a gradient's start, end, or both; g is the gradient when the drag began and (ix, iy) where it began (0..1). */
 /** rad: the handle is the radial inside the area's mask, not the area's own circle. */
-type Drag = { rad?: boolean; pi?: number; what: 'center' | 'edge' | 'inner' | 'spot' | 'source' | 'stretch' | 'size' | 'g0' | 'g1' | 'gmid' | 'tap' | 'obj'; ti?: number; kind: 'local' | 'spot'; i: number; x0: number; y0: number; live: boolean; off?: { x: number; y: number }; g?: [number, number, number, number]; ix?: number; iy?: number; fresh?: boolean }
+type Drag = { rad?: boolean; dot?: boolean; pi?: number; what: 'center' | 'edge' | 'inner' | 'spot' | 'source' | 'stretch' | 'size' | 'g0' | 'g1' | 'gmid' | 'tap' | 'obj'; ti?: number; kind: 'local' | 'spot'; i: number; x0: number; y0: number; live: boolean; off?: { x: number; y: number }; g?: [number, number, number, number]; ix?: number; iy?: number; fresh?: boolean }
 type Grab = Omit<Drag, 'x0' | 'y0' | 'live' | 'g' | 'ix' | 'iy' | 'fresh'>
 
 // A finger must travel this far (px) before a handle moves: a tap only selects.
@@ -530,6 +532,14 @@ export function RetouchOverlay(o: OverlayProps) {
     )
   }
 
+  /** A radial that is not the active one: just a small centre dot (a 44 px hit area); a tap makes it the active one, a drag moves it. */
+  const radDot = (l: AreaRad, i: number, pi?: number) => (
+    <g key={`r${pi ?? ''}`} className="hd rt-pick rt-pickrad" onPointerDown={start({ what: 'center', kind: 'local', i, rad: true, dot: true, ...(pi !== undefined ? { pi } : {}) })}>
+      <circle cx={X(l.x)} cy={Y(l.y)} r={22 / zf} className="hd-hit" />
+      <circle cx={X(l.x)} cy={Y(l.y)} r={6 / zf} className="pk" />
+      <circle cx={X(l.x)} cy={Y(l.y)} r={2 / zf} className="pk-s" />
+    </g>
+  )
   /** The Radial tool on empty photo: a new circle there (the area's own radial if it has none), now the picked one. */
   const addRadial = (b: number, x: number, y: number): void => {
     const m0 = o.recipe.local?.[b]?.mask ?? {}, m1 = addShape(m0, 'rad', { x, y, r: 0.2, feather: 60 })
@@ -573,7 +583,7 @@ export function RetouchOverlay(o: OverlayProps) {
     if (o.adding === 'mgrad' || o.adding === 'mrad' || o.adding === 'mseg') {
       // adding to the mask being built: a drag lays a new gradient, a tap puts the radial there; subject parts are chips
       if (building === null || o.adding === 'mseg') return
-      if (o.adding === 'mrad') return x < 0 || x > 1 || y < 0 || y > 1 ? undefined : later(() => addRadial(building, x, y))
+      if (o.adding === 'mrad') return x < 0 || x > 1 || y < 0 || y > 1 ? undefined : later(() => (o.matchPick ? o.onPickColour?.(x, y) : addRadial(building, x, y)))
       // (it may start a little off the photo, as a new gradient area can) an empty-photo drag always lays a new gradient
       const gx = Math.min(1.5, Math.max(-0.5, x)), gy = Math.min(1.5, Math.max(-0.5, y)), g: [number, number, number, number] = [gx, gy, gx, gy]
       const m0 = o.recipe.local?.[building]?.mask ?? {}, m1 = addShape(m0, 'grad', g)
@@ -819,9 +829,10 @@ export function RetouchOverlay(o: OverlayProps) {
       if (g && Math.hypot((g[2] - g[0]) * vw, (g[3] - g[1]) * vh) < 12) setArea(d.i, (x) => ({ ...x, mask: setSlot(x.mask, d.pi, (q) => ({ ...q, grad: [g[0], g[1], g[0], Math.min(1.5, g[1] + 0.25)] })) }))
     }
     // The Radial tool: a tap that lands on a circle's body (no drag) makes a new circle there, as a tap on empty photo does
-    if (d?.rad && d.what === 'center' && !d.live && o.adding === 'mrad' && building !== null) {
+    // (a tap on another radial's dot only makes it the active one)
+    if (d?.rad && !d.dot && d.what === 'center' && !d.live && o.adding === 'mrad' && building !== null) {
       const q = toImg(e)
-      if (q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1) addRadial(building, q.x, q.y)
+      if (q.x >= 0 && q.x <= 1 && q.y >= 0 && q.y <= 1) (o.matchPick ? o.onPickColour?.(q.x, q.y) : addRadial(building, q.x, q.y))
     }
     // A moved spot looks for a new source; a moved source keeps its place and just re-matches colour.
     const s = o.sampler
@@ -935,21 +946,25 @@ export function RetouchOverlay(o: OverlayProps) {
                 })}
               </g>
             ),
-            ...(on && (!o.adding || o.adding === 'mrad' || o.adding === 'mhand') ? shapesOf(m, 'rad').map(([rd, pi]) => radialG(rd, i, true, true, pi)) : []),
-            ...(on && (!o.adding || o.adding === 'mgrad' || o.adding === 'mhand') ? shapesOf(m, 'grad').map(([gr, pi]) => (() => {
+            // only the active radial (the picked one, else the last) has its ring and handles; the others are dots
+            ...(on && (!o.adding || o.adding === 'mrad' || o.adding === 'mhand') ? (() => { const rs = shapesOf(m, 'rad'), act = (o.maskItem?.kind === 'rad' ? rs.find(([, q]) => q === o.maskItem!.pi) : undefined) ?? rs[rs.length - 1]; return rs.map(([rd, pi]) => (rs.length > 1 && act && pi !== act[1] ? radDot(rd, i, pi) : radialG(rd, i, true, true, pi))) })() : []),
+            ...(on && (!o.adding || o.adding === 'mgrad' || o.adding === 'mhand') ? (() => { const gs = shapesOf(m, 'grad'), act = (o.maskItem?.kind === 'grad' ? gs.find(([, q]) => q === o.maskItem!.pi) : undefined) ?? gs[gs.length - 1]; return gs.map(([gr, pi]) => [gr, pi, gs.length > 1 && !!act && pi !== act[1]] as const) })().map(([gr, pi, dim]) => (() => {
               const P0 = { x: X(gr[0]), y: Y(gr[1]) }, P1 = { x: X(gr[2]), y: Y(gr[3]) }, dx = P1.x - P0.x, dy = P1.y - P0.y, L = Math.hypot(dx, dy) || 1
               const nx = (-dy / L) * long * 2, ny = (dx / L) * long * 2
               const across = (P: { x: number; y: number }, cls: string) => <line className={cls} x1={P.x - nx} y1={P.y - ny} x2={P.x + nx} y2={P.y + ny} />
               return (
-                <g key={`g${pi ?? ''}`} className={`rt-grad ${o.maskItem?.kind === 'grad' && o.maskItem.pi === pi ? 'picked' : ''}`}>
-                  <g clipPath="url(#rt-photo)">
-                    {across(P0, 'gl')}
-                    {across(P1, 'gl end')}
-                  </g>
+                <g key={`g${pi ?? ''}`} className={`rt-grad ${dim ? 'dim' : ''} ${o.maskItem?.kind === 'grad' && o.maskItem.pi === pi ? 'picked' : ''}`}>
+                  {!dim && (
+                    <g clipPath="url(#rt-photo)">
+                      {across(P0, 'gl')}
+                      {across(P1, 'gl end')}
+                    </g>
+                  )}
                   <line className="gc" x1={P0.x} y1={P0.y} x2={P1.x} y2={P1.y} />
-                  {handle(P0.x, P0.y, 'pin', { what: 'g0', kind: 'local', i, ...(pi !== undefined ? { pi } : {}) }, 6)}
+                  {/* only the active gradient has all its handles; the others keep just the one on the centre line */}
+                  {!dim && handle(P0.x, P0.y, 'pin', { what: 'g0', kind: 'local', i, ...(pi !== undefined ? { pi } : {}) }, 6)}
                   {handle((P0.x + P1.x) / 2, (P0.y + P1.y) / 2, 'stretch', { what: 'gmid', kind: 'local', i, ...(pi !== undefined ? { pi } : {}) }, 6)}
-                  {handle(P1.x, P1.y, 'edge', { what: 'g1', kind: 'local', i, ...(pi !== undefined ? { pi } : {}) }, 6)}
+                  {!dim && handle(P1.x, P1.y, 'edge', { what: 'g1', kind: 'local', i, ...(pi !== undefined ? { pi } : {}) }, 6)}
                 </g>
               )
             })()) : [])

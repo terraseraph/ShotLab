@@ -27,7 +27,13 @@ together with the Rust crates they use (MIT, Apache-2.0, BSD-3-Clause and Zlib l
 <em>Joint Denoising, Demosaicing, and Compression</em> (<a href="https://arxiv.org/abs/2501.08924">arXiv:2501.08924</a>).
 Converted to ONNX (weights unchanged) and mirrored by RAWmakase; downloaded on first use, not bundled. Its tiling and
 assembly follow RAWmakase's AI Denoise.</p>
-<p>The model runs with <a href="https://onnxruntime.ai">ONNX Runtime Web</a> (MIT, Microsoft).</p>
+<p><strong>SCUNet</strong> (<code>color_real_psnr</code>, blind real-world colour denoising), used by AI Denoise on JPEG, PNG, WebP, HEIC
+and the RAWs RawNIND can't take, by Kai Zhang, Yawei Li, Jingyun Liang, Jiezhang Cao, Yulun Zhang, Hao Tang, Deng-Ping Fan,
+Radu Timofte and Luc Van Gool, licensed under <a href="https://github.com/cszn/SCUNet/blob/main/LICENSE">Apache-2.0</a>. Source:
+<a href="https://github.com/cszn/SCUNet">cszn/SCUNet</a>. Paper: <em>Practical Blind Image Denoising via Swin-Conv-UNet and Data
+Synthesis</em> (<a href="https://arxiv.org/abs/2203.13278">arXiv:2203.13278</a>). ONNX export (weights unchanged) by
+<a href="https://huggingface.co/Heliosoph/scunet-onnx">Heliosoph</a> on Hugging Face; downloaded on first use, not bundled.</p>
+<p>The models run with <a href="https://onnxruntime.ai">ONNX Runtime Web</a> (MIT, Microsoft).</p>
 
 <h2>Select object</h2>
 <p><strong>SlimSAM</strong> (SlimSAM-77, a pruned Segment Anything model) by Zigeng Chen et al. (NUS), licensed under
@@ -48,6 +54,12 @@ bundled; it runs on your device.</p>
 <a href="https://www.gnu.org/licenses/lgpl-3.0.html">GNU LGPL 3.0</a>. ShotLab loads it as a separate file
 (<code>heic-worker</code>) only when a HEIC photo is opened, so it can be swapped for another build of libheif-js.
 Its source is available from those projects.</p>
+
+<h2>Video</h2>
+<p><a href="https://mediabunny.dev">Mediabunny</a> by Vanilagy, under the
+<a href="https://www.mozilla.org/MPL/2.0/">Mozilla Public License 2.0</a>. It reads and writes MP4 and MOV files and drives
+your browser's own video decoder and encoder. ShotLab uses it unmodified, loads it only when a video is opened, and its
+source is available from the project.</p>
 
 <h2>The app</h2>
 <p><a href="https://react.dev">React</a> and <a href="https://motion.dev">Motion</a> (MIT).</p>

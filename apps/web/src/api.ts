@@ -15,12 +15,14 @@ import { allIds, entry, maybeEntry, source } from './lab/library'
 import { idb } from './lab/idb'
 import { photoImage } from './useBlobUrl'
 import * as assist from './lab/assist/assist'
+import { exportVideo as renderVideo, frameAt, openVideo, type VideoExportOptions, type VideoHandle, type VideoInfo } from './lab/video/video'
+import { clampTrim } from './lab/video/plan'
 import { aiState, loadOpenAiModels, setKey } from './lab/assist/llm'
 
 export type { GradeState, Version } from './lab/edits'
 export interface VideoState { duration: number; width: number; height: number; fps: number; t: number; keys: number[] }
 export interface Preset { id: number; name: string; recipe: Recipe; full?: boolean }
-export interface GradeJob { id: number; kind: 'apply' | 'export'; total: number; done: number; failed: number; errors: string[]; status: 'running' | 'done' | 'cancelled'; paths: string[] }
+export interface GradeJob { id: number; kind: 'apply' | 'export'; total: number; done: number; failed: number; errors: string[]; status: 'running' | 'done' | 'cancelled'; paths: string[]; /** Video export: frames done of the trimmed range. */ frames?: { done: number; total: number } }
 export interface AiModel { id: string; provider: 'anthropic' | 'openai' | 'nous'; model: string; label: string }
 export interface AiState { providers: Record<'anthropic' | 'openai' | 'nous', { configured: boolean; fromEnv: boolean }>; models: AiModel[] }
 
@@ -80,6 +82,20 @@ function startJob(kind: GradeJob['kind'], items: number[], work: (id: number, jo
   return { ...job }
 }
 
+// ---- video: one open clip at a time (the one being edited); its scrub position and key frames are kept here
+const aborts = new Map<number, AbortController>()
+const videoEdit = new Map<number, { t: number; keys: number[] }>()
+let openClip: { id: number; h: Promise<VideoHandle> } | null = null
+function videoHandle(id: number): Promise<VideoHandle> {
+  if (openClip?.id === id) return openClip.h
+  void openClip?.h.then((h) => h.close(), () => undefined)
+  const h = source().read(entry(id).photo).then((b) => openVideo(b))
+  openClip = { id, h }
+  h.catch(() => { if (openClip?.h === h) openClip = null })
+  return h
+}
+const videoState = (id: number, h: VideoHandle): VideoState => ({ duration: h.info.duration, width: h.info.width, height: h.info.height, fps: h.info.fps, ...(videoEdit.get(id) ?? { t: 0, keys: [] }) })
+
 // ---- presets (this browser)
 const PRESETS = 'presets'
 const CHIPS = 'ai-chips'
@@ -136,6 +152,7 @@ export const api = {
   cancelGradeJob: async (jid: number) => {
     const j = jobs.get(jid)
     if (j && j.status === 'running') j.status = 'cancelled'
+    aborts.get(jid)?.abort()
     return { ok: true }
   },
 
@@ -159,11 +176,46 @@ export const api = {
     return startJob('export', vs.map(() => id), async (pid, job) => (await exportOne(pid, job.done + 1, vs[i++])).path)
   },
 
-  // Video (later phase)
-  video: (_id: number): Promise<VideoState> => later('Video'),
-  setVideo: (_id: number, _b: { t?: number; keys?: number[] }): Promise<VideoState> => later('Video'),
-  autoKeys: (_id: number): Promise<VideoState> => later('Video'),
-  exportVideo: (_id: number): Promise<GradeJob> => later('Video'),
+  // Video: the engine is lab/video (WebCodecs via Mediabunny, loaded when a clip is first opened). Trim lives in the recipe (video.trim).
+  async video(id: number): Promise<VideoState> {
+    return videoState(id, await videoHandle(id))
+  },
+  async setVideo(id: number, b: { t?: number; keys?: number[] }): Promise<VideoState> {
+    const h = await videoHandle(id), cur = videoState(id, h)
+    videoEdit.set(id, { t: Math.min(h.info.duration, Math.max(0, b.t ?? cur.t)), keys: (b.keys ?? cur.keys).filter((k) => k >= 0 && k <= h.info.duration) })
+    return videoState(id, h)
+  },
+  autoKeys: (_id: number): Promise<VideoState> => later('Key frames'),
+  /** What the clip is and whether this browser can decode / encode it (`why` says what to tell the user). */
+  async videoInfo(id: number): Promise<VideoInfo> {
+    return (await videoHandle(id)).info
+  },
+  /** The frame at `t` as a working image (long side <= maxEdge); grade it like a photo's. */
+  async videoFrame(id: number, t: number, maxEdge = 1024) {
+    return frameAt(await videoHandle(id), t, maxEdge)
+  },
+  /** Grades the clip and saves an MP4 next to the original (Edited folder or a download), as a job the UI polls (`frames`, cancel). */
+  async exportVideo(id: number, b: Partial<VideoExportOptions> = {}): Promise<GradeJob> {
+    const h = await videoHandle(id)
+    return startJob('export', [id], async (pid, job) => {
+      const ctl = new AbortController()
+      aborts.set(job.id, ctl)
+      try {
+        const { photo, shot } = entry(pid)
+        const recipe = (await edits.get(pid)).recipe
+        const o: VideoExportOptions = { trim: clampTrim(b.trim ?? recipe.video?.trim, h.info.duration), size: b.size ?? 'original', quality: b.quality ?? 75, codec: b.codec ?? 'avc' }
+        const blob = await renderVideo(h, recipe, o, (done, total) => (job.frames = { done, total }), ctl.signal)
+        const file = `${expandName(loadExport().nameTemplate, { name: shot.name, date: new Date().toISOString().slice(0, 10), n: 1, w: h.info.width, h: h.info.height, camera: '' })}.mp4`
+        lastDownloaded = (await source().saveCopy(photo, file, blob)) === 'downloaded'
+        return [photo.dir, 'Edited', file].filter(Boolean).join('/')
+      } catch (e) {
+        if ((e as Error).name === 'AbortError') return // cancelled: the job already says so
+        throw e
+      } finally {
+        aborts.delete(job.id)
+      }
+    })
+  },
 
   // LUTs
   saveCube: (_b: { recipe: Recipe; name: string; file: string }): Promise<{ path: string }> => later('Save as'),

@@ -38,6 +38,11 @@ const L: Record<string, Look> = {
   focusDesat: { c: '#9aa0aa', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM7 17 17 7' },
   // Looks: colour pop (accent colours brighter)
   pop: { c: '#ef7fb8', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM18 3l.7 1.8L20.5 5.5l-1.8.7L18 8l-.7-1.8-1.8-.7 1.8-.7Z' },
+  // Export: quality = a dial, size = corner marks, watermark size = text with a resize arrow, opacity = half-filled square
+  xquality: { c: '#8fd0f2', d: 'M5 17a8 8 0 1 1 14 0M12 13l4-4M12 13h.01' },
+  xsize: { c: '#8fd0f2', d: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5' },
+  xwmsize: { c: '#d6c7a8', d: 'M4 7V5h10v2M9 5v12M7 17h4M15 19l5-5M20 19v-5h-5' },
+  xwmop: { c: '#d6c7a8', d: 'M5 5h14v14H5ZM5 19 19 5' },
   vignette: { c: '#b9ae9e', d: 'M3 5h18v14H3zM12 8.5c-3 0-5 1.6-5 3.5s2 3.5 5 3.5 5-1.6 5-3.5-2-3.5-5-3.5Z' },
   midpoint: { c: '#b9ae9e', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 11.5v1' },
   texture: { c: '#d8b07a', d: 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z' },
@@ -91,17 +96,91 @@ const L: Record<string, Look> = {
   rhi: { c: '#f6dd8e', d: 'M19 4v16M19 12H5M15 8l4 4-4 4' },
   rsoft: { c: '#c9bea9', d: 'M3 17h4c4 0 6-10 10-10h4M3 21h18' },
   rrange: { c: '#7fd0c8', d: 'M4 6v12M20 6v12M4 12h16M8 9l-4 3 4 3M16 9l4 3-4 3' },
-  soft: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' }
+  soft: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' },
+  // Tabs, tonal ranges and the chips on cards (Adjust, Grade, Export, Photo): one icon and colour each
+  tLight: { c: '#f2c55c', d: 'M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
+  tColour: { c: '#f07a9a', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z' },
+  tDetail: { c: '#7cc8f5', d: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4' },
+  tEffects: { c: '#c79bff', d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' },
+  tCurve: { c: '#62d2a6', d: 'M4 20C11 20 9 4 20 4' },
+  none: { c: '#9aa0aa', d: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM6.3 6.3l11.4 11.4' },
+  midtones: { c: '#c9bea9', d: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 4v16' },
+  global: { c: '#cdbdf5', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18' },
+  grade: { c: '#e07bff', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
+  fjpeg: { c: '#f2b134', d: 'M6 3h8l4 4v14H6zM14 3v4h4' },
+  fpng: { c: '#62d2a6', d: 'M6 3h8l4 4v14H6zM14 3v4h4' },
+  fwebp: { c: '#7cc8f5', d: 'M6 3h8l4 4v14H6zM14 3v4h4' },
+  favif: { c: '#c79bff', d: 'M6 3h8l4 4v14H6zM14 3v4h4' },
+  ftiff: { c: '#f08a5d', d: 'M6 3h8l4 4v14H6zM14 3v4h4' },
+  sSrgb: { c: '#7cc8f5', d: 'M12 4 21 19H3Z' },
+  sP3: { c: '#62d2a6', d: 'M12 4 21 19H3Z' },
+  sAdobe: { c: '#f2c55c', d: 'M12 4 21 19H3Z' },
+  sProphoto: { c: '#f07a9a', d: 'M12 4 21 19H3Z' },
+  sGray: { c: '#9aa0aa', d: 'M12 4 21 19H3Z' },
+  b8: { c: '#8fd0f2', d: 'M6 8h12M6 12h12M6 16h12' },
+  b16: { c: '#c79bff', d: 'M4 6h16M4 10h16M4 14h16M4 18h16' },
+  vAvc: { c: '#7cc8f5', d: 'M4 6h16v12H4zM10 9.5v5l4.5-2.5Z' },
+  vHevc: { c: '#c79bff', d: 'M4 6h16v12H4zM10 9.5v5l4.5-2.5ZM7 20h10' },
+  vs1080: { c: '#8fd0f2', d: 'M4 7h16v10H4zM8 10v4M11 10h2v4h-2z' },
+  vs720: { c: '#9fc6e8', d: 'M4 8h16v8H4zM8 11v2M11 11h2v2' },
+  rzOrig: { c: '#9aa0aa', d: 'M5 5h14v14H5Z' },
+  rzLong: { c: '#8fd0f2', d: 'M4 12h16M4 8v8M20 8v8' },
+  rzMp: { c: '#c79bff', d: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z' },
+  rzPct: { c: '#f2c55c', d: 'M18 6 6 18M8 6.5a1.5 1.5 0 1 0 0 .01M16 17.5a1.5 1.5 0 1 0 0 .01' },
+  mCam: { c: '#8fd0f2', d: 'M4 8h4l2-3h4l2 3h4v11H4zM12 10a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
+  shScreen: { c: '#7cc8f5', d: 'M3 5h18v11H3zM8 20h8M12 16v4' },
+  shMatte: { c: '#c9bea9', d: 'M5 5h14v14H5zM5 15l5-5 4 4 2-2 3 3' },
+  shGloss: { c: '#f6dd8e', d: 'M5 5h14v14H5zM9 9l6 6M13 8l3 3' },
+  amLow: { c: '#9fdc82', d: 'M7 19v-4' },
+  amStd: { c: '#f2c55c', d: 'M7 19v-4M12 19v-8' },
+  amHigh: { c: '#f07a7a', d: 'M7 19v-4M12 19v-8M17 19v-12' },
+  cTL: { c: '#d6c7a8', d: 'M4 10V4h6' },
+  cTR: { c: '#d6c7a8', d: 'M14 4h6v6' },
+  cBL: { c: '#d6c7a8', d: 'M4 14v6h6' },
+  cBR: { c: '#d6c7a8', d: 'M20 14v6h-6' },
+  pick: { c: '#4fcf6a', d: 'M5 13l4 4L19 7' },
+  reject: { c: '#ff5d73', d: 'M6 6l12 12M18 6 6 18' },
+  clipWarn: { c: '#f2c55c', d: 'M12 4l9 16H3zM12 10v4M12 17h.01' },
+  clipSlide: { c: '#7cc8f5', d: 'M4 12h16M14 8l4 4-4 4' },
+  clipOn: { c: '#f07a7a', d: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
+  sideL: { c: '#7fd0c8', d: 'M4 5h16v14H4zM8 8v8' },
+  sideC: { c: '#7fd0c8', d: 'M4 5h16v14H4zM12 8v8' },
+  sideR: { c: '#7fd0c8', d: 'M4 5h16v14H4zM16 8v8' },
+  scSet: { c: '#8fd0f2', d: 'M4 5h7v7H4zM13 5h7v7h-7zM4 14h7v6H4zM13 14h7v6h-7z' },
+  scPicks: { c: '#f2c55c', d: 'M12 4l2.4 5 5.6.7-4.1 3.8 1.1 5.5L12 16.3 7 19l1.1-5.5L4 9.7 9.6 9z' },
+  scSession: { c: '#c79bff', d: 'M3 8l9-4 9 4-9 4zM3 12l9 4 9-4M3 16l9 4 9-4' },
+  scChosen: { c: '#4fcf6a', d: 'M4 4h16v16H4zM8 12l3 3 5-6' },
+  mLook: { c: '#b08cff', d: 'M4 6h11v11H4zM9 3h11v11' },
+  bApply: { c: '#7fd0c8', d: 'M5 12h14M13 6l6 6-6 6' },
+  bExport: { c: '#4fc3f7', d: 'M12 4v11M7 9l5-5 5 5M5 20h14' },
+  bShare: { c: '#4fc3f7', d: 'M18 5a3 3 0 1 0 0 .01M6 12a3 3 0 1 0 0 .01M18 19a3 3 0 1 0 0 .01M8.6 10.6l6.8-4M8.6 13.4l6.8 4' },
+  bSaveDev: { c: '#8fd0f2', d: 'M12 4v11M7 11l5 5 5-5M5 20h14' },
+  bCube: { c: '#c79bff', d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12 4 7.5' },
+  bCopy: { c: '#8fd0f2', d: 'M8 8h12v12H8zM4 16V4h12' },
+  bPaste: { c: '#f2c55c', d: 'M9 4h6v3H9zM6 5h3M15 5h3v16H6V5' },
+  bCompare: { c: '#7cc8f5', d: 'M12 4v16M4 6h5v12H4zM15 6h5v12h-5z' },
+  bReset: { c: '#ff5d73', d: 'M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5' },
+  bSave: { c: '#f2c55c', d: 'M6 4h12v17l-6-4-6 4z' },
+  bVersions: { c: '#c79bff', d: 'M4 8l8-4 8 4-8 4zM4 12l8 4 8-4' },
+  bHide: { c: '#9aa0aa', d: 'M3 3l18 18M10.6 5.2A9.5 9.5 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 4M6.2 6.3C3.6 8 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 4-.9' },
+  bHelp: { c: '#7fd0c8', d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 1-1 1.7M12 17h.01' },
+  bClassic: { c: '#9aa0aa', d: 'M4 4h16v16H4zM4 9h16M9 9v11' },
+  bRec: { c: '#ff5d73', d: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z' },
+  bRemove: { c: '#ff5d73', d: 'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13' },
+  rtSpot: { c: '#ff6b9a', d: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 8v8M8 12h8' },
+  rtDodge: { c: '#f6dd8e', d: 'M12 4v2M12 18v2M4 12h2M18 12h2M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
+  rtBurn: { c: '#8fa6ee', d: 'M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5Z' },
+  sharpenMask: { c: '#7cc8f5', d: 'M12 3 21 20H3ZM8 16h8' }
 }
 
 /** The setting's soft colour (a neutral grey for anything without one). */
 export const paramColour = (key: string): string => L[key]?.c ?? '#a9a59d'
 
-export function ParamIcon({ k, size = 14, className = '' }: { k: string; size?: number; className?: string }) {
+export function ParamIcon({ k, size = 14, className = '', color }: { k: string; size?: number; className?: string; /** Overrides the colour (e.g. currentColor on a selected chip). */ color?: string }) {
   const look = L[k]
   if (!look) return null
   return (
-    <svg className={`pi ${className}`} width={size} height={size} viewBox="0 0 24 24" fill={look.f ? look.c : 'none'} stroke={look.c} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg className={`pi ${className}`} width={size} height={size} viewBox="0 0 24 24" fill={look.f ? (color ?? look.c) : 'none'} stroke={color ?? look.c} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={look.d} />
     </svg>
   )

@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { motion } from 'motion/react'
 import { centreColour, planSpot, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, type AreaTap, type Radial, type Recipe, type Sampler, type Spot } from '@shared/grade'
-import { Icon } from '../Icon'
 import { Eye } from './Eye'
 import { ParamIcon } from './ParamIcon'
 import { Ruler, type DialParam } from './Dial'
@@ -217,10 +216,10 @@ export function localTool(p: LocalBase) {
   )
 
   const tools = [
-    toolBtn('spot', 'Spot fix', spots.length >= MAX_SPOTS, <Icon name="plus" size={12} />),
+    toolBtn('spot', 'Spot fix', spots.length >= MAX_SPOTS, <ParamIcon k="rtSpot" size={14} />),
     ...(p.noLocal ? [] : [toolBtn('radial', 'Local', locals.length >= MAX_LOCAL, <span className="rt-sw local" />)]),
-    toolBtn('dodge', 'Dodge', strokes.length >= MAX_STROKES, <span className="rt-sw dodge" />),
-    toolBtn('burn', 'Burn', strokes.length >= MAX_STROKES, <span className="rt-sw burn" />)
+    toolBtn('dodge', 'Dodge', strokes.length >= MAX_STROKES, <ParamIcon k="rtDodge" size={14} />),
+    toolBtn('burn', 'Burn', strokes.length >= MAX_STROKES, <ParamIcon k="rtBurn" size={14} />)
   ]
   const items = [
     ...spots.map((s, n) => itemChip('spot', n, `${s.mode === 'fill' ? 'Fill' : 'Heal'} ${n + 1}`, s.off)),

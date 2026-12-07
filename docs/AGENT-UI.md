@@ -336,34 +336,34 @@ At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-men
 └──────────────────────────────────────────┘
 ```
 
-**The stack** (`edit/MenuStack.tsx`, in the bottom panel `.imb` where the group bar used to be). Levels, each its own colour:
+**The stack** (`edit/MenuStack.tsx`, in the bottom panel `.imb` where the group bar used to be). Levels, each its own colour. The photo (`.edit-zoom`, aspect set by `--ar` on `.edit-canvas`) is top-aligned under the slim top bar at every depth, never vertically centred (it recentres only while cropping). Strip pills show their name fully or not at all (`.ims.names`), never a clipped letter; every strip pill has an icon (`.ims-i .ic svg`). Chips (`MfChips`) carry an icon in their own colour (`ParamIcon` key) or a colour dot:
 
 | Level | Front card holds | Reached by |
 |---|---|---|
-| **EDIT** (root) | `nav[aria-label="Edit menu"]`: buttons **Looks ▤, Adjust, Areas, Retouch, Crop, Auto ▤, Edits ▤** (▤ = opens a drawer, a dot = opens a deeper level) | start state |
-| **LOOK** | `.mf-chips` Tones as `button.mf-chip[role=radio]` (Corrected, Warmer, Golden, …); `.mf-acts` buttons **Save as my look** (opens `form.mf-name`: `input[aria-label="Look name"]`, Save / Cancel; saves the look only), **Remove look** (takes the look off and returns to EDIT), **Browse looks ▤** (reopens the Looks sheet). Strength, Pop (built-in looks only) and Vignette (looks that have one) are values on the strip/dial (keys `strength`, `pop`, `vignette`; none for a whole-edit preset). Code: `lvLook(target)` takes `{kind:'photo'}` or `{kind:'area', i}` so the area look can reuse it | Looks ▤ › pick a look (the sheet closes by itself); Edits ▤ › the Look row |
-| **ADJUST** | `[role=tablist][aria-label="Adjust"]` with `[role=tab]` **Light, Colour, Detail, Effects, Curve** (switch in place; the last tab is remembered, `shotlab.edit.adjustTab`). Per tab, under the tabs: **Colour** `button.mf-link` **Mixer**, **Grade** (dot = has edits); **Detail** `button.mf-sw[role=switch][aria-label="AI Denoise"]` (on a JPEG or other non-RAW a tap opens the "Works on Bayer RAW photos" note; a RAW may ask to download the model first); **Effects** `[role=radiogroup][aria-label="Tonal focus"]` chips Off / Shadows / Mids / Highlights (`[role=radio]`, `aria-checked`), plus the hint "Drag the flare source on the photo." while Flare > 0; **Curve** `[role=radiogroup][aria-label="Curve channel"]` chips RGB / R / G / B and the graph `svg.mf-curve` | Edit › Adjust |
+| **EDIT** (root) | `nav[aria-label="Edit menu"]`: buttons **Looks ▤, Adjust, Areas, Retouch, Crop, Auto ▤, Edits ▤** (▤ = opens a drawer, a ⌄ chevron `.opn .chev` = opens a deeper level, a dot `i.has` / `i.dot` = has edits, never "opens"; every tool, tab, chip and strip pill has its own colour icon, `style --tc`) | start state |
+| **LOOK** | `.mf-chips` Tones as `button.mf-chip[role=radio]` (Corrected, Warmer, Golden, …); `.mf-acts` buttons **Save as my look** (opens `form.mf-name`: `input[aria-label="Look name"]`, Save / Cancel; saves the look only), **Remove look** (takes the look off and returns to EDIT), **Browse looks ▤** (reopens the Looks sheet). Strength, Pop (built-in looks only) and Vignette (looks that have one) are values on the strip/dial (keys `strength`, `pop`, `vignette`; none for a whole-edit preset). Code: `lvLook(target)` takes `{kind:'photo'}` or `{kind:'area', i}` so the area look can reuse it | Looks ▤ › pick a look in the sheet (a tap only previews it and shows the sticky bar `.lk-confirm[aria-label="Use this look?"]` with `button.mf-btn.go` **Use this look** and **Cancel**; Use this look applies it, closes the sheet and pushes LOOK; Cancel or closing the sheet drops the preview and keeps the previous look; tones and the already-applied look still act at once); Edits ▤ › the Look row |
+| **ADJUST** | `[role=tablist][aria-label="Adjust"]` with `[role=tab]` **Light, Colour, Detail, Effects, Curve** (switch in place; the last tab is remembered, `shotlab.edit.adjustTab`). Each `[role=tab]` has an icon (own colour). Per tab, under the tabs: **Light** `.mf-hist[role=img]` live histogram with the four tone regions shaded (Blacks, Shadows, Highlights, Whites; the strip's chosen one is lit); **Colour** `button.mf-link` **Mixer ⌄**, **Grade ⌄** (dot = has edits) and `.mf-tt` the Temp / Tint gradients with a marker; **Detail** `canvas.mf-patch` the photo's centre at 3x (Sharpen / noise check); **Detail** `button.mf-sw[role=switch][aria-label="AI Denoise"]` (any photo may ask to download its model first; video shows the "works on photos, not video" note); **Effects** `[role=radiogroup][aria-label="Tonal focus"]` chips Off / Shadows / Mids / Highlights (`[role=radio]`, `aria-checked`), plus the hint "Drag the flare source on the photo." while Flare > 0; **Curve** `[role=radiogroup][aria-label="Curve channel"]` chips RGB / R / G / B and the graph `svg.mf-curve` | Edit › Adjust |
 | **RETOUCH** | the old Retouch tool row (Spot fix / Dodge / Burn chips, Heal / Fill, item actions) | Edit › Retouch |
-| **CROP** | `CropRow` (rotate, flip, aspect chips) + `button.mf-link` **Perspective**, **Lens** | Edit › Crop |
+| **CROP** | `CropRow` (rotate, flip, aspect chips `.cr-asp`, each with a little frame `i.ar` of its ratio) + `button.mf-link` **Perspective ⌄**, **Lens ⌄** | Edit › Crop |
 | **PERSPECTIVE** | `button.mf-sw[role=switch]` "Constrain crop" (`aria-checked`) | Crop › Perspective |
 | **LENS** | a hint line (values are on the strip) | Crop › Lens |
-| **MIXER** | `[role=radiogroup][aria-label="Mixer channel"]` chips Hue / Saturation / Luminance; the strip lists the 8 bands as values (pills `Red`, `Orange`, `Yellow`, `Green`, `Aqua`, `Blue`, `Purple`, `Magenta`, each with a colour dot) | Adjust › Colour › Mixer |
-| **GRADE** | `[role=radiogroup][aria-label="Tonal range"]` chips Shadows / Midtones / Highlights / Global, and `.mf-wheel[role=img]` (a small colour wheel whose dot follows Hue and Amount); strip values **Hue** (0…360, reset 30), **Amount** (0…100), **Lum** (±100), **Balance** (±100, all ranges) | Adjust › Colour › Grade |
+| **MIXER** | `.mf-bands[role=group][aria-label="Mixer bands"]` 8 bars (one `button.bd` per band, aria-label "<Band> <value>"; the bar is the current channel's value; a tap selects that band on the strip) and `[role=radiogroup][aria-label="Mixer channel"]` chips Hue / Saturation / Luminance; the strip lists the 8 bands as values (pills `Red`, `Orange`, `Yellow`, `Green`, `Aqua`, `Blue`, `Purple`, `Magenta`, each with a colour dot) | Adjust › Colour › Mixer |
+| **GRADE** | `[role=radiogroup][aria-label="Tonal range"]` chips Shadows / Midtones / Highlights / Global (**Global is selected each time GRADE opens**), and `.mf-wheel[role=img]` (a small colour wheel whose dot follows Hue and Amount); strip values **Hue** (0…360, reset 30), **Amount** (0…100), **Lum** (±100), **Balance** (±100, all ranges) | Adjust › Colour › Grade |
 | **AREAS** (colour orange) | `.ma-row` of `span.ma-chip` per area: `button.ma-main[aria-label="Open <name>"]` (overlay colour dot + name; a tap opens AREA n, a **long press (500 ms) goes straight to its MASK**) and the eye `button.ma-eye[aria-label="Hide <name>"|"Show <name>"]` (`aria-pressed`; hides the area's effect), then `button[aria-label="New area"]` and `button[aria-label="Layers: every area and its pieces"]` (Layers ▤ opens the Layers sheet, the long list). One-line hint under them. With no area chosen nothing is on the strip or dial | Edit › Areas (also the Edits history's Areas rows jump to AREA n) |
 | **NEW AREA** | `.na-grid` of nine `button.ap-tile[aria-label=<Object|Tap|Brush|Smart brush|Radial|Gradient|Parts|Sky|Range>]` (coloured icon + name; disabled at the area limit). **One tap** makes the area and opens MASK on that tool (Tap, Object, Brush, Smart brush: the area appears with the first piece; Radial: a radial in the centre; Gradient: a fade across the middle; Parts / Sky: Parts open (Sky lit); Range: Luminance range). Cancel in MASK takes a new area away again | Areas › New area |
-| **AREA n** (label = the area's name) | `nav[aria-label="Area menu"]` buttons **Mask, Adjust, Look** (each with a dot = deeper level; Adjust / Look also have an amber dot when they hold edits); `[role=radiogroup][aria-label="Edit"]` chips **Inside | Outside** (`aria-checked`; Outside = `invert`); buttons `[aria-label="Show the area on the photo"]` (`aria-pressed`, shows the area in red), `[aria-label="Rename the area"]` (opens `form.mf-name` `input[aria-label="Area name"]`, Save / Cancel), `[aria-label="Duplicate the area"]`, `[aria-label="Delete the area"]` (asks first: `[role=alertdialog][aria-label="Delete <name>?"]` with **Keep** / **Delete**). Only this area's rings and handles show on the photo; the other areas are small dots (tap one to switch) | Areas › an area chip, a tap on the area on the photo or on its dot, Done / Cancel in MASK |
-| **<name> · ADJUST** (orange) | the **same** ADJUST level, on the area's own values: tabs `[role=tab]` **Light, Colour, Detail** only (no Effects or Curve: the area renderer has nothing for them), the last tab is remembered per area (not saved). Colour has `button.mf-link` **Mixer**, **Grade** (the area's own `adj.hsl` / `adj.grade`, MIXER / GRADE levels as for the photo). Strip values and ranges are the photo's: Exposure ±4 EV, the rest ±100 (Sharpen 0…100); the area-only extras stay at the end of their tab: Colour **Colour wash**, **Wash hue**, **Match colour**; Detail **Blur** (0…100). The tab's Reset this resets only the area's keys | AREA n › Adjust |
+| **AREA n** (label = "<name> · Light" / "Colour" / "Detail", the tab) | **This level IS the area's Adjust** (stage 4, owner request): tabs `[role=tab]` **Light, Colour, Detail** (no Effects or Curve: the area renderer has nothing for them; the last tab is remembered per area, not saved) with the photo's icons, colours and ranges (Exposure ±4 EV, the rest ±100, Sharpen 0…100; area-only extras at the end of their tab: Colour **Colour wash**, **Wash hue**, **Match colour**; Detail **Blur**). Colour has `button.mf-link` **Mixer**, **Grade** (the area's own `adj.hsl` / `adj.grade`; MIXER / GRADE levels as for the photo). The tab's Reset this resets only the area's keys. Under the tabs one compact row `.ma-sec`: `button[aria-label="Edit mask"]` (pushes MASK), `button[aria-label="Look for this area"]` (pushes LOOK, amber dot when the area has one) and `button.ma-more` ⋯ (pushes the actions level). Only this area's rings and handles show on the photo; the other areas are small dots (tap one to switch) | Areas › an area chip, a tap on the area on the photo or on its dot, **Done** in MASK (a new area lands here too) |
+| **<name> · MORE** (orange) | `AreaActsCard`: `[role=radiogroup][aria-label="Edit the inside or the outside"]` chips **Inside** (blue ring) | **Outside** (amber square), `aria-checked` (Outside = `invert`); buttons `.ma-act`, each with an icon in its own colour: **Hide** / **Unhide** (hides the area's effect, same as the eye on its AREAS chip), **Show** (`aria-pressed`, shows the area in red on the photo), **Rename** (opens `form.mf-name` `input[aria-label="Area name"]`, Save / Cancel), **Duplicate**, **Delete** (`.ma-del`, icon and text red `#ff5a5f`; asks first: `[role=alertdialog][aria-label="Delete <name>?"]` with **Keep** / **Delete**, then back to AREAS) | AREA n › ⋯ |
 | **<name> · LOOK** (purple) | `lvLook({kind:'area', i})`: value **Strength** (0…100, reset 100); `button.mf-btn` **Remove look** (back to AREA n), **Browse looks ▤** (opens the Looks sheet `[aria-label="Looks"]` showing each look on the area; picking one closes it). No Tones chips or Save as my look for an area | AREA n › Look |
-| **MASK** (red) | the mask UI on the card: `.mtools` tool row (Hand, Object, Tap, Brush, Smart, Radial, Gradient, Parts, Range; no "Add a piece with" label), the `.mseg` **+ Add | − Take away** switch (Brush/Smart: Colour, Edges chips), the hint pill `.mh.row` (tool + one line, colour swatch `.mh-sw`, `button.mh-i` ⓘ), and under them, on the same card: **Range** `.imb-rt-sub[aria-label="Range"]` (Luminance | Colour chips, Remove) or **Parts** `.mparts` icon grid when those tools are selected (they no longer replace the tool row, and there is no "Tools" back button). Then `.imb-maskbar`: **Cancel** (discards everything done to the mask since MASK opened; a new area is removed), undo `[aria-label="Undo the last mask step"]`, redo `[aria-label="Redo the mask step"]`, **Done** (back to AREA n; to AREAS if the new area got no piece). The layers summary pill `button.mtop-name` stays on the photo (under the top bar; opens the Layers sheet). Values of the tool (Sensitivity, Feather, Brush size, Radial size, Range From / To / Smooth) are on the strip and dial | AREA n › Mask; a long press on an area chip; Areas › New area › a tool |
+| **MASK** (red) | the mask UI on the card: `.mtools` tool row (Hand, Object, Tap, Brush, Smart, Radial, Gradient, Parts, Range; no "Add a piece with" label), the `.mseg` **+ Add | − Take away** switch (Brush/Smart: Colour, Edges chips), the hint pill `.mh.row` (tool icon, one line, `button.mh-i` ⓘ; no colour swatch), and under them, on the same card: **Range** `.imb-rt-sub[aria-label="Range"]` (Luminance | Colour chips, Remove) or **Parts** `.mparts` icon grid when those tools are selected (they no longer replace the tool row, and there is no "Tools" back button). Then `.imb-maskbar`: **Cancel** (discards everything done to the mask since MASK opened; a new area is removed), undo `[aria-label="Undo the last mask step"]`, redo `[aria-label="Redo the mask step"]`, **Done** (back to AREA n, i.e. the area's Adjust; to AREAS if the new area got no piece). The layers summary pill `button.mtop-name` (opens the Layers sheet) now sits **in the slim top bar** while a mask is built (`.ed-top-actions .mtop`: back · Undo · pill, flexible width, name ellipsized · Export · ⋯; Redo, Compare and AI Denoise are hidden to make room, Undo / Redo are on the card too; at 360 px it fits, the pill is not over the photo) and holds the overlay colour dot `.mtop-dot` (see Mask overlay colour). With the **Radial** tool a row `.imb-rt-row.imb-rt-sub[aria-label="Radial options"]` sits under the tool row: **Match colour** (switch chip `aria-pressed`; on = the ACTIVE radial keeps only colours like the one sampled at its centre, saved on that radial as `match` 0..100 and `mc`; then a swatch chip `[aria-label^="Match colour swatch"]` appears: tap it, then tap the photo to re-pick the colour, and a strip value **Match** 1..100 (reset 30) sets the tolerance) and **Stop at edges** (switch chip; on = that radial fills out from its own centre and stops at edges, `edges: true`). Both belong to the radial (mask.rad or a radial part, each its own), so they follow it when it moves or resizes, and a second radial has its own. Old recipes without them are unchanged; the Colour range / Tap pieces the earlier version made stay as normal pieces. Smart (Colour / Edges chips) and Brush (Brush size, Softness on the strip) are unchanged. Values of the tool (Sensitivity, Feather, Brush size, Radial size, Range From / To / Smooth) are on the strip and dial | AREA n › Mask; a long press on an area chip; Areas › New area › a tool |
 
 - **Curve graph** (`svg.mf-curve`, 120 px tall; `circle.pt[data-pt]` are the points, 2 to 5): tap an empty place to add a point, drag a point to move it (touch target 48 px; the ends move up and down only), double-tap an interior point to remove it. Edits write `curve` (RGB), `curveR`, `curveG`, `curveB` (a straight line removes the key). Strip values on the Curve tab: **Shadows, Darks, Lights, Highlights** (±100, `curvePara`). While a finger is on the graph the strips behind the card hide (`MenuStack` `compact`) so the photo keeps 55%.
 - **Flare:** Effects strip **Flare** (0…100) and, while it is above 0, **Flare size** (0…100, reset 50; recipe `flareSize`). The source is a dot `button.flare-dot[aria-label="Flare source: drag to move"]` on the photo (48 px target; writes `flareX`, `flareY`). Vignette's **Midpoint** and **Vignette feather** show only while Vignette is not 0; Grain's **Size** and **Roughness** only while Grain is above 0; **Focus darken** and **Focus grey** only while Tonal focus is not Off.
-- **AI Denoise** on a phone: the switch above; while it is on (RAW only) the Detail strip gets **AI amount** (1…100, reset 50).
+- **AI Denoise** on a phone: the switch above; while it is on the Detail strip gets **AI amount** (1…100, reset 50).
 - At the EDIT root nothing is chosen: no setting strip, no dial, no readout row, photo swipes do nothing (a tap on the photo
   still dims nothing). Inside a level the strip, dial and swipes show that level's values exactly as the groups did
   (Straighten for CROP, Vertical… for PERSPECTIVE, Distortion… for LENS; same param keys as in §10).
 - Looks and Auto open drawers; **Looks** is now a browse list only: picking a look closes it and opens LOOK. **Areas** pushes the AREAS level (see the table). The Photo | Areas scope pill, the area bar, the group bar and the New area / Areas / Mixer & grade drawers are gone on phones; the breadcrumb and strips say where you are (Edit › Areas › <area> › Mask). Going back from AREAS (strip "Back to Edit") leaves area mode.
-  **Edits ▤** (root, and ⋯ › "Edits ▤") opens the Edits history drawer.
+  **Edits ▤** (root only) opens the Edits history drawer.
 - **Going back:** tap a strip `button.mstrip[aria-label="Back to <Level>"]` (e.g. "Back to Edit", "Back to Crop"), or the
   breadcrumb pill `.mpocket` (`button.mcrumb[aria-label="Back to <Level>"]`) that older levels fold into, or press **Escape**,
   or the phone's **Back** (each level past the root holds one history entry: `popstate` pops one level; with a drawer open
@@ -381,34 +381,29 @@ At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-men
 | Back (done) | `[aria-label="Done: back to the photos"]`. The whole top row is a slim overlay on the photo (round, blurred icons with a soft shadow); the photo starts at the top of the screen |
 | Undo / Redo | `[aria-label="Undo"]`, `[aria-label="Redo"]` |
 | Compare | `button.im-cmp[aria-label="Hold to see the original"]`: shows the original only while pressed (pointerdown/up) |
-| AI Denoise | `button.ed-dn` (RAW only; its aria-label describes the state). See §11 |
-| Export | `.ed-export-go` ("Export JPEG"); `.ed-export-more[aria-label="Share and export options"]` (the menu button), then the menu item "Batch apply / export…" (`role=menuitem`) opens the `ImDrawer` "Export" (format and quality, then `button.imd-link.xo-more` "More options" `[aria-expanded]` which reveals size, metadata, sharpen, name and watermark in `.xo-scroll`) |
-| More | `.im-more[aria-label="More"]` opens `.im-more-menu[role=menu]`; close with the scrim `.im-more-scrim` |
+| AI Denoise | `button.ed-dn` (photos; its aria-label describes the state). See §11 |
+| Export | `.ed-export-go` ("Export JPEG"): a **tap** exports now with the saved options (a download in a browser). **Press and hold** (~400 ms) it, or tap `.ed-export-more[aria-label="Share and export options"]` (the ▾ / share icon), to replace the EDIT stack with the EXPORT stack (below). The ▾ popover and the Export drawer are gone on the new phone editor (the classic editor keeps them) |
+| More | `.im-more[aria-label="More"]` (⋯) replaces the stack with the PHOTO stack (below); tap it again to close |
 
-**Closing the ⋯ menu:** the scrim covers the whole screen and the menu sits on top of its centre. A plain
-`.im-more-scrim` tap therefore hits a menu item. Tap the scrim near an edge, e.g. `tap({ position: { x: 20, y: 500 } })`.
-The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and drawers animate out, so wait about
-0.5 s before checking that they're gone.
+**EXPORT stack** (hold Export or tap ▾). The levels are `.mstack` cards; the first strip `button.mstrip[aria-label="Back to Edit"]` returns to the editing stack exactly as you left it (also Escape / Android Back). Breadcrumb: Edit › EXPORT › SIZE | FINISH › WATERMARK | BATCH | MORE.
+- **EXPORT card** (head "EXPORT"): chips `[aria-label="Export format"]` (only formats this browser can write: JPEG, PNG, WebP, AVIF, TIFF), `[aria-label="Colour space"]` (sRGB, P3, Adobe, ProPhoto, Gray: only those the format can hold), switch `.mf-sw[role=switch]` "HDR (gain map)" (JPEG, RAW photos with headroom only), chips `[aria-label="TIFF bit depth"]` (8-bit | 16-bit, TIFF only), then buttons `.mf-btn` **Export** (same as the tap), **Share** (only where the browser can share files) and **Save to device** (download; the one name for Download / Save as). Under them the tool row (`.mtool`): Size, Finish, Batch, More.
+- **Quality** is a value (1…100, reset 90, key `xquality`) on the strip and dial for JPEG, WebP and AVIF (none for PNG / TIFF). Tap the number (`.imb .v`) then the text in the stepper (`.ims-step [role=button]`) to type it (`.ims-step input`).
+- **SIZE** card: chips `[aria-label="Resize"]` Original | Long edge | Megapixels | Percent (switching sets a sensible start: 2048 px, 8 MP, 50%). The size is a value (key `xsize`: px 100…long edge step 10, MP 0.5…100 step 0.5, % 5…100). Readout `[data-export="out-size"]` ("Output 533 × 800 px · ~0.4 MP", never larger than the original). Reset icon returns to Original.
+- **FINISH** card: chips `[aria-label="Metadata"]` (No metadata | Camera info), `[aria-label="Output sharpening"]` (Off | Screen | Matte | Glossy), `[aria-label="Sharpen amount"]` (Low | Standard | High, when not Off), text input `[aria-label="File name template"]` with a live example, and the tool "Watermark" (⌄) opening WATERMARK.
+- **WATERMARK** card: text input `[aria-label="Watermark text"]` (empty = none), chips `[aria-label="Watermark corner"]` (↖ ↗ ↙ ↘). **Size** (key `xwmsize`, 1…10 %, reset 3) and **Opacity** (key `xwmop`, 10…100 %, reset 60) are values on the strip and dial, shown once there is text. Reset icon removes the watermark. (No live preview on the photo yet.)
+- **BATCH** card (the shared `Bulk`, card mode): chips `[aria-label="Which photos"]` This set | Picks | Whole session | Chosen (each with its count; Chosen = photos ticked in the gallery's Select mode, which phones in the editor don't have yet, so it shows a hint while empty), chips `[aria-label="How to apply"]` Match | Look only, buttons **Apply to N**, **Export N (JPEG|PNG|...)** (label uses the real format), **Stop** (while a job runs) and a progress line.
+- **MORE** card: buttons "Save look as .cube", "Copy settings", "Paste settings", "Export all versions (N)" (disabled until there are two or more), switch "Render in tiles" and, when on, chips `[aria-label="Tile size"]` 512 / 1024 / 2048 / 4096.
+- Videos: the EXPORT card is just "Export video (MP4)" (+ Stop while running) and the More tool.
 
-**⋯ menu items, in order** (`role=menuitem`):
-1. Versions row (only when there are versions).
-2. "Pick this photo".
-3. "Save as a look".
-4. "Full screen".
-5. "Edits ▤" (opens the Edits history drawer) then "Reset all": the only full reset. It swaps in `.im-more-ask[role=group][aria-label="Reset all"]` ("Reset every edit on this photo?" with buttons **Reset** and **Keep**); Reset clears the recipe, the look, the switched-off values and the selection and returns to the EDIT root. The ask goes away when the menu closes.
-6. "Histogram".
-7. "Hide controls": restore with `[aria-label="Show the controls"]`.
-8. "Slider position": cycles center → right → left.
-9. "Clipping warnings": cycles warn → slide → on → off.
-10. "Compare side by side": close with "Close compare".
-11. "Record actions".
-12. "Gestures".
-13. "Classic editor".
+**PHOTO stack** (⋯).
+- **PHOTO card** (head "PHOTO"): chips `[aria-label="Pick or reject"]` Pick | Reject (tap the lit one to clear), `.stars` (`[aria-label="N stars"]`; tapping the current rating clears it), buttons **Compare** (side-by-side split, drag the line; close with "Close compare"; the hold-to-see-original `.im-cmp` button in the top bar stays as the quick peek), **Reset all** (swaps in `.im-more-ask[role=group][aria-label="Reset all"]` with **Reset** / **Keep**; Reset clears the recipe, look, switched-off values and selection, returns to the EDIT root), **Versions ▤** (opens the "Versions" drawer, always, with `.vs-add` "+ New version" even when none exist yet) and **Save as my look** (goes to LOOK with the name field open). Tool row: View.
+- **VIEW** card: switch "Histogram", chips `[aria-label="Clipping warnings"]` Off | Warn | While sliding | Always, chips `[aria-label="Slider side"]` Left | Centre | Right, buttons Full screen, Hide controls (restore with `[aria-label="Show the controls"]`), Gestures help (goes to Adjust with the gesture tip), Classic editor, Record actions ▤ ("Stop recording" while recording).
+- Edits ▤ lives on the EDIT root only. Close the Versions drawer with `.imd-scrim` near the top (`{ x: 180, y: 30 }`); drawers animate out, wait about 0.5 s.
 
 **Scope switch:** gone on phones (stage 3). The stack's strips and breadcrumb (`Edit › Areas › Radial 1 › Mask`) say whether you are on the whole photo or in an area; "Back to Edit" returns to the whole photo.
 
 **Setting strip** `.ims`:
-- Starts 56 px below the top of the photo area (under the slim top bar); also in area mode (the layers pill sits at 52 px, under the top bar; while building a mask the strip starts at 88 px).
+- Starts 56 px below the top of the photo area (under the slim top bar); also in area mode (while building a mask the layers pill is in the top bar itself and the strip starts at 56 px).
 - Only the round icon of a pill takes touches (`.ims-i .ic`); the name that opens beside it for ~1.5 s after a tap does not, so a swipe that starts over it still changes the value. The Range settings have their own icons: From `rlo`, To `rhi`, Smooth `rsoft` (Range, for colour, `rrange`).
 - Pills `button.ims-i[aria-label="<Label> <value>"][aria-pressed]`, for example `"Exposure +0"`.
 - **Tap a pill** to select that setting.
@@ -449,7 +444,7 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 
 ## 8. Editor on a phone (classic editor)
 
-To get it: set `localStorage['shotlab.edit.phoneEditor']='classic'`, or use ⋯ › "Classic editor". To go back: the
+To get it: set `localStorage['shotlab.edit.phoneEditor']='classic'`, or use ⋯ › View › "Classic editor". To go back: the
 "New editor" button `.ed-to-new`.
 
 - **Layout, top to bottom:**
@@ -458,7 +453,7 @@ To get it: set `localStorage['shotlab.edit.phoneEditor']='classic'`, or use ⋯ 
     - Undo/Redo.
     - `.im-share[aria-label="Share to another app"]`.
     - "New editor".
-    - AI Denoise (RAW).
+    - AI Denoise.
     - Export.
     - **"Done"**.
   - The photo.
@@ -643,8 +638,9 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     coaches: "Tap the thing you want", "Got it. Tap a missed bit to add it", "Too much? Switch to − Take away and tap it". The mask
     shows in the chosen overlay colour when the model's answer is in: the model runs on the device (SlimSAM), so expect about 1 to 5 s on a phone (a fraction of a second on a fast desktop), not 0.2 s. Until then the tapped point pulses a ring and the hint pill's `.mh-think` reads "Finding its outline…". Kind name "Object".
     An object area opened where the model isn't downloaded fetches it the same way (a one-line status under the tools).
-- **Mask overlay colour** (phone and desktop): the round swatch `button.mh-sw` ("Mask colour: <name>") in the hint pill cycles
-  Red, Green, Blue, B&W (the mask as white on black, photo hidden). Remembered in localStorage `shotlab.edit.maskColour`
+- **Mask overlay colour** (phone and desktop): the small dot `.mtop-dot` (`[aria-label^="Mask colour"]`) inside the layers summary pill on the photo
+  cycles on a tap, and for about 1 s the pill reads "<name> · Green" (no toast); the ⓘ legend sheet also lists the four as radio chips
+  (`.mlegend-col .mf-chip`, first in the sheet). Colours: Red, Green, Blue, B&W (the mask as white on black, photo hidden). Remembered in localStorage `shotlab.edit.maskColour`
   (0 to 3). Drawn by the final pass (uShow.z, show mode 11); there is no CPU twin for the overlay.
 - **Mask mode** (one area's mask; every way of adding to it, and Erase to take out):
   - Opening it: a new "Select by tap" / "Smart brush" area starts in it; for any existing area (a radial, gradient or
@@ -654,7 +650,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     `button.mtop-name` `[aria-label="<name>: N layers, open the layers list"]` ("no layers yet" before the first piece), reading
     "● Object 1 · 4 layers" (overlay colour dot, area name, count) followed by one small coloured badge per layer in `.mtop-ops b`
     (+ green, − red, ∩ blue; a hidden layer's badge is dimmed). No tool icons or names. A tap opens the Layers sheet (full list
-    with eye / op / delete). When a piece is added the pill pulses (`.mtop-name.pulse`, about 2 s) and the toast names it.
+    with eye / op / delete). When a piece is added the pill pulses (`.mtop-name.pulse`, about 2 s) and the hint line names it for 1.5 s.
     An Object piece is not counted (and has no toast) until the model's mask has arrived: meanwhile a white ring `.ob-pt.wait .ob-ring`
     pulses on the tapped point and the `.mh-think` pill reads "Finding its outline…".
     Desktop (`.ar-mask .mtop`, no Layers sheet): the name pill (not a button) and the old sideways row
@@ -662,14 +658,14 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     `[aria-label="<Piece>: adds|takes away|only where both"]`, `.mpc.new` for about 2 s); a tap opens that piece's tool. Order of pieces: Parts,
     Object, Gradient, Radial, Tap, Brush, Erase, Sky, Brightness, Colour, not the order made.
     - The area's whole combined mask (all visible pieces) stays in the overlay colour whichever tool is lit.
-    - **Toast** when a piece is added: `+ Added "Chair": Area 1 now has 2 pieces`, `− Took "Tap" out of Area 1`,
-      `− Took a bit out of Area 1` (Erase strokes), `∩ Kept only "Colour" in Area 1`. Not shown for more taps or strokes in a
-      piece that exists, or when Undo / Redo brings one back.
+    - **No toast** when a piece is added (it hid the photo). The pill pulses (`.mtop-name.pulse`) and for about 1.5 s the hint line reads
+      `+ Added Hair` (the piece's name), `− Took out Tap`, `− Took a bit out` (Erase strokes), `∩ Kept only Colour`, then returns to the tool hint. Not shown
+      for more taps or strokes in a piece that exists, or when Undo / Redo brings one back.
   - **Hint pill** `.mh.row` (phone: no longer on the photo; it sits in the context row `.imb-rt-sub`, to the right of the + Add | − Take away
-    switch, at the end of the row. Its text may wrap to two lines; the colour swatch and ⓘ always stay. When Hand has a marker selected the row
+    switch, at the end of the row. Its text may wrap to two lines; the ⓘ always stays. When Hand has a marker selected the row
     holds one more button, so the pill wraps onto its own line under the switch row at 360 px. Desktop: `.mh.inline` above the tools): tool icon + "<b>Tool</b> what it does" on
-    one line (ellipsis if long), changing with the tool (Brush or Smart with Take away on reads "Erase"), then the colour swatch `.mh-sw`
-    and `button.mh-i` ⓘ (`[aria-label="What the marks mean"]` is the button's label) which opens an `ImDrawer` `[role=dialog][aria-label="Marking an area"]` (its title is "Marking an area"; there is no element labelled "What the marks mean" in the sheet) (tool, + add / − take away /
+    one line (ellipsis if long), changing with the tool (Brush or Smart with Take away on reads "Erase"), then
+    `button.mh-i` ⓘ (`[aria-label="What the marks mean"]` is the button's label) which opens an `ImDrawer` `[role=dialog][aria-label="Marking an area"]` (its title is "Marking an area"; there is no element labelled "What the marks mean" in the sheet) (tool, + add / − take away /
     ∩ only where both, Sensitivity, Feather). The old tooltip-style help and `title` hints are gone.
     - The legend has a line for Radial and Gradient: "tap (Radial) or drag (Gradient) on empty photo for another one, drag handles to shape it". The Radial hint reads "tap empty photo for a new circle, drag handles to shape it", Gradient "drag on empty photo for a new fade, drag handles to shape it".
     - The legend has one line per tool, starting with **Hand** (moves the photo, grab a marker to move, flip or delete it; never adds).
@@ -698,7 +694,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
       (`mask.parts[n] = { rad }` or `{ grad }`, each with its own `op` / `off`), and a legacy `rad` moves into the parts when a second piece is added
       (its op and hide go with it). Old recipes with one radial / gradient are unchanged. Each is its own layer: "Radial 1", "Radial 2" … and
       "Gradient 1" … (numbered once there are two or more), counted by the layers pill, with its own eye / + − ∩ / delete in the Layers sheet and its own
-      toast `+ Added "Radial 2": Area 1 now has 2 pieces` (a piece takes the + Add | − Take away switch's op). Tapping a layer row (or a chip) lights the tool and picks that
+      the hint line flashes `+ Added Radial 2` (a piece takes the + Add | − Take away switch's op). Tapping a layer row (or a chip) lights the tool and picks that
       circle or gradient. Hand grabs, moves, flips (+/−) and deletes any of them (`[aria-label="Delete the selected marker"]`). At most 8 parts per area.
     - One **context line** under the tools (`.imb-rt-sub`): the switch `.mt-seg.pm[role=group][aria-label="The next piece"]` with
       `button.mt-mode` "+ Add" and "− Take away" (`aria-pressed`; Take away is disabled until the area exists). It decides the op
@@ -788,7 +784,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     invisible touch target; while touched it springs up to about 52 px (`.big`) with its name above the thumb, then back
     (no animation under prefers-reduced-motion). Desktop keeps the plain round handles.
   - Gradient: `g0`, `gmid`, `g1`.
-  - A masked area's radials and gradients (all of them) show their handles while it's picked and no tool is on (or their own tool, or Hand).
+  - A masked area's radials and gradients (all of them) show while it's picked and no tool is on (or their own tool, or Hand), but with **several, only the active one** (the picked one, else the last) has its ring and all handles. The others are just a small centre dot (`.rt-pickrad`, 44 px hit area; a gradient keeps only its centre-line handle, class `.rt-grad.dim`): a tap on a dot makes that one active (it does not add a radial), a drag moves it. Hand can grab any marker.
   - Two fingers while holding a radial: pinch to resize, twist to rotate.
 
 ## 11. AI assistant and AI denoise
@@ -827,13 +823,15 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - Calls go straight from the browser to the provider, with a 1024 px preview. The model returns a recipe, not pixels.
 
 ### AI Denoise (`components/edit/AiDenoise.tsx`)
-- Works on **Bayer RAW files only**: not JPEG, X-Trans or linear DNG.
-- On first use it downloads a model of about 31 MB from Hugging Face. It runs on WebGPU, else on the CPU, which takes
-  minutes.
+- Works on every photo (not video). Two models: **Bayer RAWs** use RawNIND (about 31 MB); **JPEG, PNG, WebP, HEIC and RAWs RawNIND
+  can't take (X-Trans, small RAWs, linear DNG)** use SCUNet (about 77 MB, Apache-2.0). A one-line note `.ad-model` under the title
+  says which one the open photo uses: "Photo model (SCUNet)" or "RAW model (RawNIND)".
+- On first use of a model it asks first ("Downloads the SCUNet model once (77 MB, from Hugging Face, Apache-2.0)", credit line
+  below) and downloads from Hugging Face. It runs on WebGPU, else on the CPU, which takes minutes.
 - **Desktop:**
   - Detail sheet: switch `input[role=switch][aria-label="AI Denoise"]`. Turning it on the first time asks
     "Download and turn on" / "Cancel".
-  - Progress: `.ad-progress[role=progressbar]`.
+  - Progress: `.ad-progress[role=progressbar]` (download, then "Denoising on the GPU… n of N" tiles).
   - "Amount" 1…100 (default 50).
   - Also a "Denoise" chip `button.ab-denoise` at the left of the AI bar.
 - **Phone:**
@@ -850,7 +848,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - Up to 100 steps.
   - One AI or Auto result counts as one step.
   - Switching version clears the history.
-- **Versions** (desktop title area; phone ⋯ menu):
+- **Versions** (desktop title area; phone ⋯ › Versions ▤):
   - Chips `.vs-chip`: click to switch, double-click to rename (`[aria-label="Version name"]`).
   - Delete: `[aria-label="Delete <name>"]`, then confirm `[aria-label="Yes, delete <name>"]`.
   - New: `[aria-label="New version"]`, choose "Copy of this edit" or "Start blank", then "Add".
@@ -866,7 +864,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     the source can't be written to, the browser downloads `<name>_edit.jpg`.
   - The menu (`.ed-export-menu[role=menu]`) has:
     - "Share…" (Web Share API).
-    - "Download" (browser) or "Save as…" (desktop app).
+    - "Save to device" (browser download, or the desktop app's Save dialog).
     - "Export all versions".
     - "Save look as .cube".
     - "Copy settings", "Paste settings".
@@ -896,12 +894,40 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - VideoBar: "Previous frame" / "Next frame", `input[aria-label="Frame to edit"]`, "This frame" (up to 6 key frames),
     "Auto-pick".
 
+### Video (a shot that is one video file; `components/edit/Clip.tsx`, engine in `lab/video/`)
+
+- **Opens** on the frame at t=0, graded live like a photo; scrubbing re-grades the frame. One grade for the whole clip.
+  Adjust, Looks, Areas (static masks) and Crop work. **Retouch and Auto are hidden** (the Edit menu says so in one
+  line); AI Denoise and HDR are photo-only. Batch / Finish / Size (photo options) are not in the video EXPORT stack.
+- **Timeline** `.vt` (44 px, between the photo and the stack; ghosts out during a pinch like other chrome):
+  - Play/pause `.vt-play` (aria-label Play / Pause): small preview of the trimmed clip, best effort (may stutter).
+  - Bar `.vt-bar` (`role=slider`, `aria-valuetext` = the playhead time): a filmstrip of 8 thumbnails `.vt-film span`
+    (filled lazily), the playhead `.vt-head`, dimmed `.vt-dim` outside the trim.
+  - **One finger on the bar scrubs**; the photo shows that frame. Touch within 24 px of a trim handle drags that
+    handle instead: `.vt-h.in` / `.vt-h.out` (kept at least 0.2 s apart). While dragging, a tip `.vt-tip` shows the
+    time (m:ss.t) and the photo shows the frame under the handle.
+  - Trim is stored in the recipe as `video.trim` (seconds), written when the finger lifts, so Undo / Redo cover it.
+    No trim stored = the whole clip.
+  - To script it (CDP touch): `touchStart` on the bar, `touchMove` along x, `touchEnd`; handle x = bar left + 14 px +
+    (bar width - 28 px) * time / duration.
+- **EXPORT stack, video variant** (`VideoXCard`; opened from the Export split or its hold, same stack as photos):
+  - Chips: Format `MP4 · H.264` / `MP4 · HEVC` (HEVC only when the browser can encode it), Size `Original` / `1080p`
+    / `720p` (Original is capped to 1080p on phones; the card says so).
+  - Quality (1-100) is the VALUE on the strip and dial (swipe the photo); its settings are kept in
+    `shotlab.video.export`.
+  - Readouts: `W × H · fps · ~size` and `Trim m:ss.t – m:ss.t · n s`; ⓘ explains; `More` opens the usual More level.
+  - Buttons: **Export** (saves into Edited, or downloads), **Share**, **Save to device** (download). All render
+    first; the result is kept, so after a long render a Share the browser refused can be tapped again.
+  - Rendering shows `.vx-prog`: a bar, `Frame done / total · % · about N s left`, and **Cancel**.
+  - If the browser can't decode or encode, one line (`info.why`) shows in a `role=alert` hint and Export, Share and
+    Save are disabled.
+
 ## 13. Record and replay
 
 Recordings capture an editing session and play it back, for app demo videos.
 
 - **Opening it:**
-  - New phone editor: ⋯ › "Record actions".
+  - New phone editor: ⋯ › View › "Record actions".
   - Elsewhere: export menu › "Record actions…".
   - While recording, the same item reads "Stop recording".
 - **Recordings sheet** `.rp-sheet[role=dialog][aria-label="Recordings"]`:

@@ -18,16 +18,16 @@ interface Common {
   update: (fn: (r: Recipe) => Recipe) => void
 }
 
-const ASPECTS: { label: string; value: number | 'original' | null }[] = [
-  { label: 'Free', value: null },
-  { label: 'Original', value: 'original' },
-  { label: '1:1', value: 1 },
-  { label: '4:5', value: 4 / 5 },
-  { label: '5:4', value: 5 / 4 },
-  { label: '2:3', value: 2 / 3 },
-  { label: '3:2', value: 3 / 2 },
-  { label: '9:16', value: 9 / 16 },
-  { label: '16:9', value: 16 / 9 }
+const ASPECTS: { label: string; value: number | 'original' | null; /** The chip's own colour. */ c: string }[] = [
+  { label: 'Free', value: null, c: '#9aa0aa' },
+  { label: 'Original', value: 'original', c: '#7fd0c8' },
+  { label: '1:1', value: 1, c: '#f2c55c' },
+  { label: '4:5', value: 4 / 5, c: '#f07a9a' },
+  { label: '5:4', value: 5 / 4, c: '#f07a9a' },
+  { label: '2:3', value: 2 / 3, c: '#7cc8f5' },
+  { label: '3:2', value: 3 / 2, c: '#7cc8f5' },
+  { label: '9:16', value: 9 / 16, c: '#c79bff' },
+  { label: '16:9', value: 16 / 9, c: '#c79bff' }
 ]
 
 const setGeo = (r: Recipe, g: Geometry | undefined): Recipe => {
@@ -226,7 +226,8 @@ export function CropRow({ w, h, recipe, update }: Common) {
       </button>
       <span className="cr-sep" aria-hidden />
       {ASPECTS.map((a) => (
-        <button key={a.label} className={`cr-asp ${chosen(a.value) ? 'on' : ''}`} onClick={() => pick(a.value)}>
+        <button key={a.label} className={`cr-asp ${chosen(a.value) ? 'on' : ''}`} style={{ ['--ac' as string]: a.c }} onClick={() => pick(a.value)}>
+          <i className={`ar ${a.value === null ? 'free' : ''}`} style={a.value === null ? undefined : (() => { const r = a.value === 'original' ? original : a.value; return { width: r >= 1 ? 14 : 14 * r, height: r >= 1 ? 14 / r : 14 } })()} aria-hidden />
           {a.label}
         </button>
       ))}

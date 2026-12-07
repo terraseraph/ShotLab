@@ -87,7 +87,15 @@ export function useTouchGestures(opts: Opts) {
     g.current = { k: 'pinch', d0: c.d, z0: o.current.zoom, cx0: c.x - (r ? r.left + r.width / 2 : 0), cy0: c.y - (r ? r.top + r.height / 2 : 0) }
   }
   useEffect(() => {
+    // Each finger sends its own pointermove: apply the pinch once per frame, after every finger has moved, or a
+    // half-updated pair (one finger new, one old) makes a pan drift into a zoom.
+    let raf = 0
     const move = (): void => {
+      if (g.current?.k !== 'pinch' || raf) return
+      raf = requestAnimationFrame(apply)
+    }
+    const apply = (): void => {
+      raf = 0
       const s = g.current
       if (s?.k !== 'pinch') return
       const r = o.current.stage()?.getBoundingClientRect()
@@ -117,7 +125,7 @@ export function useTouchGestures(opts: Opts) {
       g.current = { k: 'none' }
       endPinch()
     })
-    return () => (window.removeEventListener('pointermove', move, true), offPair(), offEnd())
+    return () => (cancelAnimationFrame(raf), window.removeEventListener('pointermove', move, true), offPair(), offEnd())
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 

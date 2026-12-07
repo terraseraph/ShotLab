@@ -1,7 +1,7 @@
 import { BASE_JPEG, BASE_RAW, geoView, prepare, type GeoView, type Recipe } from '@shotlab/grade'
 import { GradeGL, strokeMask } from '@shotlab/grade/gl'
 import { headerSize } from './imagesize'
-import { bitmapLinear, aiWorkingImage, shrinkLinear, workingImage, type Linear16 } from './decode'
+import { bitmapLinear, aiKey, aiModelOf, aiWorkingImage, shrinkLinear, workingImage, type Linear16 } from './decode'
 import { detailBudget } from './device'
 import { entry, fileKey, source } from './library'
 import { rawInfo, rawRegion } from './raw/raw'
@@ -139,6 +139,18 @@ async function heicBlob(id: number): Promise<Blob> {
   return heic.blob
 }
 
+/** `img` (the region `rect` of the photo, possibly reduced) blended with the same part of the photo's AI Denoise result, when it has one. */
+async function withAi(id: number, img: Linear16, rect: { x: number; y: number; w: number; h: number }, recipe: Recipe, headroom: number): Promise<Linear16> {
+  const amount = recipe.denoise?.ai
+  if (!amount || !(await aiModelOf(id))) return img
+  const full = ai.resultOf(aiKey(id), headroom)
+  if (!full) return img
+  const cx = Math.min(full.width - 1, rect.x), cy = Math.min(full.height - 1, rect.y)
+  let part = crop(full, cx, cy, Math.min(rect.w, full.width - cx), Math.min(rect.h, full.height - cy))
+  if (part.width !== img.width || part.height !== img.height) part = shrinkLinear(part, Math.max(img.width, img.height))
+  return ai.blend(img, part, amount, true)
+}
+
 /**
  * The plan's source pixels at the plan's reduction `k`. RAW: the decoder's region (full size, then box-reduced when k < 1).
  * JPEG / PNG / WebP / HEIC: the browser decodes only the crop (and reduces it itself when k < 1); nothing full-size is kept.
@@ -158,12 +170,7 @@ async function regionPixels(id: number, plan: DetailPlan, recipe: Recipe, signal
     stop()
     let img: Linear16 = { width: r.width, height: r.height, raw: true, data: r.data, headroom }
     // AI Denoise: the same rectangle of the photo's full AI result, blended like the full-size image is
-    const amount = recipe.denoise?.ai
-    const full = amount ? ai.resultOf(key, headroom) : null
-    if (amount && full) {
-      const cx = Math.min(full.width - 1, rect.x), cy = Math.min(full.height - 1, rect.y)
-      img = ai.blend(img, crop(full, cx, cy, Math.min(img.width, full.width - cx), Math.min(img.height, full.height - cy)), amount, true)
-    }
+    img = await withAi(id, img, rect, recipe, headroom)
     return plan.k < 1 ? shrinkLinear(img, Math.max(plan.sw, plan.sh)) : img
   }
   const blob = isHeic(photo.name) ? await heicBlob(id) : await source().read(photo)
@@ -171,7 +178,9 @@ async function regionPixels(id: number, plan: DetailPlan, recipe: Recipe, signal
   const bmp = await createImageBitmap(blob, rect.x, rect.y, rect.w, rect.h, { imageOrientation: 'from-image', ...reduced })
   try {
     stop()
-    return { width: bmp.width, height: bmp.height, raw: false, data: bitmapLinear(bmp, bmp.width, bmp.height), headroom: 1 }
+    const img: Linear16 = { width: bmp.width, height: bmp.height, raw: false, data: bitmapLinear(bmp, bmp.width, bmp.height), headroom: 1 }
+    // AI Denoise (photo model): the same rectangle of its full-size result, shrunk like the region when that is reduced
+    return withAi(id, img, rect, recipe, 1)
   } finally {
     bmp.close()
   }

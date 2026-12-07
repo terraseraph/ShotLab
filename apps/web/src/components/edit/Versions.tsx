@@ -93,7 +93,7 @@ export function Versions(p: Props) {
       )}
       <button className="vs-add" disabled={p.busy} onClick={() => setAdding((a) => (a ? null : { name: '', from: 'current' }))} title="New version of this photo (e.g. a pop art take alongside a boudoir one)" aria-label="New version">
         <Icon name="plus" size={11} />
-        {!many && <span>Version</span>}
+        {!many && <span>New version</span>}
       </button>
       <AnimatePresence>
         {adding && (

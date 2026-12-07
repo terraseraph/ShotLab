@@ -14,7 +14,7 @@ export interface StackLevel {
   /** The card's body (a tool row, chips, switches). */
   card: ReactNode
   /** Little icons for the strip when this level is behind; the lit one is the tool that led on. */
-  minis?: { key: string; icon: string; lit?: boolean }[]
+  minis?: { key: string; icon: string; lit?: boolean; color?: string }[]
   /** Return to this level (pops everything above it). */
   onBack: () => void
   /** Shows the "Reset this" icon on the card. */
@@ -27,7 +27,9 @@ export interface StackTool {
   /** SVG path data (24 box). */
   icon: string
   onClick: () => void
-  /** Opens a sheet (a small ▤) / a deeper level (a dot). */
+  /** The icon's own colour. */
+  color?: string
+  /** Opens a sheet (a small ▤) / a deeper level (a ⌄ chevron). A dot only ever means "has edits". */
   sheet?: boolean
   opens?: boolean
   /** Has edits. */
@@ -36,7 +38,10 @@ export interface StackTool {
   label2?: string
 }
 
-export const STACK_HUE = { mixer: '#ff9b3d', grade: '#e07bff', edit: '#f0b43a', adjust: '#5ba7f7', retouch: '#ff6b9a', look: '#b08cff', crop: '#3dd68c', persp: '#c9a0f0', lens: '#4fd1c5', areas: '#ff8a5b', mask: '#ff5d73' } as const
+/** The EDIT tools' own colours (shared with the strip's minis). */
+export const TOOL_HUE = { looks: '#b08cff', adjust: '#5ba7f7', areas: '#ff8a5b', retouch: '#ff6b9a', crop: '#3dd68c', ai: '#7fd0c8', edits: '#c6e36a' } as const
+
+export const STACK_HUE = { mixer: '#ff9b3d', grade: '#e07bff', edit: '#f0b43a', adjust: '#5ba7f7', retouch: '#ff6b9a', look: '#b08cff', crop: '#3dd68c', persp: '#c9a0f0', lens: '#4fd1c5', areas: '#ff8a5b', mask: '#ff5d73', export: '#4fc3f7', photo: '#c6e36a' } as const
 
 const STEP = 36 // a strip: 34 px + 2 px gap
 const POCKET = 28 // the breadcrumb pill's row
@@ -51,16 +56,21 @@ const Ico = ({ d, s = 20 }: { d: string; s?: number }) => (
   </svg>
 )
 
+/** The "opens a deeper level" mark: a small ⌄ (a dot means edits, never this). */
+export const Chev = ({ s = 9 }: { s?: number }) => (
+  <svg className="chev" width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="m5 9 7 7 7-7" /></svg>
+)
+
 /** One row of big tool buttons (the EDIT level). */
 export function StackTools({ tools, label }: { tools: StackTool[]; label: string }) {
   return (
     <nav className="mrow" aria-label={label}>
       {tools.map((t) => (
         <motion.button key={t.key} className={`mtool ${t.on ? 'on' : ''}`} onClick={() => (navigator.vibrate?.(t.opens ? 6 : 4), t.onClick())} whileTap={{ scale: 0.9 }} transition={SPRING} aria-pressed={t.on}>
-          <span className="mico">
+          <span className="mico" style={t.color ? ({ ['--tc' as string]: t.color } as CSSProperties) : undefined}>
             <Ico d={t.icon} />
             {t.has && <i className="has" aria-hidden />}
-            {t.opens && <i className="opn" aria-hidden />}
+            {t.opens && <span className="opn"><Chev /></span>}
             {t.sheet && <svg className="shm" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h10" /></svg>}
           </span>
           <span className="mlabel">{t.label}</span>
@@ -196,7 +206,7 @@ export function MenuStack({ levels, off = false, compact = false }: { levels: St
               </span>
               <span className="mstrip-minis">
                 {l.minis?.map((m) => (
-                  <span key={m.key} className={`mmini ${m.lit ? 'lit' : ''}`}>
+                  <span key={m.key} className={`mmini ${m.lit ? 'lit' : ''}`} style={m.color ? ({ ['--mc' as string]: m.color } as CSSProperties) : undefined}>
                     <Ico d={m.icon} s={15} />
                   </span>
                 ))}

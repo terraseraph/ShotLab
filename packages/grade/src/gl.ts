@@ -329,6 +329,17 @@ void main() {
   outColor = uHi > 0.0 ? vec4(c.rgb * smoothstep(uHi, 1.0, max(c.r, max(c.g, c.b))), 1.0) : c;
 }`
 
+// ShotLab video: a decoded frame (8-bit sRGB, as the browser converts it) to linear for the working texture.
+const FRAG_FRAME = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uSrc;
+void main() {
+  vec3 c = texture(uSrc, vUv).rgb;
+  outColor = vec4(mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)), 1.0);
+}`
+
 /** Taps each side of the noise filter (per pass). */
 const NR_TAPS = 8
 
@@ -686,6 +697,10 @@ interface Target { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number
 export class GradeGL {
   private gl: WebGL2RenderingContext
   private progs: Record<'grade' | 'blur' | 'copy' | 'final' | 'nr', WebGLProgram>
+  /** setFrame state: the RGBA8 upload texture, the framebuffer that makes `img` a half-float target, the sizes they are allocated for. */
+  private frameP: WebGLProgram | null = null
+  private compile: (vert: string, frag: string) => WebGLProgram
+  private frame: { tex: WebGLTexture; fb: WebGLFramebuffer; sw: number; sh: number; w: number; h: number } | null = null
   /** ShotLab noise reduction: float targets (needs EXT_color_buffer_float), made on first use. */
   private nrT: { a: Target; b: Target } | null = null
   private floatOK = false
@@ -753,6 +768,7 @@ export class GradeGL {
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? 'link error')
       return p
     }
+    this.compile = prog
     this.progs = { grade: prog(VERT_FLIP, FRAG_GRADE), blur: prog(VERT, FRAG_BLUR), copy: prog(VERT, FRAG_COPY), final: prog(VERT, FRAG_FINAL), nr: prog(VERT, FRAG_NR) }
     this.floatOK = !!gl.getExtension('EXT_color_buffer_float')
     const vb = gl.createBuffer()
@@ -914,7 +930,15 @@ export class GradeGL {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    if (this.frame) (gl.deleteTexture(this.frame.tex), gl.deleteFramebuffer(this.frame.fb)) // img is a plain RGB16F texture again
+    this.frame = null
+    this.allocTargets(w.width, w.height)
+  }
+
+  /** (Re)creates the working render targets for a w x h image. */
+  private allocTargets(width: number, height: number): void {
     this.freeTargets()
+    const w = { width, height }
     // ShotLab: the large blur runs on a reduced copy whose size keeps its sigma under the blur shader's cap (5.3px),
     // so clarity and glow look the same on a full-size export as on the 2048px preview (where this stays /4).
     this.qDiv = Math.max(4, Math.ceil((SIGMA_LARGE * Math.max(w.width, w.height)) / 5.3))
@@ -929,6 +953,69 @@ export class GradeGL {
       bl: this.target(qw, qh, f),
       hl: this.target(qw, qh, f)
     }
+  }
+
+  /**
+   * ShotLab video: the next image is a decoded frame, uploaded straight to the GPU (no CPU readback, no per-frame
+   * reallocation: the textures and render targets are kept while the size stays the same) and converted from 8-bit
+   * sRGB to linear in a pass, so it grades exactly like setImage of the same picture. `o` is the working size (a frame of
+   * another size is scaled down with mipmaps); `edges` (optional, same object each call) feeds the stop-at-edges masks, which
+   * are then cut once instead of per frame. Needs float render targets (throws without; use the CPU path then).
+   */
+  setFrame(src: TexImageSource | VideoFrame, o: { width: number; height: number; edges?: Working }): void {
+    if (!this.floatOK) throw new Error('setFrame needs EXT_color_buffer_float')
+    const gl = this.gl, { width: w, height: h } = o
+    const s = src as { displayWidth?: number; displayHeight?: number; videoWidth?: number; videoHeight?: number; width?: number; height?: number }
+    const sw = s.displayWidth ?? s.videoWidth ?? s.width ?? w, sh = s.displayHeight ?? s.videoHeight ?? s.height ?? h
+    const f0 = this.frame
+    if (!f0 || f0.w !== w || f0.h !== h) {
+      // working-size half-float `img` (a render target here), plus the reallocated targets for the grade
+      this.size = { w, h }
+      this.headroom = 1
+      this.wide = false
+      this.canvas.width = w
+      this.canvas.height = h
+      gl.activeTexture(gl.TEXTURE0)
+      gl.bindTexture(gl.TEXTURE_2D, this.img)
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      const fb = f0?.fb ?? gl.createFramebuffer()!
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb)
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.img, 0)
+      this.allocTargets(w, h)
+      this.frame = { tex: f0?.tex ?? gl.createTexture()!, fb, sw: 0, sh: 0, w, h }
+    }
+    const f = this.frame!
+    if ((o.edges ?? null) !== this.edgeSrc && !this.whole) {
+      this.edgeSrc = o.edges ?? null
+      this.grid = null
+      this.gridId++
+      this.edgeKeys = []
+      this.edgeCache.clear()
+    }
+    const down = sw > w || sh > h
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, f.tex)
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+    if (f.sw !== sw || f.sh !== sh) {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, src as TexImageSource)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, down ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+      f.sw = sw
+      f.sh = sh
+    } else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, src as TexImageSource)
+    if (down) gl.generateMipmap(gl.TEXTURE_2D)
+    const p = (this.frameP ??= this.compile(VERT, FRAG_FRAME))
+    gl.useProgram(p)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f.fb)
+    gl.viewport(0, 0, w, h)
+    gl.uniform1i(this.loc(p, 'uSrc'), 0)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
   }
 
   private pass(prog: WebGLProgram, to: Target | null, inputs: WebGLTexture[], names: string[]): void {
@@ -1280,6 +1367,8 @@ export class GradeGL {
     this.releaseWholeBlur()
     this.freeTargets()
     this.gl.deleteTexture(this.img)
+    if (this.frame) (this.gl.deleteTexture(this.frame.tex), this.gl.deleteFramebuffer(this.frame.fb))
+    if (this.frameP) this.gl.deleteProgram(this.frameP)
     this.gl.deleteTexture(this.tone)
     this.gl.deleteTexture(this.db)
     this.gl.deleteTexture(this.edgeTex)

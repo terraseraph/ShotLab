@@ -178,7 +178,7 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
       w = Math.max(w, kids.reduce((t, c) => t + c.scrollWidth, 0) + 8 * (kids.length - 1) + 2)
     }
     if (w) setNmw(Math.ceil(w))
-  }, [sig, vals, tools.length])
+  }, [sig, vals, tools.length, sel])
   const reduce = useReducedMotion()
   const amp = useSwell(mode === 'names')
   const selI = params.findIndex((p) => p.key === sel)

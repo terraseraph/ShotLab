@@ -36,6 +36,11 @@ interface Props {
   onDelete: (id: number) => void
   /** Hovering a card previews it on the main photo (null when the pointer leaves). */
   onPreview?: (p: { name: string; recipe: Recipe } | null) => void
+  /** The new phone editor's Looks sheet: a tapped look is only previewed (onPend) until "Use this look" (onConfirmPend); Cancel drops it. */
+  pend?: { id: string; name: string } | null
+  onPend?: (x: { id: string; look: Recipe; full?: boolean; name: string; recipe: Recipe }) => void
+  onConfirmPend?: () => void
+  onCancelPend?: () => void
   /** Strength of the applied look, 0..100 (shown while a look is applied). */
   strength?: number
   onStrength?: (v: number) => void
@@ -149,14 +154,19 @@ export function LooksPanel(p: Props) {
   const grid = (cards: Card[], cls = '') => (
     <HScroll className={`lk-grid ${cls}`}>
       {cards.map((c) => {
-        const on = c.id.startsWith('tone-') ? c.id === `tone-${tone.id}` : p.applied === c.id
+        const on = c.id.startsWith('tone-') ? c.id === `tone-${tone.id}` : p.pend ? p.pend.id === c.id : p.applied === c.id
         return (
           <button
             key={c.id}
             className={`lk-card ${on ? 'on' : ''}`}
             onPointerEnter={(e) => e.pointerType === 'mouse' && p.onPreview?.({ name: c.name, recipe: renderOf.get(c.id) ?? c.recipe })}
             onPointerLeave={() => p.onPreview?.(null)}
-            onClick={() => (p.onPreview?.(null), c.id.startsWith('tone-') ? p.onTone(TONES.find((t) => `tone-${t.id}` === c.id)!) : p.onApply(c.id, c.recipe, c.full))}
+            onClick={() => {
+              if (p.onPend && !c.id.startsWith('tone-') && c.id !== p.applied && c.id !== 'natural') return p.onPend({ id: c.id, look: c.recipe, full: c.full, name: c.name, recipe: renderOf.get(c.id) ?? c.recipe })
+              p.onPreview?.(null)
+              if (c.id.startsWith('tone-')) p.onTone(TONES.find((t) => `tone-${t.id}` === c.id)!)
+              else p.onApply(c.id, c.recipe, c.full)
+            }}
             title={c.sub}
             data-clarity-unmask="true"
           >
@@ -314,6 +324,13 @@ export function LooksPanel(p: Props) {
         </AnimatePresence>
         {mine.length ? grid(mine) : <p className="lk-empty">Looks you save appear here and work on any photo.</p>}
       </section>
+      {p.pend && (
+        <div className="lk-confirm" role="group" aria-label="Use this look?">
+          <span className="nm">{p.pend.name}</span>
+          <button className="mf-btn go" onClick={p.onConfirmPend}>Use this look</button>
+          <button className="mf-btn" onClick={p.onCancelPend}>Cancel</button>
+        </div>
+      )}
     </div>
   )
 }

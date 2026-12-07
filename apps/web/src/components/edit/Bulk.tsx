@@ -4,8 +4,11 @@ import type { Shot } from '@shared/types'
 import { api, exportWhere, type GradeJob } from '../../api'
 import { Icon } from '../Icon'
 import type { ExportFormat } from '../../lab/export-options'
+import { MfChips } from './StackBits'
+import { ParamIcon } from './ParamIcon'
 
 type Scope = 'chosen' | 'set' | 'session' | 'picks'
+const SCOPE_ICON: Record<Scope, string> = { set: 'scSet', picks: 'scPicks', session: 'scSession', chosen: 'scChosen' }
 
 /** Frames shot close together (no gap over 5 minutes) around `shot`: usually the same light and setup. */
 function sameSet(shot: Shot, all: Shot[]): Shot[] {
@@ -25,8 +28,9 @@ const isPhoto = (s: Shot): boolean => s.files.some((f) => f.kind === 'raw' || f.
  * Batch: apply this photo's edit to others (matched exposure and white balance, or the look alone), and export many.
  * Jobs run on the server one photo at a time; this polls their progress.
  */
-export function Bulk({ shot, sessionShots, chosen = [], format, toast, flush, onApplied }: { shot: Shot; sessionShots: Shot[]; chosen?: Shot[]; format: ExportFormat; toast: (t: string, tone?: 'error' | 'info') => void; flush: () => Promise<void>; onApplied: () => void }) {
-  const [open, setOpen] = useState(false)
+export function Bulk({ shot, sessionShots, chosen = [], format, toast, flush, onApplied, card = false }: { card?: boolean; shot: Shot; sessionShots: Shot[]; chosen?: Shot[]; format: ExportFormat; toast: (t: string, tone?: 'error' | 'info') => void; flush: () => Promise<void>; onApplied: () => void }) {
+  const [openS, setOpen] = useState(false)
+  const open = card || openS
   const [scope, setScope] = useState<Scope>('set')
   const [mode, setMode] = useState<'match' | 'look'>('match')
   const [edited, setEdited] = useState<Set<number>>(new Set())
@@ -73,7 +77,28 @@ export function Bulk({ shot, sessionShots, chosen = [], format, toast, flush, on
   }
 
   const running = job?.status === 'running'
-  const label = (s: Scope): string => (s === 'chosen' ? 'Selected' : s === 'set' ? 'This set' : s === 'session' ? 'Whole session' : 'Picks')
+  const label = (s: Scope): string => (s === 'chosen' ? 'Chosen' : s === 'set' ? 'This set' : s === 'session' ? 'Whole session' : 'Picks')
+
+  if (card)
+    return (
+      <>
+        <MfChips label="Which photos" value={scope} onPick={setScope} options={(['set', 'picks', 'session', 'chosen'] as Scope[]).map((s) => ({ id: s, label: `${label(s)} ${groups[s].length}`, icon: SCOPE_ICON[s] }))} />
+        {scope === 'chosen' && !hasChosen && <p className="mf-hint">Chosen = photos you tick in the gallery's Select mode. None yet.</p>}
+        <MfChips label="How to apply" value={mode} onPick={setMode} options={[{ id: 'match', label: 'Match', icon: 'match' }, { id: 'look', label: 'Look only', icon: 'mLook' }]} />
+        <div className="mf-acts wrap">
+          <button className="mf-btn" disabled={running || !others.length} onClick={() => void run('apply')}><ParamIcon k="bApply" size={15} />Apply to {others.length}</button>
+          <button className="mf-btn go" disabled={running || !exportable.length} onClick={() => void run('export')}><ParamIcon k="bExport" size={15} color="currentColor" />Export {exportable.length} ({format.toUpperCase()})</button>
+          {running && <button className="mf-btn danger" onClick={() => void api.cancelGradeJob(job!.id)}>Stop</button>}
+        </div>
+        {job && (
+          <p className="mf-hint">
+            {job.kind === 'apply' ? 'Applying' : 'Exporting'} {job.done}/{job.total}
+            {job.failed ? ` · ${job.failed} failed` : ''}
+            {job.status === 'done' ? ' · done' : job.status === 'cancelled' ? ' · stopped' : ''}
+          </p>
+        )}
+      </>
+    )
 
   return (
     <div className="bk">
@@ -107,7 +132,7 @@ export function Bulk({ shot, sessionShots, chosen = [], format, toast, flush, on
               <div className="bk-row">
                 <span className="bk-note">{exportable.length} edited in {label(scope).toLowerCase()}</span>
                 <button className="tb" disabled={running || !exportable.length} onClick={() => void run('export')}>
-                  Export {exportable.length} ({format === 'jpeg' ? 'JPEG' : 'TIFF'})
+                  Export {exportable.length} ({format.toUpperCase()})
                 </button>
               </div>
 

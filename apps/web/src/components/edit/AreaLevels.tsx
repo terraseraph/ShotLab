@@ -2,12 +2,10 @@ import { useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { Icon } from '../Icon'
 import { HScroll } from './HScroll'
-import { MfChips } from './StackBits'
-import { StackTools, type StackTool } from './MenuStack'
 import { NEW, type NewArea } from './Areas'
 
 // ShotLab: the cards of the stacked menu's Areas levels (docs/PLAN-menu-stack.md): AREAS (a chip per area), NEW AREA (the nine
-// ways to mark one) and AREA n (Mask / Adjust / Look, Inside | Outside, Show / Rename / Duplicate / Delete). Presentation only.
+// ways to mark one) and AREA n's secondary row (Edit mask / Look / ⋯) and its ⋯ actions card (Inside | Outside, Hide, Show, Rename, Duplicate, Delete). Presentation only.
 
 const Eye = ({ off }: { off: boolean }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -95,14 +93,60 @@ export function NewAreaCard({ full, subject, onPick }: { full: boolean; subject:
   )
 }
 
-/** AREA n: its three menus, the side of the mask the edits go to, and the area's actions. */
-export function AreaCard({ name, tools, outside, showOn, hidden, full, onSide, onShow, onRename, onDuplicate, onDelete }: { name: string; tools: StackTool[]; outside: boolean; showOn: boolean; hidden: boolean; full: boolean; onSide: (outside: boolean) => void; onShow: () => void; onRename: (name: string) => void; onDuplicate: () => void; onDelete: () => void }) {
+const Gl = ({ d, size = 16 }: { d: string; size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+)
+const PEN = 'M4 20h4L19 9l-4-4L4 16zM13 7l4 4'
+const MASK_C = '#f2b134', LOOK_C = '#c79bff'
+// the ⋯ level's icons and colours: the two sides, hide, rename, copy, delete (red)
+const G = {
+  inside: { d: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 9a3 3 0 1 1 0 6 3 3 0 0 1 0-6Z', c: '#6aa8ff' },
+  outside: { d: 'M3 3h18v18H3zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z', c: '#f2b134' },
+  hide: { d: 'M3 12s3.6-6 9-6 9 6 9 6-3.6 6-9 6-9-6-9-6ZM9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0ZM4 20 20 4', c: '#9fd0ff' },
+  rename: { d: PEN, c: '#c79bff' },
+  copy: { d: 'M9 9h11v11H9zM5 15V4h11', c: '#3fd1b4' },
+  del: { d: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3', c: '#ff5a5f' }
+}
+
+/** Under AREA n's tabs: the secondary things, one compact row. Edit mask and Look push a level; ⋯ opens the area's actions. */
+export function AreaSecondary({ hasLook, onMask, onLook, onMore }: { hasLook: boolean; onMask: () => void; onLook: () => void; onMore: () => void }) {
+  return (
+    <div className="mf-links ma-sec">
+      <button className="mf-link" style={{ ['--c' as string]: MASK_C }} onClick={onMask} aria-label="Edit mask">
+        <Gl d={PEN} size={14} /> Edit mask
+      </button>
+      <button className="mf-link" style={{ ['--c' as string]: LOOK_C }} onClick={onLook} aria-label="Look for this area">
+        <Gl d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4Z" size={14} /> Look{hasLook && <i className="dot" />}
+      </button>
+      <button className="mf-link ma-more" style={{ ['--c' as string]: '#cfcfcf' }} onClick={onMore} aria-label="More: side, hide, rename, duplicate, delete">
+        <Gl d="M5 12h.01M12 12h.01M19 12h.01" size={18} />
+      </button>
+    </div>
+  )
+}
+
+/** AREA n ⋯: the side of the mask the edits go to, and the area's actions, each with its icon and colour. */
+export function AreaActsCard({ name, outside, showOn, shown, full, onSide, onShow, onHide, onRename, onDuplicate, onDelete }: { name: string; outside: boolean; showOn: boolean; shown: boolean; full: boolean; onSide: (outside: boolean) => void; onShow: () => void; onHide: () => void; onRename: (name: string) => void; onDuplicate: () => void; onDelete: () => void }) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [ask, setAsk] = useState(false)
+  const side = (out: boolean, label: string, g: { d: string; c: string }) => (
+    <button key={label} role="radio" aria-checked={outside === out} className={`mf-chip ${outside === out ? 'on' : ''}`} style={{ ['--c' as string]: g.c }} onClick={() => (navigator.vibrate?.(4), onSide(out))}>
+      <Gl d={g.d} size={15} /> {label}
+    </button>
+  )
+  const act = (label: string, g: { d: string; c: string }, run: () => void, extra: { disabled?: boolean; on?: boolean; cls?: string } = {}) => (
+    <button className={`mf-btn ma-act ${extra.cls ?? ''} ${extra.on ? 'on' : ''}`} style={{ ['--c' as string]: g.c }} onClick={run} disabled={extra.disabled} aria-pressed={extra.on}>
+      <Gl d={g.d} size={15} /> {label}
+    </button>
+  )
   return (
     <>
-      <StackTools tools={tools} label="Area menu" />
-      <MfChips label="Edit" value={outside ? 'out' : 'in'} options={[{ id: 'in', label: 'Inside' }, { id: 'out', label: 'Outside' }]} onPick={(v) => onSide(v === 'out')} />
+      <div className="mf-chips eq" role="radiogroup" aria-label="Edit the inside or the outside">
+        {side(false, 'Inside', G.inside)}
+        {side(true, 'Outside', G.outside)}
+      </div>
       {renaming !== null && (
         <form className="mf-name" onSubmit={(e) => { e.preventDefault(); if (renaming.trim()) onRename(renaming.trim().slice(0, 40)); setRenaming(null) }}>
           <input autoFocus value={renaming} onChange={(e) => setRenaming(e.target.value)} maxLength={40} aria-label="Area name" />
@@ -114,18 +158,15 @@ export function AreaCard({ name, tools, outside, showOn, hidden, full, onSide, o
         <div className="mf-acts" role="alertdialog" aria-label={`Delete ${name}?`}>
           <span className="mf-ask">Delete {name}?</span>
           <button className="mf-btn" onClick={() => setAsk(false)}>Keep</button>
-          <button className="mf-btn danger" onClick={() => (setAsk(false), onDelete())}>Delete</button>
+          <button className="mf-btn danger ma-del" onClick={() => (setAsk(false), onDelete())}>Delete</button>
         </div>
       ) : (
-        <div className="mf-acts">
-          <button className={`mf-btn ${showOn ? 'on' : ''}`} onClick={onShow} disabled={hidden} aria-pressed={showOn} aria-label="Show the area on the photo">
-            <Eye off={false} /> Show
-          </button>
-          <button className="mf-btn" onClick={() => setRenaming(name)} aria-label="Rename the area">Rename</button>
-          <button className="mf-btn" onClick={onDuplicate} disabled={full} aria-label="Duplicate the area">Duplicate</button>
-          <button className="mf-btn danger" onClick={() => setAsk(true)} aria-label="Delete the area">
-            <Icon name="trash" size={14} /> Delete
-          </button>
+        <div className="mf-acts wrap">
+          {act(shown ? 'Hide' : 'Unhide', G.hide, onHide)}
+          {act('Show', { d: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12ZM9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0Z', c: '#ff7a8a' }, onShow, { on: showOn, disabled: !shown })}
+          {act('Rename', G.rename, () => setRenaming(name))}
+          {act('Duplicate', G.copy, onDuplicate, { disabled: full })}
+          {act('Delete', G.del, () => setAsk(true), { cls: 'danger ma-del' })}
         </div>
       )}
     </>

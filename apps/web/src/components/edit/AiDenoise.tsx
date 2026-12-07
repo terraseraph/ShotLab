@@ -1,12 +1,12 @@
-// ShotLab: Detail > AI Denoise. RawNIND UtNet2 runs on this device (WebGPU, else the CPU), once per photo, cached;
-// Amount blends it with the plain develop. The model is downloaded on first use, after asking.
+// ShotLab: Detail > AI Denoise. A model runs on this device (WebGPU, else the CPU), once per photo, cached: RawNIND UtNet2 for
+// Bayer RAWs, SCUNet for everything else. Amount blends it with the plain develop. Each model is downloaded on first use, after asking.
 import { useEffect, useState } from 'react'
 import type { Recipe } from '@shared/grade'
 import { Slider } from './Slider'
 import * as ai from '../../lab/ai/ai'
 import { cacheSize, clearAiCache } from '../../lab/ai/cache'
-import { CREDIT, MODEL } from '../../lab/ai/model'
-import { aiFits, aiKey, aiSupported } from '../../lab/decode'
+import { AI_MODELS, type AiModelId } from '../../lab/ai/model'
+import { aiFits, aiKey, aiModelOf } from '../../lab/decode'
 
 interface Props {
   shotId: number
@@ -40,26 +40,28 @@ export interface DenoiseChip {
 
 export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (fn: (r: Recipe) => Recipe) => void): DenoiseChip | undefined {
   const [, bump] = useState(0)
-  const [supported, setSupported] = useState<boolean | null>(null)
+  const [which, setWhich] = useState<AiModelId | null | undefined>(undefined)
   const [fit, setFit] = useState<{ fits: boolean; needed: number; budget: number } | null>(null)
+  const supported = which === undefined ? null : which !== null
   useEffect(() => ai.subscribe(() => bump((n) => n + 1)), [])
   useEffect(() => {
-    setSupported(null)
+    setWhich(undefined)
     setFit(null)
     if (shotId === null) return
     let live = true
-    void aiSupported(shotId).then((s) => {
+    void aiModelOf(shotId).then((m) => {
       if (!live) return
-      setSupported(s)
-      if (s) void aiFits(shotId).then((f) => live && setFit(f))
-    }, () => live && setSupported(false))
+      setWhich(m)
+      if (m) void aiFits(shotId).then((f) => live && setFit(f))
+    }, () => live && setWhich(null))
     return () => {
       live = false
     }
   }, [shotId])
   if (shotId === null) return undefined
 
-  const model = ai.modelState()
+  const info = AI_MODELS[which ?? 'rawnind']
+  const model = ai.modelState(which ?? 'rawnind')
   const on = (recipe.denoise?.ai ?? 0) > 0
   const state = on && supported ? ai.stateOf(aiKey(shotId)) : null
   const tooBig = on && !!fit && !fit.fits && !ai.isAllowed(aiKey(shotId)) && (!state || state.phase === 'idle')
@@ -79,16 +81,16 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
     : state?.phase === 'error' ? 'Error'
     : 'On'
   const busy = pct !== null || state?.phase === 'queued' || state?.phase === 'running'
-  const title = !supported ? 'AI Denoise works on Bayer RAW photos' : on ? `AI Denoise is on (${recipe.denoise?.ai}). Click to turn off` : 'AI Denoise: removes noise with an AI model on this device'
+  const title = !supported ? 'AI Denoise works on photos, not video' : on ? `AI Denoise is on (${recipe.denoise?.ai}). Click to turn off` : 'AI Denoise: removes noise with an AI model on this device'
 
   const Row = ({ children }: { children: React.ReactNode }) => <div className="ad-row">{children}</div>
   let panel: React.ReactNode
-  if (supported === false) panel = <p className="ad-note">Works on Bayer RAW photos: not JPEGs, Fujifilm X-Trans, small RAWs or linear DNGs.</p>
+  if (supported === false) panel = <p className="ad-note">AI Denoise works on photos, not video.</p>
   else if (!on && (!model.cached || model.error))
     panel = (
       <>
         <p className="ad-note">
-          One-time download of the AI model ({Math.round(MODEL.bytes / 1e6)} MB). It runs on this device; your photos aren't uploaded.
+          One-time download of the AI model ({Math.round(info.bytes / 1e6)} MB, {info.licence}). It runs on this device; your photos aren't uploaded.
           {!model.webgpu && ' No WebGPU here, so it would take minutes per photo.'}
         </p>
         {model.error && <p className="ad-note bad">{model.error}</p>}
@@ -99,14 +101,14 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
           </div>
         ) : (
           <Row>
-            <button className="tb primary" onClick={() => void ai.downloadModel().then(enable, () => undefined)}>
+            <button className="tb primary" onClick={() => void ai.downloadModel(which ?? 'rawnind').then(enable, () => undefined)}>
               Download and turn on
             </button>
           </Row>
         )}
         <p className="ad-credit">
-          RawNIND by Benoit Brummer,{' '}
-          <a href={CREDIT.license} target="_blank" rel="noreferrer">CC BY 4.0</a>
+          {info.credit},{' '}
+          <a href={info.licenceUrl} target="_blank" rel="noreferrer">{info.licence}</a>
         </p>
       </>
     )
@@ -138,7 +140,8 @@ const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)
 
 export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
   const [, bump] = useState(0)
-  const [supported, setSupported] = useState<boolean | null>(null)
+  const [which, setWhich] = useState<AiModelId | null | undefined>(undefined)
+  const supported = which === undefined ? null : which !== null
   const [asking, setAsking] = useState(false)
   const [fit, setFit] = useState<{ fits: boolean; needed: number; budget: number } | null>(null)
   // The saved AI results (shared by all photos): their size, and the clear button's two steps (ask, then done).
@@ -150,19 +153,20 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
   }, [shotId])
   useEffect(() => {
     let live = true
-    setSupported(null)
+    setWhich(undefined)
     setFit(null)
-    void aiSupported(shotId).then((s) => {
+    void aiModelOf(shotId).then((m) => {
       if (!live) return
-      setSupported(s)
-      if (s) void aiFits(shotId).then((f) => live && setFit(f))
+      setWhich(m)
+      if (m) void aiFits(shotId).then((f) => live && setFit(f))
     })
     return () => {
       live = false
     }
   }, [shotId])
 
-  const model = ai.modelState()
+  const info = AI_MODELS[which ?? 'rawnind']
+  const model = ai.modelState(which ?? 'rawnind')
   const amount = recipe.denoise?.ai ?? 0
   const on = amount > 0
   const state = on && supported ? ai.stateOf(aiKey(shotId)) : null
@@ -185,7 +189,7 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
   }
   const download = async (): Promise<void> => {
     try {
-      await ai.downloadModel()
+      await ai.downloadModel(which ?? 'rawnind')
       setAsking(false)
       enable()
     } catch {
@@ -202,12 +206,14 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
         <input type="checkbox" role="switch" className="ad-switch" checked={on} disabled={supported === false || model.downloading !== null} onChange={toggle} aria-label="AI Denoise" />
       </label>
 
-      {supported === false && <p className="ad-note">Works on Bayer RAW files: not JPEGs, Fujifilm X-Trans, small RAWs or linear DNGs.</p>}
+      {supported === false && <p className="ad-note">AI Denoise works on photos, not video.</p>}
+      {/* which model this photo uses */}
+      {supported && <p className="ad-note ad-model">{info.note}</p>}
 
       {(asking || (compact && !model.cached && supported !== false)) && !on && (
         <div className="ad-ask">
           <p>
-            {compact ? 'One-time download of the model' : 'Downloads the RawNIND model once'} ({Math.round(MODEL.bytes / 1e6)} MB, from Hugging Face). It runs on this device; your photos aren't uploaded.
+            {compact ? 'One-time download of the model' : `Downloads the ${info.label} model once`} ({Math.round(info.bytes / 1e6)} MB, from Hugging Face, {info.licence}). It runs on this device; your photos aren't uploaded.
             {!model.webgpu && ' This browser has no WebGPU, so it would run on the CPU and take minutes per photo.'}
           </p>
           <div className="ad-row">
@@ -283,12 +289,12 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
       </div>
 
       <p className="ad-credit">
-        RawNIND by Benoit Brummer (UCLouvain),{' '}
-        <a href={CREDIT.license} target="_blank" rel="noreferrer">
-          CC BY 4.0
+        {info.credit},{' '}
+        <a href={info.licenceUrl} target="_blank" rel="noreferrer">
+          {info.licence}
         </a>{' '}
         ·{' '}
-        <a href={CREDIT.source} target="_blank" rel="noreferrer">
+        <a href={info.source} target="_blank" rel="noreferrer">
           source
         </a>
       </p>

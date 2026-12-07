@@ -69,6 +69,8 @@ export interface Recipe {
   /** ShotLab: noise reduction before grading, 0..100. Unset = the base's default (RAW: colour 25); 0 is kept.
    *  `ai` = AI Denoise's Amount (1..100; unset = off), RAW (Bayer) only, computed per photo by the app. */
   denoise?: { luma?: number; color?: number; ai?: number }
+  /** ShotLab video: the clip's in/out points in seconds (sanitize keeps start < end; the app clamps them to the clip). Belongs to the clip, not to looks. */
+  video?: { trim?: [number, number] }
   reason?: string
   /** Pipeline stamp: 2 = this RAW photo was first edited with highlight headroom (see HEADROOM). Belongs to the photo, not
    *  to looks or presets (lookOf drops it); the app sets it when it saves. Without it a RAW develops exactly as before. */
@@ -226,7 +228,8 @@ export function clearObjMaps(): void {
 }
 /** A tap point (0..1), with its own sensitivity 0..100 when it was given one (else the area's). */
 export type AreaTap = [number, number, number?]
-export type AreaRad = Pick<Radial, 'x' | 'y' | 'r' | 'feather' | 'e' | 'a'>
+/** match / mc / edges: as a plain radial's (match colour, tolerance 0..100; stop at edges), applied to this radial alone. */
+export type AreaRad = Pick<Radial, 'x' | 'y' | 'r' | 'feather' | 'e' | 'a' | 'match' | 'mc' | 'edges'>
 
 /** What the subject segmenter (MediaPipe's selfie multiclass model) tells apart, by its class index. */
 export const SEG_PARTS = ['background', 'hair', 'skin', 'face', 'clothes', 'other'] as const
@@ -378,7 +381,7 @@ function sanMask(m: any, depth = 0): AreaMask {
   const ob4 = ob && Array.isArray(ob.box) && ob.box.length === 4 ? (ob.box as unknown[]).map(r3) : null
   const obj: AreaObj | null = ob && (opts.length || ob4) ? { m: ob.m, pts: opts, ...(ob4 ? { box: [Math.min(ob4[0], ob4[2]), Math.min(ob4[1], ob4[3]), Math.max(ob4[0], ob4[2]), Math.max(ob4[1], ob4[3])] as [number, number, number, number] } : {}) } : null
   const rd = m.rad && typeof m.rad === 'object' ? m.rad : null
-  const rad: AreaRad | null = rd ? { x: num(rd.x, 0, 1) ?? 0.5, y: num(rd.y, 0, 1) ?? 0.5, r: num(rd.r, 0.01, 1) ?? 0.2, feather: num(rd.feather, 0, 100) ?? 60, ...(num(rd.e, 1, 8) ? { e: num(rd.e, 1, 8), a: num(rd.a, -180, 180) ?? 0 } : {}) } : null
+  const rad: AreaRad | null = rd ? { x: num(rd.x, 0, 1) ?? 0.5, y: num(rd.y, 0, 1) ?? 0.5, r: num(rd.r, 0.01, 1) ?? 0.2, feather: num(rd.feather, 0, 100) ?? 60, ...(num(rd.e, 1, 8) ? { e: num(rd.e, 1, 8), a: num(rd.a, -180, 180) ?? 0 } : {}), ...(num(rd.match, 1, 100) && Array.isArray(rd.mc) && rd.mc.length === 3 ? { match: num(rd.match, 1, 100), mc: rd.mc.map((v: unknown) => num(v, 0, 64) ?? 0) as [number, number, number] } : {}), ...(rd.edges === true ? { edges: true } : {}) } : null
   // a combined area: each area it was made from, as its own mask (unioned before this one's taps and brushing)
   const parts = depth < 2 && Array.isArray(m.parts) ? (m.parts as unknown[]).filter((q): q is Record<string, unknown> => !!q && typeof q === 'object').slice(0, MAX_AREA_PARTS).map((q): AreaPart => ({ ...sanMask(q, depth + 1), ...(q.invert === true ? { invert: true } : {}), ...(op(q.op) && q.op !== 'add' ? { op: q.op as MaskOp } : {}), ...(q.off === true ? { off: true as const } : {}) })) : []
   const ops: Partial<Record<MaskComponent, MaskOp>> = {}
@@ -579,6 +582,11 @@ export function sanitize(r: unknown): Recipe {
     }
     if (Object.keys(q).length) out.lens = q
   }
+  const tr = x.video?.trim
+  if (Array.isArray(tr) && typeof tr[0] === 'number' && typeof tr[1] === 'number' && Number.isFinite(tr[0]) && Number.isFinite(tr[1])) {
+    const a = Math.max(0, tr[0]), b = Math.max(0, tr[1])
+    if (a < b) out.video = { trim: [a, b] }
+  }
   if (x.pipeline === 2) out.pipeline = 2
   if (typeof x.reason === 'string' && x.reason.trim()) out.reason = x.reason.trim().slice(0, 400)
   return out
@@ -626,7 +634,7 @@ export function autoSource(sp: { x: number; y: number; r: number }): { sx: numbe
 
 /** The look of a recipe without the per-photo corrections (exposure, white balance) or retouching. Presets store this. */
 export function lookOf(r: Recipe): Recipe {
-  const { exposure: _e, temp: _t, tint: _n, local: _l, spots: _s, strokes: _k, reason: _r, pipeline: _p, geometry: _g, lens: _ln, denoise: _d, ...look } = r
+  const { exposure: _e, temp: _t, tint: _n, local: _l, spots: _s, strokes: _k, reason: _r, pipeline: _p, geometry: _g, lens: _ln, denoise: _d, video: _v, ...look } = r
   return look
 }
 
@@ -662,6 +670,7 @@ export function withLook(current: Recipe, look: Recipe, wb: { temp?: number; tin
     geometry: current.geometry,
     lens: current.lens,
     denoise: current.denoise,
+    video: current.video,
     pipeline: current.pipeline
   }
   return sanitize({ ...lookOf(look), ...keep })
@@ -2024,8 +2033,10 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
   }
   // a radial, drawn as radialMask draws one (an oval: r across, e times that along angle a)
   if (m.rad) {
-    const dst = begin(ops.rad)
-    const { x: rx, y: ry, r, feather = 60, e = 1, a = 0 } = m.rad, R = Math.max(0.5, r * long), E = Math.max(1, e), f = feather / 100
+    const out = begin(ops.rad)
+    const { x: rx, y: ry, r, feather = 60, e = 1, a = 0, match, mc, edges } = m.rad, R = Math.max(0.5, r * long), E = Math.max(1, e), f = feather / 100
+    // match colour / stop at edges: the radial is drawn into its own field first, then cut by them (recomputed from its own centre)
+    const mt = match && mc ? match : 0, dst = mt || edges ? new Float32Array(n) : out
     const ca = Math.cos((a * Math.PI) / 180), sa = Math.sin((a * Math.PI) / 180)
     // (only the oval's box can be above 0: outside it d > 1, so nothing is drawn there either way)
     const hx = Math.hypot(R * E * ca, R * sa) + 1, hy = Math.hypot(R * E * sa, R * ca) + 1
@@ -2036,7 +2047,41 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
         const k = f > 0 ? 1 - smooth(1 - f, 1, d) : d <= 1 ? 1 : 0
         if (k > dst[y * w + x]) dst[y * w + x] = k
       }
-    finish(dst, ops.rad)
+    if (dst !== out) {
+      const open = new Uint8Array(n), s = matchSigma(mt || 0), t = mc ? mc.map((c) => Math.sqrt(Math.max(0, c))) : [0, 0, 0]
+      for (let j = 0; j < n; j++) {
+        if (dst[j] <= 0) continue
+        if (mt) {
+          const dr = Math.sqrt(clamp01(g.rgb[j * 3])) - t[0], dg = Math.sqrt(clamp01(g.rgb[j * 3 + 1])) - t[1], db = Math.sqrt(clamp01(g.rgb[j * 3 + 2])) - t[2]
+          dst[j] *= Math.exp(-(dr * dr + dg * dg + db * db) / (2 * s * s))
+        }
+        open[j] = dst[j] > 0.02 ? 1 : 0
+      }
+      if (edges) {
+        // flood from the centre over the open cells, never across a step above EDGE_STEP, softened by a [1 2 1] blur each way
+        const reach = new Float32Array(n), q = new Int32Array(n)
+        const seed = Math.min(h - 1, Math.max(0, Math.floor(ry * h))) * w + Math.min(w - 1, Math.max(0, Math.floor(rx * w)))
+        let head = 0, tail = 0
+        q[tail++] = seed
+        reach[seed] = open[seed]
+        while (head < tail) {
+          const c = q[head++], x = c % w
+          for (const b of [x > 0 ? c - 1 : -1, x < w - 1 ? c + 1 : -1, c - w, c + w]) {
+            if (b < 0 || b >= n || reach[b] || !open[b] || step(c, b) > EDGE_STEP) continue
+            reach[b] = 1
+            q[tail++] = b
+          }
+        }
+        const tmp = new Float32Array(n)
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) tmp[y * w + x] = (reach[y * w + Math.max(0, x - 1)] + 2 * reach[y * w + x] + reach[y * w + Math.min(w - 1, x + 1)]) / 4
+        for (let y = 0; y < h; y++)
+          for (let x = 0; x < w; x++) reach[y * w + x] = (tmp[Math.max(0, y - 1) * w + x] + 2 * tmp[y * w + x] + tmp[Math.min(h - 1, y + 1) * w + x]) / 4
+        for (let j = 0; j < n; j++) dst[j] *= reach[j]
+      }
+      for (let j = 0; j < n; j++) if (dst[j] > out[j]) out[j] = dst[j]
+    }
+    finish(out, ops.rad)
   }
   // brushing: a soft disc stamped along each path (about three stamps per radius), cells in the grid's own pixels. A smart
   // stroke (adding or erasing) keeps to colours like where it began (`smart`) and/or to what its path reaches without

@@ -30,6 +30,14 @@ export function aiMemoryNeeded(w: number, h: number): number {
 }
 
 /**
+ * Peak memory of AI Denoise's photo model (SCUNet) for a picture of `w` x `h`: the full-size decode (6 B/px), the copy handed to
+ * the worker (6), the result (6) and the copy kept by the page (6), plus the model weights and runtime.
+ */
+export function photoMemoryNeeded(w: number, h: number): number {
+  return w * h * 24 + 2e8
+}
+
+/**
  * Longest edge (pixels) of a full-detail zoom region: 2048 on phones and touch devices, 4096 on desktops, and never more
  * than the viewport needs (its longer side in device pixels, with a little room for the browser's smooth scaling).
  */
