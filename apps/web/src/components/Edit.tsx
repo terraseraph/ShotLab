@@ -9,8 +9,9 @@ import { Slider } from './edit/Slider'
 import { Eye, type EyeState } from './edit/Eye'
 import { ChipDial, type DialParam } from './edit/Dial'
 import { Assistant, type AssistantHandle, type Chip, type Turn } from './edit/Assistant'
-import { LooksPanel, withVignette, type AiLook, type WB } from './edit/LooksPanel'
-import { LOOKS, TONES, type Tone } from '@shared/looks'
+import { HScroll } from './edit/HScroll'
+import { LooksPanel, POP_KEY, withVignette, type AiLook, type WB } from './edit/LooksPanel'
+import { LOOKS, TONES, withPop, type Tone } from '@shared/looks'
 import { DEFAULT_KIND, EditsPanel, SaveKind, type PresetKind } from './edit/EditsPanel'
 import { RetouchOverlay, RetouchPanel, setSlot, shapesOf, slotOf, type Adding, type Brush, type MaskItem, type Sel } from './edit/Retouch'
 import { segmentPhoto } from '../lab/segment'
@@ -31,8 +32,10 @@ import { AiDenoise, useDenoiseChip } from './edit/AiDenoise'
 // ShotLab: phone adjustment area and touch gestures
 import { MobileAdjust, MobileLocal, localTool } from './edit/MobileTools'
 import { Stars } from './edit/Stars'
+import { FLARE_AT } from '@shared/grade'
+import { CurveGraph, FlareHandle, GradeWheel, MfChips } from './edit/StackBits'
 import { MenuStack, StackTools, STACK_HUE, type StackLevel, type StackTool } from './edit/MenuStack'
-import { IM_GROUPS, ImBottom, ImDrawer, ImEdits, ImGestureTip, ImStrip, SLIDER_GROUPS, type ImGroupId, type SliderPos } from './edit/Immersive'
+import { IM_GROUPS, ImBottom, ImDrawer, ImHistory, ImGestureTip, ImStrip, SLIDER_GROUPS, fmtP, type HistoryItem, type ImGroupId, type SliderPos } from './edit/Immersive'
 import { useTouchGestures } from './edit/Touch'
 import { SwipeList } from './edit/SwipeList'
 import { FullscreenButton } from '../Fullscreen'
@@ -115,7 +118,11 @@ const PIN_KEY = 'shotdrop.edit.pinOutlines'
 const PHONE_UI_KEY = 'shotlab.edit.phoneEditor'
 const SLIDER_POS_KEY = 'shotlab.edit.sliderPos'
 const ADJ_TAB_KEY = 'shotlab.edit.adjustTab'
-type SliderGroup = 'light' | 'colour' | 'detail' | 'effects'
+/** What the LOOK level (new phone editor) edits: the photo's look, or one area's look (stage 3 reuses the level for areas). */
+type LookTarget = { kind: 'photo' } | { kind: 'area'; i: number }
+type SliderGroup = 'light' | 'colour' | 'detail' | 'effects' | 'curve'
+const CURVE_ICON = 'M4 20C11 20 9 4 20 4'
+const CURVE_CH = [{ id: 'curve' as const, label: 'RGB', color: '#e9e9ef' }, { id: 'curveR' as const, label: 'R', color: '#ff5a5f' }, { id: 'curveG' as const, label: 'G', color: '#3ecf7a' }, { id: 'curveB' as const, label: 'B', color: '#6aa8ff' }]
 const SWIPE_KEY = 'shotlab.edit.swipeUsed'
 const TIP_KEY = 'shotlab.edit.gestureTipShown'
 const IM_HIST_KEY = 'shotlab.edit.imHistogram'
@@ -192,6 +199,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       return 100
     }
   })
+  // ShotLab: Colour pop 0..100 (50 = normal), remembered; the LOOK level's value and the Looks sheet's thumbnails.
+  const [pop, setPopState] = useState(() => {
+    try {
+      const v = Number(localStorage.getItem(POP_KEY))
+      return localStorage.getItem(POP_KEY) === null || !Number.isFinite(v) ? 50 : Math.min(100, Math.max(0, v))
+    } catch {
+      return 50
+    }
+  })
   // White balance bookkeeping for looks: the photo's corrected WB, the applied look's shift, and the colour (tone) shift.
   const [wb, setWb] = useState<WB>({ temp: 0, tint: 0 })
   const [lookShift, setLookShift] = useState<WB>({ temp: 0, tint: 0 })
@@ -238,9 +254,19 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // The stacked menu: at the EDIT root (nothing chosen: no strip, no dial) or inside a level (Adjust tab = imGroup; Crop's
   // Perspective / Lens levels = cropSeg). The Adjust tab is remembered.
   const [imRoot, setImRoot] = useState(true)
-  const [adjTab, setAdjTab] = useState<SliderGroup>(() => { const v = store.get(ADJ_TAB_KEY, 'light'); return v === 'colour' || v === 'detail' || v === 'effects' ? v : 'light' })
-  const [imSel, setImSel] = useState<Record<SliderGroup, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow' })
+  const [adjTab, setAdjTab] = useState<SliderGroup>(() => { const v = store.get(ADJ_TAB_KEY, 'light'); return v === 'colour' || v === 'detail' || v === 'effects' || v === 'curve' ? v : 'light' })
+  const [imSel, setImSel] = useState<Record<SliderGroup, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow', curve: 'pShadows' })
+  // Colour's Mixer and Grade levels (which one is open, its channel / range), the Curve tab's channel and whether its graph is being dragged, AI Denoise's note
+  const [adjSub, setAdjSub] = useState<null | 'mixer' | 'grade'>(null)
+  const [mixCh, setMixCh] = useState<'h' | 's' | 'l'>('s')
+  const [gradeW, setGradeW] = useState<'shadows' | 'midtones' | 'highlights' | 'global'>('shadows')
+  const [curveCh, setCurveCh] = useState<'curve' | 'curveR' | 'curveG' | 'curveB'>('curve')
+  const [curveDrag, setCurveDrag] = useState(false)
+  const [aiPanel, setAiPanel] = useState(false)
   // Crop group (phone editor): which of Crop | Perspective | Lens the strip shows, and the chosen setting in each
+  const [lookSel, setLookSel] = useState('strength')
+  const [lookNaming, setLookNaming] = useState<string | null>(null)
+  const [imAsk, setImAsk] = useState(false)
   const [cropSeg, setCropSeg] = useState<CropSeg>('crop')
   const [cropSel, setCropSel] = useState<Record<CropSeg, string>>({ crop: 'straighten', persp: 'pv', lens: 'ldist' })
   const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai' | 'colour' | 'export' | 'areas' | 'newarea' | 'arealook' | 'layers'>(null)
@@ -248,6 +274,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'right'); return v === 'center' || v === 'left' ? v : 'right' })
   const [imSliding, setImSliding] = useState(false)
   const [imMore, setImMore] = useState(false)
+  useEffect(() => { if (!imMore) setImAsk(false) }, [imMore])
   // A tap on the photo dims the strip and the Edits button; choosing a group or a setting brings them back.
   const [imDim, setImDim] = useState(false)
   // The zoom minimap shows while zooming or panning and fades a moment after (the new phone editor: less clutter).
@@ -398,6 +425,17 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const beforePreset = useRef<Recipe | null>(null)
   /** The applied full preset brought its own local edits (so taking it off restores the photo's). */
   const presetLocal = useRef(false)
+  /** The one Reset all (⋯ menu, after its confirm): the recipe and everything that shadows it. */
+  const resetEverything = (): void => {
+    update(() => ({}))
+    resetLook({})
+    offVals.current = {}
+    areaOff.current = {}
+    setSel(null)
+    setImAsk(false)
+    setImMore(false)
+    setImRoot(true)
+  }
   const resetLook = (r: Recipe): void => {
     setAppliedFull(false)
     beforePreset.current = null
@@ -858,7 +896,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       num('fringe', 'Fringe', 0, 100),
       { key: 'vignette', label: 'Vignette', value: recipe.vignette?.amount ?? 0, min: -100, max: 100, onChange: (v) => setVignette({ amount: v }), eye: eyeFor(7, 0, 'vignette') },
       { key: 'midpoint', label: 'Midpoint', value: recipe.vignette?.midpoint ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ midpoint: v }) },
-      { key: 'feather', label: 'Feather', value: recipe.vignette?.feather ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ feather: v }) },
+      { key: 'feather', label: 'Vignette feather', value: recipe.vignette?.feather ?? 50, min: 0, max: 100, reset: 50, onChange: (v) => setVignette({ feather: v }) },
       { key: 'grain', label: 'Grain', value: recipe.grain?.amount ?? 0, min: 0, max: 100, onChange: (v) => setGrain({ amount: v }) },
       ...(recipe.grain
         ? [
@@ -893,15 +931,51 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const areaBuilding = areasOn && (adding === 'select' || adding === 'paint' || adding === 'erase' || adding === 'mrad' || adding === 'mgrad' || adding === 'mseg' || adding === 'mrange' || adding === 'mobj' || adding === 'mhand')
   const imOff = (): Record<string, number> => (areaI !== null ? (areaOff.current[areaI] ??= {}) : offVals.current)
   const imWrap = (p: DialParam): DialParam => ({ ...p, onChange: (v) => { delete imOff()[p.key]; p.onChange(v) } })
+  // Colour > Mixer: the 8 bands of the chosen channel; Colour > Grade: the chosen range's Hue, Amount and Lum, and Balance
+  const mixTrack = (b: HslBand): string => {
+    const c = HSL_CENTERS[b]
+    return mixCh === 'h' ? `linear-gradient(90deg, ${hue(c - 30)}, ${hue(c)}, ${hue(c + 30)})` : mixCh === 's' ? `linear-gradient(90deg, ${hue(c, 0)}, ${hue(c, 90)})` : `linear-gradient(90deg, ${hue(c, 60, 15)}, ${hue(c, 60, 50)}, ${hue(c, 60, 85)})`
+  }
+  const mixList: DialParam[] = HSL_BANDS.map((b) => ({ key: b, label: BAND_LABEL[b], value: recipe.hsl?.[b]?.[mixCh] ?? 0, min: -100, max: 100, track: mixTrack(b), onChange: (v: number) => setHsl(b, mixCh, v), eye: eyeFor(1, HSL_CENTERS[b], `${BAND_LABEL[b].toLowerCase()} (mixer)`) }))
+  const gWheel = recipe.grade?.[gradeW]
+  const setGW = (p: Partial<Wheel>): void => update((r) => ({ ...r, grade: { ...r.grade, [gradeW]: { hue: 30, sat: 0, ...r.grade?.[gradeW], ...p } } }))
+  const gradeList: DialParam[] = [
+    { key: 'hue', label: 'Hue', value: gWheel?.hue ?? 30, min: 0, max: 360, reset: 30, track: 'linear-gradient(90deg,hsl(0 70% 50%),hsl(60 70% 50%),hsl(120 70% 50%),hsl(180 70% 50%),hsl(240 70% 50%),hsl(300 70% 50%),hsl(360 70% 50%))', fmt: (v: number) => `${Math.round(v)}°`, onChange: (v: number) => setGW({ hue: v }), eye: gradeW === 'global' ? undefined : eyeFor(gradeW === 'shadows' ? 2 : gradeW === 'midtones' ? 3 : 4, 0, `${gradeW} (grade)`) },
+    { key: 'gAmount', label: 'Amount', value: gWheel?.sat ?? 0, min: 0, max: 100, onChange: (v: number) => setGW({ sat: v }) },
+    { key: 'gLum', label: 'Lum', value: gWheel?.lum ?? 0, min: -100, max: 100, onChange: (v: number) => setGW({ lum: v }) },
+    { key: 'balance', label: 'Balance', value: recipe.grade?.balance ?? 0, min: -100, max: 100, onChange: (v: number) => update((r) => ({ ...r, grade: { ...r.grade, balance: v } })) }
+  ]
+  // Curve tab: the parametric regions (shadows to highlights) on top of the points
+  const paraP: DialParam[] = (['shadows', 'darks', 'lights', 'highlights'] as const).map((k) => ({
+    key: `p${k[0]!.toUpperCase()}${k.slice(1)}`, label: k[0]!.toUpperCase() + k.slice(1), value: recipe.curvePara?.[k] ?? 0, min: -100, max: 100,
+    onChange: (v: number) => update((r) => {
+      const p = { ...r.curvePara, [k]: v }
+      for (const q of Object.keys(p) as (keyof typeof p)[]) if (!p[q]) delete p[q]
+      const n = { ...r }
+      if (Object.keys(p).length) n.curvePara = p
+      else delete n.curvePara
+      return n
+    })
+  }))
+  // Effects: Flare (its Size only while it's on; the source is a dot on the photo)
+  const flareP: DialParam[] = [
+    num('flare', 'Flare', 0, 100),
+    ...(recipe.flare ? [{ key: 'flareSize', label: 'Flare size', value: recipe.flareSize ?? 50, min: 0, max: 100, reset: 50, sub: true, onChange: (v: number) => update((r) => ({ ...r, flareSize: v })) }] : [])
+  ]
+  // Detail: AI Denoise's Amount, only while it's on
+  const aiP: DialParam[] = denoiseChip?.on ? [{ key: 'aiDn', label: 'AI amount', value: recipe.denoise?.ai ?? 50, min: 1, max: 100, reset: 50, onChange: (v: number) => update((r) => ({ ...r, denoise: { ...r.denoise, ai: Math.max(1, v) } })) }] : []
   const imWhole: Record<SliderGroup, DialParam[]> = {
     light: params.light.map(imWrap),
     colour: params.colour.map(imWrap),
-    detail: params.detail.filter((p) => ['sharpen', 'sharpenMask', 'texture', 'clarity', 'dehaze', 'nrLuma', 'nrColor'].includes(p.key)).map(imWrap),
+    detail: [...params.detail.filter((p) => ['sharpen', 'sharpenMask', 'texture', 'clarity', 'dehaze', 'nrLuma', 'nrColor'].includes(p.key)), ...aiP].map(imWrap),
+    curve: paraP.map(imWrap),
     // Vignette's Midpoint and Feather only while there is a vignette, grouped under it (like Tonal focus's two).
     effects: [
       ...params.detail.filter((p) => ['glow', 'halation', 'fringe', 'vignette', 'grain', 'grainSize', 'grainRough'].includes(p.key)),
       ...(recipe.vignette?.amount ? params.detail.filter((p) => p.key === 'midpoint' || p.key === 'feather').map((p) => ({ ...p, sub: true })) : []),
-      ...focusParams
+      ...flareP,
+      // Tonal focus itself is a setting (chips on the card); its two values only while it's on
+      ...focusParams.filter((p) => p.key !== 'focus').map((p) => ({ ...p, sub: false, label: p.key === 'focusDarken' ? 'Focus darken' : 'Focus grey', eye: p.key === 'focusDarken' && fr ? eyeFor(FOCUS_MODE[fr.range], 0, `${fr.range} (focus)`) : undefined }))
     ].map(imWrap)
   }
   // Every area setting's eye shows the area itself in red (what any of them affects); not for a hidden area.
@@ -928,21 +1002,40 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       .flatMap((k) => areaAll.filter((p) => p.key === k))
       .filter((p) => p.key !== 'hue' || recipe.local?.[areaI ?? 0]?.colour)
       .map((p) => imWrap({ ...p, ...(p.key === 'hue' || p.key === 'angle' ? { sub: true } : {}), ...(areaEye ? { eye: areaEye } : {}) }))
-  const imParams: Record<SliderGroup, DialParam[]> =
+  const imParams0: Record<SliderGroup, DialParam[]> =
     areaI !== null
-      ? { light: areaGroup(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks']), colour: areaGroup(['temp', 'tint', 'vibrance', 'saturation', 'wash', 'hue', 'match']), detail: areaGroup(['sharpen', 'texture', 'clarity', 'dehaze', 'blur']), effects: areaGroup(['size', 'sens', 'feather', 'stretch', 'angle']) }
+      ? { light: areaGroup(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks']), colour: areaGroup(['temp', 'tint', 'vibrance', 'saturation', 'wash', 'hue', 'match']), detail: areaGroup(['sharpen', 'texture', 'clarity', 'dehaze', 'blur']), effects: areaGroup(['size', 'sens', 'feather', 'stretch', 'angle']), curve: [] }
       : areaMode
-        ? { light: [], colour: [], detail: [], effects: [] }
+        ? { light: [], colour: [], detail: [], effects: [], curve: [] }
         : imWhole
+  // inside Mixer or Grade the Colour group's list is that level's values
+  const sub = adjSub && imGroup === 'colour' && !areaMode ? adjSub : null
+  const imParams: Record<SliderGroup, DialParam[]> = sub ? { ...imParams0, colour: sub === 'mixer' ? mixList : gradeList } : imParams0
   const isSliderGroup = (g: ImGroupId): g is SliderGroup => (SLIDER_GROUPS as string[]).includes(g)
   const imSelOf = (g: SliderGroup): string => (imParams[g].some((p) => p.key === imSel[g]) ? imSel[g] : imParams[g][0]?.key ?? '')
   const atRoot = im && imRoot && !areaMode
   const imCurP = !atRoot && isSliderGroup(imGroup) ? imParams[imGroup].find((p) => p.key === imSelOf(imGroup)) ?? null : null
   const cropList = im && imGroup === 'crop' && !atRoot && work ? cropParams(cropSeg, work.width, work.height, recipe, update) : []
   const cropCur = cropList.find((p) => p.key === cropSel[cropSeg]) ?? cropList[0] ?? null
+  // LOOK level: Strength, Pop and Vignette as values. A full preset has none of them (it is the whole edit).
+  const lookParams = (t: LookTarget): DialParam[] => {
+    const pct = (v: number): string => `${Math.round(v)}%`
+    if (t.kind === 'area') {
+      const cur = recipe.local?.[t.i]?.look
+      return cur ? [{ key: 'strength', label: 'Strength', value: cur.k, min: 0, max: 100, reset: 100, fmt: pct, onChange: (k) => update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === t.i && l.look ? { ...l, look: { ...l.look, k } } : l)) })) }] : []
+    }
+    if (!applied || applied === 'natural' || appliedFull) return []
+    return [
+      { key: 'strength', label: 'Strength', value: strength, min: 0, max: 100, reset: 100, fmt: pct, onChange: (v) => applyStrength(v) },
+      ...(LOOKS.some((l) => l.id === applied) ? [{ key: 'pop', label: 'Pop', value: pop, min: 0, max: 100, reset: 50, fmt: (v: number) => (v === 0 ? 'Off' : v === 50 ? 'Normal' : `${Math.round(v)}`), onChange: (v: number) => setPop(v) }] : []),
+      ...(lookRec.vignette ? [{ key: 'vignette', label: 'Vignette', value: lookVig, min: 0, max: 100, reset: 100, fmt: (v: number) => (v === 0 ? 'Off' : pct(v)), onChange: (v: number) => applyLookVig(v) }] : [])
+    ]
+  }
+  const lookList = im && imGroup === 'looks' && !atRoot && !areaMode ? lookParams({ kind: 'photo' }) : []
+  const lookCur = lookList.find((p) => p.key === lookSel) ?? lookList[0] ?? null
   /** A second tap on the chosen setting: off (back to its reset value), and on again (to the value it had). */
   const imToggle = (key: string): void => {
-    const raw = (areaI !== null ? areaAll : [...params.light, ...params.colour, ...params.detail]).find((p) => p.key === key)
+    const raw = (areaI !== null ? areaAll : [...params.light, ...params.colour, ...params.detail, ...paraP, ...flareP, ...aiP]).find((p) => p.key === key)
     if (!raw) return
     const r = raw.reset ?? 0, off = imOff()
     if (raw.value !== r) {
@@ -1060,6 +1153,36 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     const s = scaleLook(l, strength / 100)
     setLookShift({ temp: s.temp ?? 0, tint: s.tint ?? 0 })
     update((r) => withLook(r, lookWith(l, strength / 100, tone), wb))
+  }
+  /** Colour pop: built-in looks keep their character but accent colours stay vivid; live on the applied look. */
+  const setPop = (v: number): void => {
+    setPopState(v)
+    try {
+      localStorage.setItem(POP_KEY, String(v))
+    } catch {
+      /* not remembered */
+    }
+    const l = LOOKS.find((x) => x.id === applied)
+    if (l && !appliedFull) relook(withPop(l.recipe, l.group, v / 50))
+  }
+  /** The LOOK level's Reset this: Strength 100%, Pop normal, Vignette 100% (the look itself stays). */
+  const resetLookValues = (): void => {
+    const l = LOOKS.find((x) => x.id === applied)
+    const rec = l ? withPop(l.recipe, l.group, 1) : lookRec
+    try {
+      localStorage.setItem(POP_KEY, '50')
+      localStorage.setItem('shotlab.edit.lookVignette', '100')
+    } catch {
+      /* not remembered */
+    }
+    setPopState(50)
+    setLookVig(100)
+    setStrength(100)
+    setLookRec(rec)
+    const sh = scaleLook(rec, 1)
+    setLookShift({ temp: sh.temp ?? 0, tint: sh.tint ?? 0 })
+    delete offVals.current.look
+    update((r) => withLook(r, lookWith(rec, 1, tone, 100), wb))
   }
   /** Same for colour: clicking the chosen colour again goes back to the corrected white balance. */
   const applyTone = (t: Tone, force = false): void => {
@@ -1660,6 +1783,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         // Retouch: a swipe on the photo adjusts the selected spot, local or stroke (not while placing or painting).
         if (g === 'retouch') return !adding && imLocal.params.length ? { params: imLocal.params, sel: imLocalP?.key ?? '', setSel: setLocalParam } : null
         if (g === 'crop') return cropCur && !areaMode ? { params: cropList, sel: cropCur.key, setSel: (k) => setCropSel((c) => ({ ...c, [cropSeg]: k })) } : null
+        if (g === 'looks') return lookCur && !areaMode ? { params: lookList, sel: lookCur.key, setSel: setLookSel } : null
         if (!isSliderGroup(g) || !imParams[g].length) return null
         return { params: imParams[g], sel: imSelOf(g), setSel: (k) => (setShow(null), setImSel((s) => ({ ...s, [g]: k }))) }
       }
@@ -2655,10 +2779,16 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           tone={tone.id}
           onTone={(x) => applyTone(x)}
           onPreview={setHoverLook}
-          onApply={applyLook}
+          onApply={(id, l, full) => {
+            applyLook(id, l, full)
+            // new phone editor: picking a look closes the sheet and opens its LOOK level
+            if (im && imDrawer === 'looks' && id !== applied && id !== 'natural') (setImDrawer(null), goLook())
+          }}
+          pop={pop}
+          onPop={setPop}
+          browse={im}
           strength={strength}
           onStrength={appliedFull ? undefined : applyStrength}
-          onRelook={appliedFull ? undefined : relook}
           vignette={lookVig}
           onVignette={appliedFull || !lookRec.vignette ? undefined : applyLookVig}
           onSuggest={(t) => void runLooks(t)}
@@ -2800,8 +2930,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   )
 
   // ShotLab: the new phone editor's bottom panel and drawer
-  const groupName: Record<SliderGroup, string> = { light: 'Light', colour: 'Colour', detail: 'Detail', effects: 'Effects' }
-  const imAll = (Object.keys(imWhole) as SliderGroup[]).flatMap((g) => imWhole[g].map((p) => ({ group: groupName[g], p })))
+  const groupName: Record<SliderGroup, string> = { light: 'Light', colour: 'Colour', detail: 'Detail', effects: 'Effects', curve: 'Curve' }
+  const imAll = [...(Object.keys(imWhole) as SliderGroup[]).flatMap((g) => imWhole[g].map((p) => ({ group: groupName[g], p }))), ...(fr ? [{ group: groupName.effects, p: focusParams[0]! }] : [])]
   const imEditCount = imAll.filter(({ p }) => p.value !== (p.reset ?? 0)).length + (recipe.local ?? []).filter((l) => areaEdits(l)).length + (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) + (applied && applied !== 'natural' ? 1 : 0)
   // Retouch: the tools and the selected item's actions sit above the slider; its settings go in the strip.
   const imTop = areaMode && areaBuilding ? (
@@ -2872,48 +3002,178 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     toast(n === 'center' ? 'Slider across the bottom' : `Slider in the ${n} corner`)
   }
   // ---- the stacked menu (new phone editor, whole-photo mode): EDIT root > Adjust (tabs) / Retouch / Crop > Perspective / Lens
-  const goRoot = (): void => (setShow(null), setImRoot(true))
-  const goAdjust = (tab: SliderGroup = adjTab): void => (setShow(null), setImRoot(false), setImGroup(tab))
+  const goRoot = (): void => (setShow(null), setAdjSub(null), setImRoot(true))
+  const goAdjust = (tab: SliderGroup = adjTab): void => (setShow(null), setAdjSub(null), setImRoot(false), setImGroup(tab))
   const pickTab = (g: SliderGroup): void => (setShow(null), setAdjTab(g), store.set(ADJ_TAB_KEY, g), setImGroup(g))
   const goRetouch = (): void => (setShow(null), setImRoot(false), setImGroup('retouch'))
+  const goLook = (): void => (setShow(null), setImRoot(false), setImGroup('looks'), setLookSel('strength'), setLookNaming(null))
   const goCrop = (): void => (setShow(null), setImRoot(false), setImGroup('crop'), setCropSeg('crop'))
   const adjChanged = (g: SliderGroup): boolean => imParams[g].some((p) => p.value !== (p.reset ?? 0))
   const resetAll = (ps: DialParam[]) => (): void => ps.forEach((p) => p.value !== (p.reset ?? 0) && p.onChange(p.reset ?? 0))
-  const icon = (id: ImGroupId): string => IM_GROUPS.find((g) => g.id === id)!.icon
+  // Reset this (an Adjust tab): everything the tab holds, including the settings behind the values (grain, tonal focus,
+  // noise and its AI, masking, flare). Done on the recipe, not value by value, so a sub-value can't bring its parent back.
+  const TAB_KEYS: Record<SliderGroup, (keyof Recipe)[]> = {
+    light: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'],
+    colour: ['temp', 'tint', 'vibrance', 'saturation', 'hsl', 'grade'],
+    detail: ['sharpen', 'sharpenMask', 'texture', 'dehaze', 'clarity', 'denoise'],
+    effects: ['glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY', 'flareSize', 'vignette', 'grain', 'focus'],
+    curve: ['curve', 'curveR', 'curveG', 'curveB', 'curvePara']
+  }
+  const resetTab = (g: SliderGroup): void => {
+    update((r) => {
+      const n = { ...r }
+      for (const k of TAB_KEYS[g]) delete n[k]
+      return n
+    })
+    if (g === 'colour') resetLook({})
+    for (const k of Object.keys(offVals.current)) if (imWhole[g].some((p) => p.key === k)) delete offVals.current[k]
+    bumpOff((n) => n + 1)
+  }
+  const tabChanged = (g: SliderGroup): boolean => TAB_KEYS[g].some((k) => recipe[k] !== undefined) || adjChanged(g)
+  // Reset this (CROP): rotate, flip, straighten, crop and aspect; Perspective and Lens have their own.
+  const rg = recipe.geometry
+  const cropChanged = !!(rg && (rg.rot || rg.flipH || rg.flipV || rg.angle || rg.crop || rg.aspect))
+  const resetCrop = (): void =>
+    update((r) => {
+      const n = { ...r }
+      const g = r.geometry
+      if (g?.persp) n.geometry = { persp: g.persp, ...(g.constrain !== undefined ? { constrain: g.constrain } : {}) }
+      else delete n.geometry
+      return n
+    })
+  const icon = (id: ImGroupId): string => (id === 'curve' ? CURVE_ICON : IM_GROUPS.find((g) => g.id === id)!.icon)
   const rootTools: StackTool[] = [
     { key: 'looks', label: 'Looks', icon: icon('looks'), onClick: () => setImDrawer('looks'), sheet: true, has: !!(applied && applied !== 'natural') },
     { key: 'adjust', label: 'Adjust', icon: icon('detail'), onClick: () => goAdjust(), opens: true, has: (SLIDER_GROUPS as SliderGroup[]).some(adjChanged) },
     { key: 'areas', label: 'Areas', icon: 'M5 3l14 8-6 2-2 6z', onClick: () => setScope(true), opens: true, has: nAreas > 0 },
     { key: 'retouch', label: 'Retouch', icon: icon('retouch'), onClick: goRetouch, opens: true, has: (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) > 0 },
     { key: 'crop', label: 'Crop', icon: icon('crop'), onClick: goCrop, opens: true, has: changed.crop > 0 },
-    { key: 'ai', label: 'Auto', icon: icon('ai'), onClick: () => setImDrawer('ai'), sheet: true }
+    { key: 'ai', label: 'Auto', icon: icon('ai'), onClick: () => setImDrawer('ai'), sheet: true },
+    { key: 'edits', label: 'Edits', icon: 'M4 6h16M4 12h16M4 18h10', onClick: () => setImDrawer('edits'), sheet: true, has: imEditCount > 0 }
   ]
-  const lead = imGroup === 'retouch' ? 'retouch' : imGroup === 'crop' ? 'crop' : 'adjust'
+  const lead = imGroup === 'looks' ? 'looks' : imGroup === 'retouch' ? 'retouch' : imGroup === 'crop' ? 'crop' : 'adjust'
   const cw = work?.width ?? 0, ch = work?.height ?? 0
   const constrain = cropConstrainTool(cw, ch, recipe, update)
   const persp = cropParams('persp', cw, ch, recipe, update), lens = cropParams('lens', cw, ch, recipe, update)
-  const straight = cropParams('crop', cw, ch, recipe, update)
   const lvEdit: StackLevel = { id: 'edit', label: 'Edit', color: STACK_HUE.edit, card: <StackTools tools={rootTools} label="Edit menu" />, minis: rootTools.map((t) => ({ key: t.key, icon: t.icon, lit: !atRoot && t.key === lead })), onBack: goRoot }
   const lvAdjust: StackLevel = {
     id: 'adjust', label: 'Adjust', color: STACK_HUE.adjust, onBack: () => goAdjust(),
-    reset: isSliderGroup(imGroup) && adjChanged(imGroup) ? resetAll(imParams[imGroup]) : undefined,
+    reset: isSliderGroup(imGroup) && tabChanged(imGroup) ? () => resetTab(imGroup) : undefined,
     minis: (SLIDER_GROUPS as SliderGroup[]).map((g) => ({ key: g, icon: icon(g), lit: g === imGroup })),
     card: (
-      <div className="mf-tabs" role="tablist" aria-label="Adjust">
+      <>
+        <div className="mf-tabs" role="tablist" aria-label="Adjust">
         {(SLIDER_GROUPS as SliderGroup[]).map((g) => (
           <button key={g} role="tab" aria-selected={g === imGroup} className={g === imGroup ? 'on' : ''} onClick={() => pickTab(g)}>
             {g === imGroup && <motion.span layoutId="mf-tab-hl" className="hl" transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.18 }} />}
             <span className="t">{groupName[g]}</span>
-            {adjChanged(g) && <i className="dot" />}
+            {tabChanged(g) && <i className="dot" />}
           </button>
         ))}
-      </div>
+        </div>
+        {imGroup === 'colour' && (
+          <div className="mf-links">
+            <button className="mf-link" style={{ ['--c' as string]: STACK_HUE.mixer }} onClick={() => (setShow(null), setAdjSub('mixer'))}>Mixer{Object.keys(recipe.hsl ?? {}).length > 0 && <i className="dot" />}<i className="opn" aria-hidden /></button>
+            <button className="mf-link" style={{ ['--c' as string]: STACK_HUE.grade }} onClick={() => (setShow(null), setAdjSub('grade'))}>Grade{Object.keys(recipe.grade ?? {}).length > 0 && <i className="dot" />}<i className="opn" aria-hidden /></button>
+          </div>
+        )}
+        {imGroup === 'detail' && denoiseChip && (
+          <>
+            <button className={`mf-sw ${denoiseChip.on ? 'on' : ''}`} role="switch" aria-checked={denoiseChip.on} aria-label="AI Denoise" onClick={() => (denoiseChip.panel ? setAiPanel((v) => !v) : denoiseChip.onToggle?.())}>
+              <span className="tg" aria-hidden />
+              AI Denoise
+              {denoiseChip.status && <span className="st">{denoiseChip.status}</span>}
+            </button>
+            {aiPanel && denoiseChip.panel}
+          </>
+        )}
+        {imGroup === 'effects' && (
+          <>
+            <MfChips label="Tonal focus" value={fr ? fr.range : 'off'} options={[{ id: 'off', label: 'Off' }, { id: 'shadows', label: 'Shadows' }, { id: 'midtones', label: 'Mids' }, { id: 'highlights', label: 'Highlights' }]} onPick={(r) => setFocus(r === 'off' ? null : { range: r })} />
+            {(recipe.flare ?? 0) > 0 && <p className="mf-hint">Drag the flare source on the photo.</p>}
+          </>
+        )}
+        {imGroup === 'curve' && (
+          <>
+            <MfChips label="Curve channel" value={curveCh} options={CURVE_CH} onPick={setCurveCh} />
+            <CurveGraph
+              key={curveCh}
+              value={recipe[curveCh]}
+              color={CURVE_CH.find((c) => c.id === curveCh)!.color}
+              onDrag={setCurveDrag}
+              onChange={(pts) => update((r) => { const n = { ...r }; if (pts) n[curveCh] = pts; else delete n[curveCh]; return n })}
+            />
+          </>
+        )}
+      </>
     )
+  }
+  // MIXER (Colour > Mixer): the 8 bands are the strip's values; the card holds the channel. GRADE: the range, with the wheel as a readout.
+  const lvMixer: StackLevel = {
+    id: 'mixer', label: 'Mixer', color: STACK_HUE.mixer, onBack: () => setAdjSub('mixer'),
+    reset: Object.keys(recipe.hsl ?? {}).length ? () => update((r) => { const n = { ...r }; delete n.hsl; return n }) : undefined,
+    card: (
+      <>
+        <MfChips label="Mixer channel" value={mixCh} options={[{ id: 'h', label: 'Hue' }, { id: 's', label: 'Saturation' }, { id: 'l', label: 'Luminance' }]} onPick={setMixCh} />
+        <p className="mf-hint">Pick a colour on the strip, then swipe the photo or turn the dial.</p>
+      </>
+    )
+  }
+  const lvGrade: StackLevel = {
+    id: 'grade', label: 'Grade', color: STACK_HUE.grade, onBack: () => setAdjSub('grade'),
+    reset: Object.keys(recipe.grade ?? {}).length ? () => update((r) => { const n = { ...r }; delete n.grade; return n }) : undefined,
+    card: (
+      <>
+        <MfChips label="Tonal range" value={gradeW} options={[{ id: 'shadows', label: 'Shadows' }, { id: 'midtones', label: 'Midtones' }, { id: 'highlights', label: 'Highlights' }, { id: 'global', label: 'Global' }]} onPick={setGradeW} />
+        <div className="mf-row">
+          <GradeWheel hue={gWheel?.hue ?? 30} amount={gWheel?.sat ?? 0} lum={gWheel?.lum ?? 0} />
+          <p className="mf-hint">Tint one tonal range. The wheel shows its hue and amount.</p>
+        </div>
+      </>
+    )
+  }
+  // LOOK: Strength, Pop and Vignette are values on the strip and dial; the card holds the settings (Tones) and actions.
+  const lvLook = (t: LookTarget): StackLevel => {
+    const area = t.kind === 'area'
+    const vals = lookParams(t)
+    const cur = area ? !!recipe.local?.[t.i]?.look : !!(applied && applied !== 'natural')
+    return {
+      id: 'look', label: 'Look', color: STACK_HUE.look, onBack: goLook,
+      reset: vals.some((p) => p.value !== (p.reset ?? 0)) ? (area ? () => vals.forEach((p) => p.onChange(p.reset ?? 0)) : resetLookValues) : undefined,
+      card: (
+        <>
+          {!area && (
+            <HScroll className="mf-chips">
+              {TONES.map((x) => (
+                <button key={x.id} className={`mf-chip ${tone.id === x.id ? 'on' : ''}`} role="radio" aria-checked={tone.id === x.id} onClick={() => applyTone(x)} title={`Colour: ${x.name}`}>
+                  <i style={{ background: x.swatch }} aria-hidden />
+                  {x.name}
+                </button>
+              ))}
+            </HScroll>
+          )}
+          {!cur && <p className="mf-hint">No look on this {area ? 'area' : 'photo'}.</p>}
+          {cur && vals.length === 0 && !area && <p className="mf-hint">This look is a whole edit: change it in Adjust.</p>}
+          {lookNaming !== null && (
+            <form className="mf-name" onSubmit={(e) => { e.preventDefault(); if (lookNaming.trim()) savePreset(lookNaming.trim(), { full: false, local: false }); setLookNaming(null) }}>
+              <input autoFocus value={lookNaming} onChange={(e) => setLookNaming(e.target.value)} placeholder="Name this look" maxLength={40} aria-label="Look name" />
+              <button className="mf-btn go" type="submit" disabled={!lookNaming.trim()}>Save</button>
+              <button className="mf-btn" type="button" onClick={() => setLookNaming(null)}>Cancel</button>
+            </form>
+          )}
+          <div className="mf-acts">
+            {!area && <button className="mf-btn" onClick={() => setLookNaming('')} disabled={!edited}>Save as my look</button>}
+            <button className="mf-btn danger" disabled={!cur} onClick={() => { if (area) update((r) => ({ ...r, local: (r.local ?? []).map((l, j) => (j === t.i ? { ...l, look: undefined } : l)) })); else applyLook(applied!, lookRec, appliedFull); goRoot() }}>Remove look</button>
+            {!area && <button className="mf-btn" onClick={() => setImDrawer('looks')}>Browse looks <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h10" /></svg></button>}
+          </div>
+        </>
+      )
+    }
   }
   const lvRetouch: StackLevel = { id: 'retouch', label: 'Retouch', color: STACK_HUE.retouch, onBack: goRetouch, card: imTop }
   const lvCrop: StackLevel = {
     id: 'crop', label: 'Crop', color: STACK_HUE.crop, onBack: () => setCropSeg('crop'),
-    reset: straight[0] && straight[0].value !== 0 ? resetAll(straight) : undefined,
+    reset: cropChanged ? resetCrop : undefined,
     minis: [{ key: 'persp', icon: 'M5 19 8 5h8l3 14zM8 5l4 14M16 5l-4 14', lit: cropSeg === 'persp' }, { key: 'lens', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z', lit: cropSeg === 'lens' }],
     card: work ? (
       <>
@@ -2943,8 +3203,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     reset: lens.some((p) => p.value !== (p.reset ?? 0)) ? resetAll(lens) : undefined,
     card: <p className="mf-hint">Distortion, Corners and the two fringes are on the strip: swipe the photo.</p>
   }
-  const stackLevels: StackLevel[] = atRoot ? [lvEdit] : imGroup === 'retouch' ? [lvEdit, lvRetouch] : imGroup === 'crop' ? [lvEdit, lvCrop, ...(cropSeg === 'persp' ? [lvPersp] : cropSeg === 'lens' ? [lvLens] : [])] : [lvEdit, lvAdjust]
-  const stackEl = areaMode ? undefined : <MenuStack levels={stackLevels} off={!!imDrawer} />
+  const stackLevels: StackLevel[] = atRoot ? [lvEdit] : imGroup === 'looks' ? [lvEdit, lvLook({ kind: 'photo' })] : imGroup === 'retouch' ? [lvEdit, lvRetouch] : imGroup === 'crop' ? [lvEdit, lvCrop, ...(cropSeg === 'persp' ? [lvPersp] : cropSeg === 'lens' ? [lvLens] : [])] : [lvEdit, lvAdjust, ...(sub === 'mixer' ? [lvMixer] : sub === 'grade' ? [lvGrade] : [])]
+  const stackEl = areaMode ? undefined : <MenuStack levels={stackLevels} off={!!imDrawer} compact={curveDrag && imGroup === 'curve'} />
   const imBottom = (
     <ImBottom
       group={imGroup}
@@ -2956,7 +3216,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         setShow(null)
         setImGroup(g)
       }}
-      p={areaBuilding ? buildP : imCurP ?? cropCur ?? (areaMode ? null : imLocalP)}
+      p={areaBuilding ? buildP : imCurP ?? cropCur ?? lookCur ?? (areaMode ? null : imLocalP)}
       bar={areaBuilding ? <MaskBar onCancel={maskCancel} onDone={() => setAdding(null)} onUndo={maskUndo} onRedo={maskRedo} canUndo={maskPast.current.length > 0} canRedo={maskFuture.current.length > 0} /> : undefined}
       area={
         areaMode && !areaBuilding
@@ -2989,6 +3249,65 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     />
   )
   const dnGlow = mobile && !!work?.raw && !!denoiseChip && !denoiseChip.on && (iso ?? 0) >= DN_ISO && !!shot && !dnSeen.includes(shot.id)
+  // ---- Edits as history: what changed, grouped; tapping a row jumps to its level and value.
+  const historyItems = (): HistoryItem[] => {
+    const out: HistoryItem[] = []
+    const here = (fn: () => void) => (): void => (setImDrawer(null), setScope(false), setImRoot(false), fn())
+    const jumpAdjust = (g: SliderGroup, key?: string) => here(() => (pickTab(g), key && setImSel((x) => ({ ...x, [g]: key }))))
+    // Mixer and Grade are levels under Adjust › Colour
+    const jumpSub = (lv: 'mixer' | 'grade') => here(() => (pickTab('colour'), setAdjSub(lv)))
+    const jumpCrop = (seg: CropSeg, key?: string) => here(() => (setShow(null), setImGroup('crop'), setCropSeg(seg), key && setCropSel((c) => ({ ...c, [seg]: key }))))
+    const bump = (): void => bumpOff((n) => n + 1)
+    if (applied && applied !== 'natural') {
+      const name = LOOKS.find((l) => l.id === applied)?.name ?? presets.find((x) => `preset-${x.id}` === applied)?.name ?? aiLooks[Number(applied.replace('ai-', ''))]?.name ?? 'Look'
+      const off = offVals.current.look !== undefined
+      out.push({
+        group: 'Look', id: 'look', label: name, icon: 'strength', off, value: appliedFull ? 'Whole edit' : `${Math.round(off ? offVals.current.look : strength)}%`,
+        onToggle: appliedFull ? undefined : () => { if (off) { const v = offVals.current.look; delete offVals.current.look; applyStrength(v) } else { offVals.current.look = strength; applyStrength(0) } bump() },
+        onJump: here(goLook)
+      })
+    }
+    if (tone.id !== TONES[0].id) out.push({ group: 'Look', id: 'tone', label: `Colour · ${tone.name}`, value: 'on', onJump: here(goLook) })
+    const SUB: Record<string, string> = { sharpenMask: 'Sharpen masking', midpoint: 'Vignette midpoint', feather: 'Vignette feather', grainSize: 'Grain size', grainRough: 'Grain roughness', focusDarken: 'Tonal focus darken', focusDesat: 'Tonal focus grey' }
+    const canOff = (k: string): boolean => [...params.light, ...params.colour, ...params.detail].some((p) => p.key === k)
+    for (const g of SLIDER_GROUPS as SliderGroup[])
+      for (const p of imWhole[g]) {
+        const o = offVals.current[p.key]
+        if (p.value === (p.reset ?? 0) && o === undefined) continue
+        out.push({ group: groupName[g], id: p.key, label: SUB[p.key] ?? p.label, icon: p.key, off: o !== undefined, value: fmtP(p, o ?? p.value), onToggle: canOff(p.key) ? () => imToggle(p.key) : undefined, onJump: jumpAdjust(g, p.key) })
+      }
+    for (const b of HSL_BANDS) {
+      const v = recipe.hsl?.[b]
+      if (v && (v.h || v.s || v.l)) out.push({ group: 'Colour', id: `hsl-${b}`, label: `Mixer · ${b[0].toUpperCase()}${b.slice(1)}`, value: [v.h && `H ${v.h}`, v.s && `S ${v.s}`, v.l && `L ${v.l}`].filter(Boolean).join(' '), onJump: jumpSub('mixer') })
+    }
+    for (const w of ['shadows', 'midtones', 'highlights'] as const) {
+      const g = recipe.grade?.[w]
+      if (g?.sat) out.push({ group: 'Colour', id: `grade-${w}`, label: `Grade · ${w[0].toUpperCase()}${w.slice(1)}`, value: `${Math.round(g.hue)}° ${Math.round(g.sat)}`, onJump: jumpSub('grade') })
+    }
+    if (recipe.grade?.balance) out.push({ group: 'Colour', id: 'balance', label: 'Grade balance', value: String(recipe.grade.balance), onJump: jumpSub('grade') })
+    if (recipe.curve) out.push({ group: 'Curve', id: 'curve', label: 'Tone curve', value: 'custom', onJump: jumpAdjust('curve') })
+    ;(recipe.local ?? []).forEach((l, n) => {
+      const k = areaEdits(l)
+      out.push({
+        group: 'Areas', id: `area-${n}`, label: areaName(l, n), value: `${areaKind(l)} · ${k} ${k === 1 ? 'edit' : 'edits'}`, off: !!l.off,
+        onToggle: () => update((r) => ({ ...r, local: (r.local ?? []).map((x, j) => (j === n ? { ...x, off: !x.off } : x)) })),
+        onJump: () => (setImDrawer(null), setScope(true), setSel({ kind: 'local', i: n }))
+      })
+    })
+    const g = recipe.geometry
+    if (g?.rot) out.push({ group: 'Crop', id: 'rot', label: 'Rotate', value: `${g.rot * 90}°`, onJump: jumpCrop('crop') })
+    if (g?.flipH) out.push({ group: 'Crop', id: 'flipH', label: 'Flip horizontal', value: 'on', onJump: jumpCrop('crop') })
+    if (g?.flipV) out.push({ group: 'Crop', id: 'flipV', label: 'Flip vertical', value: 'on', onJump: jumpCrop('crop') })
+    if (g?.angle) out.push({ group: 'Crop', id: 'angle', label: 'Straighten', value: `${g.angle > 0 ? '+' : ''}${g.angle.toFixed(1)}°`, onJump: jumpCrop('crop', 'straighten') })
+    if (g?.crop) out.push({ group: 'Crop', id: 'crop', label: 'Crop', value: 'set', onJump: jumpCrop('crop') })
+    for (const seg of ['persp', 'lens'] as const)
+      for (const p of cropParams(seg, cw, ch, recipe, update))
+        if (p.value !== (p.reset ?? 0)) out.push({ group: 'Crop', id: p.key, label: seg === 'persp' ? `Perspective · ${p.label}` : `Lens · ${p.label}`, value: fmtP(p), onJump: jumpCrop(seg, p.key) })
+    const flip = (key: 'spots' | 'strokes', i: number): void => update((r) => ({ ...r, [key]: ((r[key] as { off?: boolean }[]) ?? []).map((x, j) => (j === i ? { ...x, off: !x.off } : x)) }))
+    ;(recipe.spots ?? []).forEach((x, i) => out.push({ group: 'Retouch', id: `spot-${i}`, label: `${x.mode === 'fill' ? 'Fill' : 'Heal'} ${i + 1}`, value: x.off ? 'hidden' : 'on', off: x.off, onToggle: () => flip('spots', i), onJump: here(() => (setImGroup('retouch'), setSel({ kind: 'spot', i }))) }))
+    ;(recipe.strokes ?? []).forEach((x, i) => out.push({ group: 'Retouch', id: `stroke-${i}`, label: `${x.amount > 0 ? 'Dodge' : 'Burn'} ${i + 1}`, value: x.off ? 'hidden' : 'on', off: x.off, onToggle: () => flip('strokes', i), onJump: here(() => (setImGroup('retouch'), setSel({ kind: 'stroke', i }))) }))
+    return out
+  }
   const imDrawerEl = (
     <ImDrawer open={!!imDrawer} title={{ looks: 'Looks', ai: 'Auto', edits: 'Edits', colour: 'Mixer & grade', export: 'Export', areas: 'Areas', newarea: 'New area', arealook: 'Area look', layers: 'Layers' }[imDrawer ?? 'edits']} onClose={() => setImDrawer(null)} start={imDrawer === 'edits' || imDrawer === 'newarea' || imDrawer === 'areas' || imDrawer === 'layers' ? 1 : 0} photoTaps={imDrawer === 'ai' && pointing}>
       {imDrawer === 'looks' && sheetBody('looks')}
@@ -3012,47 +3331,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       )}
       {imDrawer === 'edits' && (
         <>
-          <h3 className="imd-t">Whole photo</h3>
-          <ImEdits
-            items={imAll}
-            off={offVals.current}
-            onToggle={(p) => imToggle(p.key)}
-            onResetAll={() => {
-              offVals.current = {}
-              update((r) => ({ ...r, ...Object.fromEntries(['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'temp', 'tint', 'vibrance', 'saturation', 'sharpen', 'texture', 'dehaze', 'clarity', 'glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY'].map((k) => [k, undefined])), vignette: undefined, hsl: r.hsl, grade: r.grade }))
-              toast('Reset the adjustments (looks, local edits and crop stay)')
-            }}
-          />
+          <ImHistory items={historyItems()} />
           {nAreas > 0 && (
-            <>
-              <h3 className="imd-t">Areas</h3>
-              {(recipe.local ?? []).map((l, n) => {
-                const k = areaEdits(l)
-                const kind = areaKind(l)
-                return (
-                  <button
-                    key={n}
-                    className={`imd-link ${l.off ? 'off' : ''}`}
-                    onClick={() => {
-                      setImDrawer(null)
-                      setScope(true)
-                      setSel({ kind: 'local', i: n })
-                    }}
-                  >
-                    {l.label || `Area ${n + 1}`} <small>{kind} · {k} {k === 1 ? 'edit' : 'edits'}{l.off ? ' · hidden' : ''}</small> <span>›</span>
-                  </button>
-                )
-              })}
-              <button className="imd-link" onClick={() => setImDrawer('layers')} aria-label="Layers: every area and its pieces">
-                Layers <small>every area and what it is made of</small> <span>›</span>
-              </button>
-            </>
-          )}
-          {(recipe.spots?.length || recipe.strokes?.length) ? (
-            <button className="imd-link" onClick={() => (setImDrawer(null), setScope(false), setImRoot(false), setImGroup('retouch'))}>
-              {(recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0)} retouch edits <span>›</span>
+            <button className="imd-link" onClick={() => setImDrawer('layers')} aria-label="Layers: every area and its pieces">
+              Layers <small>every area and what it is made of</small> <span>›</span>
             </button>
-          ) : null}
+          )}
           <h3 className="imd-t">More</h3>
           <button className="imd-link" onClick={() => setImDrawer('looks')}>Looks <span>›</span></button>
           {aiEnabled && <button className="imd-link" onClick={() => setImDrawer('ai')}>AI <span>›</span></button>}
@@ -3321,11 +3605,19 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                         </button>
                         <div className="ed-menu-sep" />
                         <button role="menuitem" onClick={() => (setImMore(false), setImDrawer('edits'))}>
-                          Edits <span className="ed-menu-note">{imEditCount} changed</span>
+                          <span>Edits <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h10" /></svg></span> <span className="ed-menu-note">{imEditCount} changed</span>
                         </button>
-                        <button role="menuitem" disabled={!edited} onClick={() => (setImMore(false), update(() => ({})))}>
-                          Reset all <span className="ed-menu-note">every edit on this photo</span>
-                        </button>
+                        {imAsk ? (
+                          <div className="im-more-ask" role="group" aria-label="Reset all">
+                            <span>Reset every edit on this photo?</span>
+                            <button className="danger" onClick={resetEverything}>Reset</button>
+                            <button onClick={() => setImAsk(false)}>Keep</button>
+                          </div>
+                        ) : (
+                          <button role="menuitem" disabled={!edited} onClick={() => setImAsk(true)}>
+                            Reset all <span className="ed-menu-note">every edit on this photo</span>
+                          </button>
+                        )}
                         <button role="menuitem" onClick={() => (setImMore(false), setImHist((v) => (store.set(IM_HIST_KEY, v ? '0' : '1'), !v)))}>
                           Histogram <span className="ed-menu-note">{imHist ? 'on' : 'off'}</span>
                         </button>
@@ -3422,6 +3714,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <img className="edit-thumb" src={api.thumbUrl(shot)} alt="" aria-hidden />
             <canvas ref={canvas} className="edit-gl" aria-label={`${shot.name}, edited preview`} />
             {detail.layer}
+            {im && !areaMode && !atRoot && imGroup === 'effects' && !imDrawer && !!work && (recipe.flare ?? 0) > 0 && !before && !splitOn && (
+              <FlareHandle canvas={canvas} x={recipe.flareX ?? FLARE_AT[0]} y={recipe.flareY ?? FLARE_AT[1]} zoom={zoom.s} onMove={(x, y) => update((r) => ({ ...r, flareX: +x.toFixed(3), flareY: +y.toFixed(3) }))} />
+            )}
             {work && pins.length > 0 && !before && !splitOn && (
               <PinOverlay
                 pins={pins}
@@ -3567,7 +3862,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               params={imParams[imGroup]}
               sel={imCurP.key}
               off={imOff()}
-              onPick={(k) => (k === imCurP.key ? imToggle(k) : (setShow(null), setImSel((s) => ({ ...s, [imGroup]: k }))))}
+              onPick={(k) => (k === imCurP.key ? (sub ? imCurP.onChange(imCurP.reset ?? 0) : imToggle(k)) : (setShow(null), setImSel((s) => ({ ...s, [imGroup]: k }))))}
               mode={touch.hud?.mode === 'sel' ? 'names' : touch.hud?.mode === 'val' || imSliding ? 'quiet' : 'idle'}
               side={imPos === 'right' ? 'left' : 'right'}
               top={stripTop}
@@ -3575,13 +3870,22 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               tools={
                 imGroup === 'colour' && areaI !== null
                   ? [{ key: 'mixer', label: 'Mixer & grade', dot: !!(areaL?.adj?.hsl || areaL?.adj?.grade), run: () => setImDrawer('colour') }]
-                  : imGroup === 'colour'
-                  ? [
-                      { key: 'wbpick', label: 'White balance picker', on: picking, run: () => setPicking((v) => !v) },
-                      { key: 'mixer', label: 'Mixer & grade', dot: Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length > 0, run: () => setImDrawer('colour') }
-                    ]
+                  : imGroup === 'colour' && !sub
+                  ? [{ key: 'wbpick', label: 'White balance picker', on: picking, run: () => setPicking((v) => !v) }]
                   : undefined
               }
+            />
+          )}
+          {im && imGroup === 'looks' && lookCur && !imDrawer && !areaMode && (
+            <ImStrip
+              params={lookList}
+              sel={lookCur.key}
+              off={{}}
+              onPick={(k) => (k === lookCur.key ? lookCur.onChange(lookCur.reset ?? 0) : setLookSel(k))}
+              mode={touch.hud?.mode === 'sel' ? 'names' : touch.hud?.mode === 'val' || imSliding ? 'quiet' : 'idle'}
+              side={imPos === 'right' ? 'left' : 'right'}
+              top={stripTop}
+              bottom={(stage.current?.clientHeight ?? 500) - 52}
             />
           )}
           {im && imGroup === 'crop' && cropCur && work && !imDrawer && !areaMode && (

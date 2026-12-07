@@ -39,13 +39,16 @@ interface Props {
   /** Strength of the applied look, 0..100 (shown while a look is applied). */
   strength?: number
   onStrength?: (v: number) => void
-  /** The applied built-in look again, with a new Colour pop (keeps strength and colour shift). */
-  onRelook?: (look: Recipe) => void
   /** ShotLab: how much of the looks' own vignette to keep, 0..100 (100 = as designed). */
   vignette?: number
   onVignette?: (v: number) => void
   /** ShotLab (phones): Strength / Vignette / Colour pop as three chips over one slider instead of three sliders. */
   compact?: boolean
+  /** Colour pop 0..100 (50 = normal), owned by the editor so the LOOK level can put it on the dial. */
+  pop: number
+  onPop: (v: number) => void
+  /** The new phone editor's Looks sheet: only the list to browse (Strength, Vignette and Pop live in the LOOK level). */
+  browse?: boolean
 }
 
 /** ShotLab: a look with its vignette at `pct`% (some built-in looks vignette hard). */
@@ -56,7 +59,7 @@ export function withVignette(r: Recipe, pct: number): Recipe {
 interface Card { id: string; name: string; sub?: string; recipe: Recipe; presetId?: number; swatch?: string; full?: boolean }
 
 const THUMB = 240
-const POP_KEY = 'shotdrop.edit.colourPopAmount'
+export const POP_KEY = 'shotdrop.edit.colourPopAmount'
 
 /** The looks gallery: every card is the current photo rendered with that look (and the photo's own corrections). */
 export function LooksPanel(p: Props) {
@@ -64,27 +67,9 @@ export function LooksPanel(p: Props) {
   const [naming, setNaming] = useState<string | null>(null)
   const [saveKind, setSaveKind] = useState<PresetKind>(DEFAULT_KIND)
   const [theme, setTheme] = useState('')
-  // Colour pop: built-in looks keep their character but accent colours (red heels, tattoos, hair) stay vivid.
   // Colour pop 0..100 (50 = the tuned accent boost, 100 = double): live on the applied look and on the thumbnails.
-  const [pop, setPopState] = useState(() => {
-    try {
-      const v = Number(localStorage.getItem(POP_KEY))
-      return localStorage.getItem(POP_KEY) === null || !Number.isFinite(v) ? 50 : Math.min(100, Math.max(0, v))
-    } catch {
-      return 50
-    }
-  })
+  const pop = p.pop, setPop = p.onPop
   const popK = pop / 50
-  const setPop = (v: number): void => {
-    setPopState(v)
-    try {
-      localStorage.setItem(POP_KEY, String(v))
-    } catch {
-      /* not remembered */
-    }
-    const l = LOOKS.find((x) => x.id === p.applied)
-    if (l && p.onRelook) p.onRelook(withPop(l.recipe, l.group, v / 50))
-  }
   const [popInfo, setPopInfo] = useState(false)
   const [knob, setKnob] = useState<'strength' | 'vignette' | 'pop'>('strength')
   const [knobOpen, setKnobOpen] = useState(false)
@@ -208,7 +193,7 @@ export function LooksPanel(p: Props) {
         // Phones: one slim row: the look's controls as small pills (a tap opens one slider under them, a second tap
         // closes it), then the jumps to each group of looks. Nothing takes room until it's asked for.
         const hasLook = !!(p.applied && p.applied !== 'natural' && p.onStrength)
-        const knobs = [
+        const knobs = p.browse ? [] : [
           ...(hasLook ? [{ id: 'strength' as const, label: 'Strength', value: p.strength ?? 100, reset: 100, fmt: (v: number) => `${Math.round(v)}%`, on: p.onStrength! }] : []),
           ...(hasLook && p.onVignette ? [{ id: 'vignette' as const, label: 'Vignette', value: p.vignette ?? 100, reset: 100, fmt: (v: number) => (v === 0 ? 'Off' : `${Math.round(v)}%`), on: p.onVignette }] : []),
           { id: 'pop' as const, label: 'Pop', value: pop, reset: 50, fmt: (v: number) => (v === 0 ? 'Off' : v === 50 ? 'Normal' : `${Math.round(v)}`), on: setPop }
@@ -223,7 +208,7 @@ export function LooksPanel(p: Props) {
                   {x.label} <b>{x.fmt(x.value)}</b>
                 </button>
               ))}
-              <span className="lk-pill-sep" aria-hidden />
+              {knobs.length > 0 && <span className="lk-pill-sep" aria-hidden />}
               {sections.map((g) => (
                 <button key={g.id} className="lk-pill jump" onClick={() => jump(g.id)}>{g.title}</button>
               ))}

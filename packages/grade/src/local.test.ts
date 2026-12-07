@@ -121,6 +121,17 @@ describe('effects', () => {
     expect(prepare({ local: [{ x: 0.5, y: 0.5, r: 0.2, edges: true }] }).detail).toBe(true)
   })
 
+  it('flare size: kept only off 50, scales the glow, 50 is as drawn', () => {
+    expect(sanitize({ flare: 40, flareSize: 80 }).flareSize).toBe(80)
+    expect(sanitize({ flare: 40, flareSize: 50 }).flareSize).toBeUndefined()
+    expect(sanitize({ flareSize: 80 })).toEqual({})
+    expect(prepare({ flare: 40 }).flareSize).toBe(1)
+    expect(prepare({ flare: 40, flareSize: 100 }).flareSize).toBe(2)
+    const [lx, ly] = FLARE_AT
+    expect(flareLight(lx + 0.1, ly, 1, lx, ly, 2)[0]).toBeGreaterThan(flareLight(lx + 0.1, ly, 1, lx, ly, 1)[0])
+    expect(flareLight(lx + 0.1, ly, 1, lx, ly)[0]).toBe(flareLight(lx + 0.1, ly, 1, lx, ly, 1)[0])
+  })
+
   it('the flare is brightest and warm at its light, with ghosts on the far side of the centre', () => {
     const [lx, ly] = FLARE_AT
     const at = (x: number, y: number): [number, number, number] => flareLight(x, y, 1.5, lx, ly)

@@ -13,7 +13,7 @@ export type HslBand = 'red' | 'orange' | 'yellow' | 'green' | 'aqua' | 'blue' | 
 export const HSL_BANDS: HslBand[] = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta']
 export const HSL_CENTERS: Record<HslBand, number> = { red: 0, orange: 30, yellow: 60, green: 120, aqua: 180, blue: 225, purple: 270, magenta: 315 }
 
-export interface Wheel { hue: number; sat: number } // hue 0..360, sat 0..100
+export interface Wheel { hue: number; sat: number; lum?: number } // hue 0..360, sat 0..100, lum -100..100 (brightness of the range)
 
 export interface Recipe {
   exposure?: number // EV, -4..4
@@ -27,8 +27,15 @@ export interface Recipe {
   vibrance?: number
   saturation?: number
   hsl?: Partial<Record<HslBand, { h?: number; s?: number; l?: number }>>
-  grade?: { shadows?: Wheel; midtones?: Wheel; highlights?: Wheel; balance?: number }
+  /** `global`: one wheel over every tone (added to all three ranges). */
+  grade?: { shadows?: Wheel; midtones?: Wheel; highlights?: Wheel; global?: Wheel; balance?: number }
   curve?: [number, number][] // 0..1 points in display space, applied after the sliders
+  /** Per-channel curves (same points shape), applied after the master curve and the parametric regions. */
+  curveR?: [number, number][]
+  curveG?: [number, number][]
+  curveB?: [number, number][]
+  /** Parametric curve: how far each tonal region of the master curve is pushed, -100..100. */
+  curvePara?: Partial<Record<ParaRegion, number>>
   // Detail and effects (need neighbouring pixels: blur passes on the GPU, sharp's blur on export).
   sharpen?: number // 0..100, fine detail
   /** 0..100: sharpen only edges (0 = everywhere); smooth skin and noise stay smooth. */
@@ -45,6 +52,8 @@ export interface Recipe {
   /** The flare's light source in the final (cropped) frame, 0..1 (y down); unset = near the top right (FLARE_AT). */
   flareX?: number
   flareY?: number
+  /** The flare's size, 0..100 (50 = as drawn; unset = 50). */
+  flareSize?: number
   vignette?: Vignette
   grain?: Grain // omitted when amount is 0
   /** Tonal focus: keep one tonal range (e.g. the highlights) and darken / desaturate everything else. */
@@ -315,6 +324,33 @@ export type Slider = (typeof SLIDERS)[number]
 const num = (v: unknown, lo: number, hi: number): number | undefined =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined
 
+/** The four regions of the parametric curve, shadows to highlights (each a quarter of the tonal range). */
+export const PARA_REGIONS = ['shadows', 'darks', 'lights', 'highlights'] as const
+export type ParaRegion = (typeof PARA_REGIONS)[number]
+
+/** Curve points from anything: clamped to 0..1, sorted, at most 16; an identity (or a single point) is no curve. */
+export function cleanCurve(v: unknown): [number, number][] | undefined {
+  if (!Array.isArray(v)) return undefined
+  const pts = v
+    .filter((p): p is [number, number] => Array.isArray(p) && p.length === 2)
+    .map((p) => [num(p[0], 0, 1) ?? 0, num(p[1], 0, 1) ?? 0] as [number, number])
+    .sort((a, b) => a[0] - b[0])
+    .slice(0, 16)
+  return pts.length >= 2 && !pts.every(([a, b]) => Math.abs(a - b) < 1e-4) ? pts : undefined
+}
+
+/** The parametric curve's push at display value x (0..1): four smooth hats centred on the regions, summing to 1. */
+export function paraShift(x: number, para: Partial<Record<ParaRegion, number>>): number {
+  let d = 0
+  PARA_REGIONS.forEach((r, i) => {
+    const v = para[r]
+    if (!v) return
+    const t = Math.max(0, 1 - Math.abs(x - (i + 0.5) / 4) * 4)
+    d += (v / 100) * 0.25 * (t * t * (3 - 2 * t))
+  })
+  return d
+}
+
 /** A recipe's area mask, checked and clamped (depth: how deep inside combined areas' parts it is). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sanMask(m: any, depth = 0): AreaMask {
@@ -378,20 +414,20 @@ export function sanitize(r: unknown): Recipe {
   if (x.grade && typeof x.grade === 'object') {
     const w = (g: any): Wheel | undefined => {
       if (!g || typeof g !== 'object') return undefined
-      const sat = num(g.sat, 0, 100) ?? 0
-      return sat ? { hue: Math.round((((num(g.hue, -720, 720) ?? 0) % 360) + 360) % 360), sat } : undefined
+      const sat = num(g.sat, 0, 100) ?? 0, lum = num(g.lum, -100, 100) ?? 0
+      return sat || lum ? { hue: Math.round((((num(g.hue, -720, 720) ?? 0) % 360) + 360) % 360), sat, ...(lum ? { lum } : {}) } : undefined
     }
-    const grade = { shadows: w(x.grade.shadows), midtones: w(x.grade.midtones), highlights: w(x.grade.highlights), balance: num(x.grade.balance, -100, 100) }
+    const grade = { shadows: w(x.grade.shadows), midtones: w(x.grade.midtones), highlights: w(x.grade.highlights), global: w(x.grade.global), balance: num(x.grade.balance, -100, 100) }
     const kept = Object.fromEntries(Object.entries(grade).filter(([, v]) => v !== undefined && v !== 0))
     if (Object.keys(kept).length) out.grade = kept
   }
-  if (Array.isArray(x.curve)) {
-    const pts = (x.curve as unknown[])
-      .filter((p): p is [number, number] => Array.isArray(p) && p.length === 2)
-      .map((p) => [num(p[0], 0, 1) ?? 0, num(p[1], 0, 1) ?? 0] as [number, number])
-      .sort((a, b) => a[0] - b[0])
-      .slice(0, 16)
-    if (pts.length >= 2 && !pts.every(([a, b]) => Math.abs(a - b) < 1e-4)) out.curve = pts
+  for (const k of ['curve', 'curveR', 'curveG', 'curveB'] as const) {
+    const c = cleanCurve(x[k])
+    if (c) out[k] = c
+  }
+  if (x.curvePara && typeof x.curvePara === 'object') {
+    const para = Object.fromEntries(PARA_REGIONS.flatMap((r) => { const v = num(x.curvePara[r], -100, 100); return v ? [[r, v]] : [] }))
+    if (Object.keys(para).length) out.curvePara = para
   }
   set('sharpen', num(x.sharpen, 0, 100))
   set('sharpenMask', num(x.sharpenMask, 0, 100))
@@ -407,6 +443,8 @@ export function sanitize(r: unknown): Recipe {
     const fx = num(x.flareX, 0, 1), fy = num(x.flareY, 0, 1)
     if (fx !== undefined) out.flareX = fx
     if (fy !== undefined) out.flareY = fy
+    const fs = num(x.flareSize, 0, 100)
+    if (fs !== undefined && fs !== 50) out.flareSize = fs
   }
   if (x.focus && typeof x.focus === 'object' && ['shadows', 'midtones', 'highlights'].includes(x.focus.range)) {
     const darken = num(x.focus.darken, 0, 100) ?? 0, desat = num(x.focus.desat, 0, 100) ?? 0
@@ -600,8 +638,8 @@ export function scaleLook(look: Recipe, k: number): Recipe {
   for (const key of ['exposure', 'temp', 'tint', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'vibrance', 'saturation', 'sharpen', 'clarity', 'texture', 'dehaze', 'glow', 'halation', 'fringe', 'flare'] as const) out[key] = n(look[key])
   if (look.hsl) out.hsl = Object.fromEntries(Object.entries(look.hsl).map(([b, v]) => [b, { h: n(v?.h), s: n(v?.s), l: n(v?.l) }]))
   if (look.grade) {
-    const w = (x: Wheel | undefined): Wheel | undefined => (x ? { hue: x.hue, sat: x.sat * k } : undefined)
-    out.grade = { shadows: w(look.grade.shadows), midtones: w(look.grade.midtones), highlights: w(look.grade.highlights), balance: n(look.grade.balance) }
+    const w = (x: Wheel | undefined): Wheel | undefined => (x ? { hue: x.hue, sat: x.sat * k, ...(x.lum ? { lum: x.lum * k } : {}) } : undefined)
+    out.grade = { shadows: w(look.grade.shadows), midtones: w(look.grade.midtones), highlights: w(look.grade.highlights), global: w(look.grade.global), balance: n(look.grade.balance) }
   }
   if (look.vignette) out.vignette = { ...look.vignette, amount: look.vignette.amount * k }
   if (look.grain) out.grain = { ...look.grain, amount: look.grain.amount * k }
@@ -728,9 +766,9 @@ const hueDist = (a: number, b: number): number => {
 }
 /** A wheel as an RGB offset around grey (luminance-neutral), as the shader also gets it. */
 export function wheelRgb(w: Wheel | undefined): [number, number, number] {
-  if (!w || !w.sat) return [0, 0, 0]
-  const [r, g, b] = hslToRgb(w.hue, 1, 0.5), l = lum(r, g, b), k = (w.sat / 100) * 0.3
-  return [(r - l) * k, (g - l) * k, (b - l) * k]
+  if (!w || !(w.sat || w.lum)) return [0, 0, 0]
+  const [r, g, b] = hslToRgb(w.hue, 1, 0.5), l = lum(r, g, b), k = (w.sat / 100) * 0.3, dl = ((w.lum ?? 0) / 100) * 0.12
+  return [(r - l) * k + dl, (g - l) * k + dl, (b - l) * k + dl]
 }
 
 // ---------------------------------------------------------------- pipeline
@@ -770,7 +808,7 @@ export interface Prepared {
   hiKnee: number
   /** The largest gain, so the shoulder can map headroom x gmax to white. */
   gmax: number
-  toneLut: Float32Array // TONE_LUT_SIZE entries, display -> display
+  toneLut: Float32Array // 3 x TONE_LUT_SIZE entries (rows R, G, B), display -> display
   bands: Float32Array // 8 x [centre, h, s, l]
   bandCount: number
   vib: number
@@ -814,8 +852,10 @@ export interface Prepared {
   fringe: number // 0..1
   /** Lens flare: amount 0..1, light source x, y in the final frame (0..1, y down). */
   flare: [number, number, number]
+  /** The flare's size as a multiplier on every radius (1 = as drawn). */
+  flareSize: number
   /** CPU-only cache, filled on first applyPixel. */
-  linLut?: Float32Array
+  linLut?: Float32Array[]
 }
 
 export const LOCAL_STRIDE = 24
@@ -843,8 +883,15 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG, headroom = 1, space 
   const baseLut = curveLut(base.curve), BL = baseLut.length - 1
   const t = { contrast: rc.contrast ?? 0, highlights: rc.highlights ?? 0, shadows: rc.shadows ?? 0, whites: rc.whites ?? 0, blacks: rc.blacks ?? 0 }
   const lut = curveLut(rc.curve), L = lut.length - 1
-  const toneLut = new Float32Array(TONE_LUT_SIZE)
-  for (let i = 0; i < TONE_LUT_SIZE; i++) toneLut[i] = lut[Math.round(tone(baseLut[Math.round((i / (TONE_LUT_SIZE - 1)) * BL)], t) * L)]
+  const chan = [rc.curveR, rc.curveG, rc.curveB].map((c) => (c ? curveLut(c) : null))
+  const para = rc.curvePara
+  // three rows (R, G, B): base, tone sliders, master curve, parametric regions, then the channel's own curve
+  const toneLut = new Float32Array(TONE_LUT_SIZE * 3)
+  for (let i = 0; i < TONE_LUT_SIZE; i++) {
+    let v = lut[Math.round(tone(baseLut[Math.round((i / (TONE_LUT_SIZE - 1)) * BL)], t) * L)]
+    if (para) v = clamp01(v + paraShift(v, para))
+    for (let c = 0; c < 3; c++) toneLut[c * TONE_LUT_SIZE + i] = chan[c] ? chan[c]![Math.round(v * (chan[c]!.length - 1))] : v
+  }
   const bands = new Float32Array(32)
   let bandCount = 0
   for (const b of HSL_BANDS) {
@@ -853,7 +900,9 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG, headroom = 1, space 
     bands.set([HSL_CENTERS[b], v.h ?? 0, v.s ?? 0, v.l ?? 0], bandCount * 4)
     bandCount++
   }
-  const wheels = new Float32Array([...wheelRgb(rc.grade?.shadows), ...wheelRgb(rc.grade?.midtones), ...wheelRgb(rc.grade?.highlights)])
+  // the global wheel is added to each range (their weights sum to 1)
+  const gw = wheelRgb(rc.grade?.global)
+  const wheels = new Float32Array([rc.grade?.shadows, rc.grade?.midtones, rc.grade?.highlights].flatMap((w) => wheelRgb(w).map((v, i) => v + gw[i]!)))
   const locals = new Float32Array(MAX_LOCAL * LOCAL_STRIDE)
   const ls = (rc.local ?? []).filter((l) => !l.off)
   ls.forEach((l, i) => {
@@ -919,7 +968,8 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG, headroom = 1, space 
     glow: (rc.glow ?? 0) / 100,
     halation: (rc.halation ?? 0) / 100,
     fringe: (rc.fringe ?? 0) / 100,
-    flare: [(rc.flare ?? 0) / 100, rc.flareX ?? FLARE_AT[0], rc.flareY ?? FLARE_AT[1]]
+    flare: [(rc.flare ?? 0) / 100, rc.flareX ?? FLARE_AT[0], rc.flareY ?? FLARE_AT[1]],
+    flareSize: flareScale(rc.flareSize)
   }
 }
 
@@ -1341,13 +1391,16 @@ export const FLARE_GHOSTS: [number, number, [number, number, number]][] = [
  * (width / height) with the light at (lx, ly): a warm glow, a faint horizontal streak and a few coloured ghosts. In frame
  * units, so it looks the same at any size and in every tile. Mirrored by the final shader.
  */
-export function flareLight(x: number, y: number, aspect: number, lx: number, ly: number): [number, number, number] {
-  const dx = (x - lx) * aspect, dy = y - ly, d2 = dx * dx + dy * dy
+/** The flare's Size setting (0..100, 50 = as drawn) as a multiplier on its radii: 0.5x to 2x. */
+export const flareScale = (size = 50): number => Math.pow(2, (size - 50) / 50)
+
+export function flareLight(x: number, y: number, aspect: number, lx: number, ly: number, size = 1): [number, number, number] {
+  const dx = ((x - lx) * aspect) / size, dy = (y - ly) / size, d2 = dx * dx + dy * dy
   const core = Math.exp(-d2 / (2 * 0.05 * 0.05)) + 0.35 * Math.exp(-Math.sqrt(d2) / 0.25)
   const streak = 0.3 * Math.exp(-(dy * dy) / (2 * 0.006 * 0.006)) * Math.exp(-Math.abs(dx) / 0.5)
   let r = (core + streak) * 1, g = (core + streak) * 0.82, b = (core + streak) * 0.6
   for (const [t, rad, col] of FLARE_GHOSTS) {
-    const gx = (x - (lx + (0.5 - lx) * t)) * aspect, gy = y - (ly + (0.5 - ly) * t), gd = Math.sqrt(gx * gx + gy * gy)
+    const gx = ((x - (lx + (0.5 - lx) * t)) * aspect) / size, gy = (y - (ly + (0.5 - ly) * t)) / size, gd = Math.sqrt(gx * gx + gy * gy)
     const k = 0.14 * (1 - smooth(rad * 0.7, rad, gd))
     r += col[0] * k
     g += col[1] * k
@@ -1439,7 +1492,7 @@ export function finishPixel(p: Prepared, nx: number, ny: number, d: Float32Array
     }
   }
   if (p.flare[0] > 0) {
-    const f = flareLight(nx, ny, aspect, p.flare[1], p.flare[2]), k = p.flare[0]
+    const f = flareLight(nx, ny, aspect, p.flare[1], p.flare[2], p.flareSize), k = p.flare[0]
     r = 1 - (1 - r) * (1 - clamp01(f[0] * k))
     g = 1 - (1 - g) * (1 - clamp01(f[1] * k))
     b = 1 - (1 - b) * (1 - clamp01(f[2] * k))
@@ -1480,10 +1533,19 @@ export function finishPixel(p: Prepared, nx: number, ny: number, d: Float32Array
 /** Linear (after the shoulder, 0..1) -> toned display value, at 16-bit steps: linearToSrgb + the tone LUT in one lookup.
  *  Built lazily, only for full-size CPU work. The shader computes the same thing directly. */
 const LIN_STEPS = 65535
-function linToTone(p: Prepared): Float32Array {
+function linToTone(p: Prepared): Float32Array[] {
   if (p.linLut) return p.linLut
-  const lut = new Float32Array(LIN_STEPS + 1)
-  for (let i = 0; i <= LIN_STEPS; i++) lut[i] = p.toneLut[Math.round(clamp01(linearToSrgb(i / LIN_STEPS)) * (TONE_LUT_SIZE - 1))]
+  const rows = [0, 1, 2].map((c) => {
+    // a row equal to the one before (no channel curves) is shared
+    for (let k = 0; k < c; k++) if (p.toneLut.subarray(k * TONE_LUT_SIZE, (k + 1) * TONE_LUT_SIZE).every((v, i) => v === p.toneLut[c * TONE_LUT_SIZE + i])) return k
+    return c
+  })
+  const lut: Float32Array[] = []
+  rows.forEach((k, c) => {
+    if (k < c) return void (lut[c] = lut[k]!)
+    const l = (lut[c] = new Float32Array(LIN_STEPS + 1))
+    for (let i = 0; i <= LIN_STEPS; i++) l[i] = p.toneLut[c * TONE_LUT_SIZE + Math.round(clamp01(linearToSrgb(i / LIN_STEPS)) * (TONE_LUT_SIZE - 1))]
+  })
   return (p.linLut = lut)
 }
 // soft shoulder above 0.8 so highlights roll off instead of clipping hard
@@ -1578,9 +1640,9 @@ export function applyPixel(p: Prepared, r: number, g: number, b: number, out: Fl
       b += (y - b) * k
     }
   }
-  r = L[Math.round(shoulderOf(p, r * p.gains[0] * (gm ? gm[0] : 1)) * LIN_STEPS)]
-  g = L[Math.round(shoulderOf(p, g * p.gains[1] * (gm ? gm[1] : 1)) * LIN_STEPS)]
-  b = L[Math.round(shoulderOf(p, b * p.gains[2] * (gm ? gm[2] : 1)) * LIN_STEPS)]
+  r = L[0]![Math.round(shoulderOf(p, r * p.gains[0] * (gm ? gm[0] : 1)) * LIN_STEPS)]!
+  g = L[1]![Math.round(shoulderOf(p, g * p.gains[1] * (gm ? gm[1] : 1)) * LIN_STEPS)]!
+  b = L[2]![Math.round(shoulderOf(p, b * p.gains[2] * (gm ? gm[2] : 1)) * LIN_STEPS)]!
   if (p.bandCount || p.vib || p.sat !== 1 || satMul !== 1) {
     rgbToHslInto(r, g, b, hsl)
     let h = hsl[0], s = hsl[1], l = hsl[2]
@@ -1758,9 +1820,9 @@ export function summarize(rc: Recipe): string[] {
   }
   const bands = HSL_BANDS.filter((b) => { const v = rc.hsl?.[b]; return v && (v.h || v.s || v.l) })
   if (bands.length) out.push(`Colour mixer: ${bands.join(', ')}`)
-  const wheels = (['shadows', 'midtones', 'highlights'] as const).filter((w) => rc.grade?.[w]?.sat)
+  const wheels = (['shadows', 'midtones', 'highlights', 'global'] as const).filter((w) => rc.grade?.[w]?.sat || rc.grade?.[w]?.lum)
   if (wheels.length) out.push(`Colour grade: ${wheels.join(', ')}`)
-  if (rc.curve) out.push('Tone curve')
+  if (rc.curve || rc.curveR || rc.curveG || rc.curveB || rc.curvePara) out.push('Tone curve')
   if (rc.vignette?.amount) out.push(`Vignette ${sg(rc.vignette.amount)}`)
   if (rc.grain?.amount) out.push(`Grain ${sg(rc.grain.amount)}`)
   const ln = rc.lens

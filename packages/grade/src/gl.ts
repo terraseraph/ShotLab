@@ -112,7 +112,7 @@ float sh(float v) {
   }
   return v < 0.8 ? v : 0.8 + 0.2 * (1.0 - exp(-(v - 0.8) / 0.2));
 }
-float T(float x) { return texelFetch(uTone, ivec2(int(floor(clamp(x, 0.0, 1.0) * ${TONE_LUT_SIZE - 1}.0 + 0.5)), 0), 0).r; }
+float T(float x, int ch) { return texelFetch(uTone, ivec2(int(floor(clamp(x, 0.0, 1.0) * ${TONE_LUT_SIZE - 1}.0 + 0.5)), ch), 0).r; }
 float hueDist(float a, float b) { float d = mod(abs(a - b), 360.0); return d > 180.0 ? 360.0 - d : d; }
 
 vec3 rgbToHsl(vec3 c) {
@@ -156,7 +156,7 @@ vec3 grade(vec3 c, vec3 gm, float satMul) {
     float vm = max(c.r, max(c.g, c.b));
     hdrG = vm > 1e-4 ? clamp(vm / max(sh(vm), 1e-4), 1.0, ${HDR_MAX_BOOST.toFixed(1)}) : 1.0;
   }
-  c = vec3(T(toSrgb(sh(max(c.r, 0.0)))), T(toSrgb(sh(max(c.g, 0.0)))), T(toSrgb(sh(max(c.b, 0.0)))));
+  c = vec3(T(toSrgb(sh(max(c.r, 0.0))), 0), T(toSrgb(sh(max(c.g, 0.0))), 1), T(toSrgb(sh(max(c.b, 0.0))), 2));
   if (uShow.x >= 17.0) {
     // white balance shows on the near-neutral tones; vibrance on the muted colours (less on skin, as it does); saturation on all colour
     vec3 q = rgbToHsl(c);
@@ -414,6 +414,7 @@ uniform float uGlow;
 uniform float uHal;
 uniform float uFringe;
 uniform vec3 uFlare; // amount, light x, y in the final frame
+uniform float uFlareS; // size multiplier
 uniform vec3 uVig;
 uniform vec3 uGrain; // film grain: amount, size, roughness (0..1)
 // 7 vignette, 8 sharpen, 9 clarity, 10 glow, 12 halation, 13 fringe, 14 flare (see FRAG_GRADE); 11 paints local y's
@@ -459,16 +460,16 @@ float grainNoise(vec2 u, float size, float rough) {
   return (valueNoise(u * k) * (1.0 - w) + valueNoise(u * k * 2.0 + vec2(17.3, 5.1)) * w) * 1.7;
 }
 // Lens flare light at final-frame position v (flareLight in grade.ts).
-float ghost(vec2 v, vec2 lp, float aspect, float t, float rad) {
-  return 0.14 * (1.0 - smoothstep(rad * 0.7, rad, length((v - (lp + (0.5 - lp) * t)) * vec2(aspect, 1.0))));
+float ghost(vec2 v, vec2 lp, float aspect, float t, float rad, float sz) {
+  return 0.14 * (1.0 - smoothstep(rad * 0.7, rad, length((v - (lp + (0.5 - lp) * t)) * vec2(aspect, 1.0)) / sz));
 }
-vec3 flareLight(vec2 v, float aspect, vec2 lp) {
-  vec2 d = (v - lp) * vec2(aspect, 1.0);
+vec3 flareLight(vec2 v, float aspect, vec2 lp, float sz) {
+  vec2 d = (v - lp) * vec2(aspect, 1.0) / sz;
   float d2 = dot(d, d);
   float core = exp(-d2 / (2.0 * 0.05 * 0.05)) + 0.35 * exp(-sqrt(d2) / 0.25);
   float streak = 0.3 * exp(-d.y * d.y / (2.0 * 0.006 * 0.006)) * exp(-abs(d.x) / 0.5);
   vec3 f = (core + streak) * vec3(1.0, 0.82, 0.6);
-${FLARE_GHOSTS.map(([t, r, c]) => `  f += vec3(${c.map((v) => v.toFixed(3)).join(', ')}) * ghost(v, lp, aspect, ${t.toFixed(3)}, ${r.toFixed(3)});`).join('\n')}
+${FLARE_GHOSTS.map(([t, r, c]) => `  f += vec3(${c.map((v) => v.toFixed(3)).join(', ')}) * ghost(v, lp, aspect, ${t.toFixed(3)}, ${r.toFixed(3)}, sz);`).join('\n')}
   return f;
 }
 vec3 srgbDec(vec3 v) { return sign(v) * mix(abs(v) / 12.92, pow((abs(v) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), abs(v))); }
@@ -570,7 +571,7 @@ void main() {
   if (uFlare.x > 0.0 || uShow.x == 14.0) {
     // in final-frame units, so preview, export and every tile agree; the aspect from the frame's size on the canvas
     vec2 ax = (toCanvas * vec3(1.0, 0.0, 0.0)).xy * uOutPx, ay = (toCanvas * vec3(0.0, 1.0, 0.0)).xy * uOutPx;
-    vec3 f = flareLight(vo, length(ax) / length(ay), uFlare.yz);
+    vec3 f = flareLight(vo, length(ax) / length(ay), uFlare.yz, uFlareS);
     if (uShow.x == 14.0) showW = clamp(lum(f), 0.0, 1.0);
     c = 1.0 - (1.0 - c) * (1.0 - clamp(f * uFlare.x, 0.0, 1.0));
   }
@@ -1083,6 +1084,7 @@ export class GradeGL {
     gl.uniform1f(this.loc(f, 'uHal'), p.halation)
     gl.uniform1f(this.loc(f, 'uFringe'), p.fringe)
     gl.uniform3f(this.loc(f, 'uFlare'), p.flare[0], p.flare[1], p.flare[2])
+    gl.uniform1f(this.loc(f, 'uFlareS'), p.flareSize)
     gl.uniform2f(this.loc(f, 'uOutPx'), ow / this.tileOut[2], oh / this.tileOut[3])
     gl.uniform4f(this.loc(f, 'uShow'), this.show[0], this.show[1], this.maskColour, 0)
     gl.uniform3f(this.loc(f, 'uGrain'), p.grain[0], p.grain[1], p.grain[2])
@@ -1216,7 +1218,7 @@ export class GradeGL {
     gl.useProgram(g)
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, this.tone)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, TONE_LUT_SIZE, 1, 0, gl.RED, gl.FLOAT, p.toneLut)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, TONE_LUT_SIZE, 3, 0, gl.RED, gl.FLOAT, p.toneLut)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
     gl.uniform1i(this.loc(g, 'uTone'), 1)

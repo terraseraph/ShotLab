@@ -1,7 +1,7 @@
 // ShotLab: an icon and a soft colour per setting, so chips and the swipe list can be told apart at a glance.
 // Colours are muted on purpose: amber stays the colour of "selected" and "changed".
 
-interface Look { d: string; c: string }
+interface Look { d: string; c: string; /** Filled (a colour swatch) rather than drawn as a line. */ f?: boolean }
 
 const L: Record<string, Look> = {
   // Light: warm to neutral, light to dark
@@ -46,6 +46,24 @@ const L: Record<string, Look> = {
   feather: { c: '#c9bea9', d: 'M20 4C11 4 6 9 6 18M6 18l-2 2M20 4c0 6-4 11-11 11M14 7l-5 5' },
   nrLuma: { c: '#9fdc82', d: 'M6 6h.01M12 6h.01M18 6h.01M9 10h.01M15 10h.01M6 14h.01M12 14h.01M18 14h.01M9 18h.01M15 18h.01' },
   nrColor: { c: '#de94d6', d: 'M7 7a2 2 0 1 0 0 .01M17 7a2 2 0 1 0 0 .01M12 12a2 2 0 1 0 0 .01M7 17a2 2 0 1 0 0 .01M17 17a2 2 0 1 0 0 .01' },
+  // Mixer bands (colour swatches), Grade, Curve regions, Flare size, AI Denoise amount
+  red: { c: '#ff5a5a', f: true, d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z' },
+  orange: { c: '#ff9b3d', f: true, d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z' },
+  yellow: { c: '#f2d43d', f: true, d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z' },
+  green: { c: '#4fcf6a', f: true, d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z' },
+  aqua: { c: '#3fd6cf', f: true, d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z' },
+  blue: { c: '#5b8cff', f: true, d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z' },
+  purple: { c: '#a66bff', f: true, d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z' },
+  magenta: { c: '#ff5fc8', f: true, d: 'M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z' },
+  gAmount: { c: '#f07a7a', d: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11ZM9 15a3 3 0 0 0 3 3' },
+  gLum: { c: '#f2c55c', d: 'M12 4v2M12 18v2M4 12h2M18 12h2M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
+  balance: { c: '#cdbdf5', d: 'M12 4v16M5 8h14M5 8l-2 6h4ZM19 8l-2 6h4Z' },
+  pShadows: { c: '#8fa6ee', d: 'M3 20h18M4 20c2-9 5-10 8-10' },
+  pDarks: { c: '#a3b5e8', d: 'M3 20h18M4 20c3-9 6-12 10-12' },
+  pLights: { c: '#e3d18a', d: 'M3 20h18M6 20c3-10 7-13 12-13' },
+  pHighlights: { c: '#f6dd8e', d: 'M3 20h18M8 20c3-9 6-12 12-13' },
+  flareSize: { c: '#f7d38a', d: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z' },
+  aiDn: { c: '#9fdc82', d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3Z' },
   // Crop group: the strip's settings
   straighten: { c: '#f2b134', d: 'M3 15l18-6M3 19h18' },
   pv: { c: '#9fd0ff', d: 'M7 4h10l3 16H4z' },
@@ -83,7 +101,7 @@ export function ParamIcon({ k, size = 14, className = '' }: { k: string; size?: 
   const look = L[k]
   if (!look) return null
   return (
-    <svg className={`pi ${className}`} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={look.c} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <svg className={`pi ${className}`} width={size} height={size} viewBox="0 0 24 24" fill={look.f ? look.c : 'none'} stroke={look.c} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
       <path d={look.d} />
     </svg>
   )

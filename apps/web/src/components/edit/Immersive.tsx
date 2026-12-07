@@ -9,7 +9,7 @@ import { Eye } from './Eye'
 // or down for the setting. A strip of settings on the right, a readout and a curved slider (or a quarter arc in a
 // bottom corner) above one row of groups, and a drawer for everything else. The classic editor is still a setting away.
 
-export type ImGroupId = 'looks' | 'light' | 'colour' | 'detail' | 'effects' | 'retouch' | 'crop' | 'ai'
+export type ImGroupId = 'looks' | 'light' | 'colour' | 'detail' | 'effects' | 'curve' | 'retouch' | 'crop' | 'ai'
 export type SliderPos = 'center' | 'right' | 'left'
 
 export const IM_GROUPS: { id: ImGroupId; label: string; icon: string }[] = [
@@ -25,7 +25,7 @@ export const IM_GROUPS: { id: ImGroupId; label: string; icon: string }[] = [
 /** Editing an area, these groups (whole-photo only, and Effects, whose place the area's own shape takes) make way for the area's button. */
 const AREA_HIDES: ImGroupId[] = ['effects', 'retouch', 'crop', 'ai']
 /** Groups with a list of settings (the others open a panel or a drawer). */
-export const SLIDER_GROUPS: ImGroupId[] = ['light', 'colour', 'detail', 'effects']
+export const SLIDER_GROUPS: ImGroupId[] = ['light', 'colour', 'detail', 'effects', 'curve']
 
 /** Colour tracks, low → high, for settings that lean somewhere. */
 const TRACKS: Record<string, string[]> = {
@@ -816,47 +816,48 @@ export function ImDrawer({ open, title, onClose, children, start = 0, photoTaps 
   )
 }
 
-/** The same colours as the curved sliders for a plain range input: the setting's track, bright from its zero to the value. */
-function trackStyle(p: DialParam, v: number): React.CSSProperties {
-  const pc = (x: number): number => ((clamp(x, p.min, p.max) - p.min) / (p.max - p.min)) * 100
-  const r = p.reset ?? 0, lo = pc(Math.min(v, r)), hi = pc(Math.max(v, r)), tr = stops(p), col = paramColour(p.key)
-  const dim = 'rgba(16, 16, 18, 0.55)'
-  const base = tr ? `linear-gradient(90deg, ${tr.join(', ')})` : `linear-gradient(90deg, #3a3a3e 0 ${lo}%, ${col} ${lo}% ${hi}%, #3a3a3e ${hi}% 100%)`
-  const mask = tr ? `linear-gradient(90deg, ${dim} 0 ${lo}%, transparent ${lo}% ${hi}%, ${dim} ${hi}% 100%), ` : ''
-  return { ['--trk' as string]: mask + base, ['--thumb' as string]: col }
+/** One thing that has changed on the photo (the Edits history). */
+export interface HistoryItem {
+  group: string
+  id: string
+  label: string
+  value: string
+  /** A ParamIcon key, for rows that are a setting. */
+  icon?: string
+  off?: boolean
+  /** The switch-off eye; absent = nothing to switch off. */
+  onToggle?: () => void
+  /** Tapping the row goes to it. */
+  onJump: () => void
 }
 
-export function ImEdits({ items, off, onToggle, onResetAll }: {
-  items: { group: string; p: DialParam }[]
-  off: Record<string, number>
-  onToggle: (p: DialParam) => void
-  onResetAll: () => void
-}) {
-  // A row stays while the list is open, even when its slider passes back through zero (it would vanish under the
-  // finger); × and Reset all take rows away.
-  const keep = useRef(new Set<string>())
-  const shown = items.filter(({ p }) => p.value !== (p.reset ?? 0) || off[p.key] !== undefined || keep.current.has(p.key))
-  for (const { p } of shown) keep.current.add(p.key)
-  if (!shown.length) return <p className="imd-none">Nothing changed yet. Edits you make show up here, each with its own slider.</p>
+/** Edits as history: what has changed, grouped, each row with its value and a switch-off eye. Tap a row to go to it. No sliders. */
+export function ImHistory({ items }: { items: HistoryItem[] }) {
+  if (!items.length) return <p className="imd-none">Nothing changed yet. Edits you make show up here.</p>
+  const groups = [...new Set(items.map((i) => i.group))]
   return (
-    <div className="ime">
-      {shown.map(({ group, p }) => {
-        const isOff = off[p.key] !== undefined
-        return (
-          <div key={p.key} className={`ime-r ${isOff ? 'off' : ''}`}>
-            <button className="tg" onClick={() => onToggle(p)} aria-label={`Switch ${p.label} ${isOff ? 'on' : 'off'}`}>
-              <ParamIcon k={p.key} size={18} />
-              <span>{p.label}<small>{group}</small></span>
-            </button>
-            <b>{isOff ? `${fmtP(p, off[p.key]!)} off` : fmtP(p)}</b>
-            <button className="x" onClick={() => (keep.current.delete(p.key), p.onChange(p.reset ?? 0))} aria-label={`Reset ${p.label}`}>
-              <Svg d="M6 6l12 12M18 6 6 18" size={14} />
-            </button>
-            <input className="sl" type="range" min={p.min} max={p.max} step={p.step ?? 1} value={isOff ? off[p.key] : p.value} onChange={(e) => p.onChange(Number(e.target.value))} aria-label={p.label} style={trackStyle(p, isOff ? off[p.key]! : p.value)} />
-          </div>
-        )
-      })}
-      <button className="ime-reset" onClick={() => (keep.current.clear(), onResetAll())}>Reset all</button>
+    <div className="imh">
+      {groups.map((g) => (
+        <section key={g} aria-label={g}>
+          <h3 className="imd-t">{g}</h3>
+          {items.filter((i) => i.group === g).map((i) => (
+            <div key={i.id} className={`imh-r ${i.off ? 'off' : ''}`}>
+              <button className="imh-main" onClick={i.onJump} aria-label={`${i.label} ${i.value}: go to it`}>
+                {i.icon ? <ParamIcon k={i.icon} size={18} /> : <i className="imh-dot" aria-hidden />}
+                <span className="n">{i.label}</span>
+                <b>{i.off ? `${i.value} off` : i.value}</b>
+              </button>
+              {i.onToggle ? (
+                <button className="imh-eye" onClick={i.onToggle} aria-pressed={!i.off} aria-label={`Switch ${i.label} ${i.off ? 'on' : 'off'}`}>
+                  <Svg d={i.off ? 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12ZM4 20 20 4' : 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z'} size={17} />
+                </button>
+              ) : (
+                <span className="imh-eye sp" aria-hidden />
+              )}
+            </div>
+          ))}
+        </section>
+      ))}
     </div>
   )
 }

@@ -340,23 +340,30 @@ At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-men
 
 | Level | Front card holds | Reached by |
 |---|---|---|
-| **EDIT** (root) | `nav[aria-label="Edit menu"]`: buttons **Looks ▤, Adjust, Areas, Retouch, Crop, Auto ▤** (▤ = opens a drawer, a dot = opens a deeper level) | start state |
-| **ADJUST** | `[role=tablist][aria-label="Adjust"]` with `[role=tab]` **Light, Colour, Detail, Effects** (switch in place; the last tab is remembered, `shotlab.edit.adjustTab`) | Edit › Adjust |
+| **EDIT** (root) | `nav[aria-label="Edit menu"]`: buttons **Looks ▤, Adjust, Areas, Retouch, Crop, Auto ▤, Edits ▤** (▤ = opens a drawer, a dot = opens a deeper level) | start state |
+| **LOOK** | `.mf-chips` Tones as `button.mf-chip[role=radio]` (Corrected, Warmer, Golden, …); `.mf-acts` buttons **Save as my look** (opens `form.mf-name`: `input[aria-label="Look name"]`, Save / Cancel; saves the look only), **Remove look** (takes the look off and returns to EDIT), **Browse looks ▤** (reopens the Looks sheet). Strength, Pop (built-in looks only) and Vignette (looks that have one) are values on the strip/dial (keys `strength`, `pop`, `vignette`; none for a whole-edit preset). Code: `lvLook(target)` takes `{kind:'photo'}` or `{kind:'area', i}` so the area look can reuse it | Looks ▤ › pick a look (the sheet closes by itself); Edits ▤ › the Look row |
+| **ADJUST** | `[role=tablist][aria-label="Adjust"]` with `[role=tab]` **Light, Colour, Detail, Effects, Curve** (switch in place; the last tab is remembered, `shotlab.edit.adjustTab`). Per tab, under the tabs: **Colour** `button.mf-link` **Mixer**, **Grade** (dot = has edits); **Detail** `button.mf-sw[role=switch][aria-label="AI Denoise"]` (on a JPEG or other non-RAW a tap opens the "Works on Bayer RAW photos" note; a RAW may ask to download the model first); **Effects** `[role=radiogroup][aria-label="Tonal focus"]` chips Off / Shadows / Mids / Highlights (`[role=radio]`, `aria-checked`), plus the hint "Drag the flare source on the photo." while Flare > 0; **Curve** `[role=radiogroup][aria-label="Curve channel"]` chips RGB / R / G / B and the graph `svg.mf-curve` | Edit › Adjust |
 | **RETOUCH** | the old Retouch tool row (Spot fix / Dodge / Burn chips, Heal / Fill, item actions) | Edit › Retouch |
 | **CROP** | `CropRow` (rotate, flip, aspect chips) + `button.mf-link` **Perspective**, **Lens** | Edit › Crop |
 | **PERSPECTIVE** | `button.mf-sw[role=switch]` "Constrain crop" (`aria-checked`) | Crop › Perspective |
 | **LENS** | a hint line (values are on the strip) | Crop › Lens |
+| **MIXER** | `[role=radiogroup][aria-label="Mixer channel"]` chips Hue / Saturation / Luminance; the strip lists the 8 bands as values (pills `Red`, `Orange`, `Yellow`, `Green`, `Aqua`, `Blue`, `Purple`, `Magenta`, each with a colour dot) | Adjust › Colour › Mixer |
+| **GRADE** | `[role=radiogroup][aria-label="Tonal range"]` chips Shadows / Midtones / Highlights / Global, and `.mf-wheel[role=img]` (a small colour wheel whose dot follows Hue and Amount); strip values **Hue** (0…360, reset 30), **Amount** (0…100), **Lum** (±100), **Balance** (±100, all ranges) | Adjust › Colour › Grade |
 
+- **Curve graph** (`svg.mf-curve`, 120 px tall; `circle.pt[data-pt]` are the points, 2 to 5): tap an empty place to add a point, drag a point to move it (touch target 48 px; the ends move up and down only), double-tap an interior point to remove it. Edits write `curve` (RGB), `curveR`, `curveG`, `curveB` (a straight line removes the key). Strip values on the Curve tab: **Shadows, Darks, Lights, Highlights** (±100, `curvePara`). While a finger is on the graph the strips behind the card hide (`MenuStack` `compact`) so the photo keeps 55%.
+- **Flare:** Effects strip **Flare** (0…100) and, while it is above 0, **Flare size** (0…100, reset 50; recipe `flareSize`). The source is a dot `button.flare-dot[aria-label="Flare source: drag to move"]` on the photo (48 px target; writes `flareX`, `flareY`). Vignette's **Midpoint** and **Vignette feather** show only while Vignette is not 0; Grain's **Size** and **Roughness** only while Grain is above 0; **Focus darken** and **Focus grey** only while Tonal focus is not Off.
+- **AI Denoise** on a phone: the switch above; while it is on (RAW only) the Detail strip gets **AI amount** (1…100, reset 50).
 - At the EDIT root nothing is chosen: no setting strip, no dial, no readout row, photo swipes do nothing (a tap on the photo
   still dims nothing). Inside a level the strip, dial and swipes show that level's values exactly as the groups did
   (Straighten for CROP, Vertical… for PERSPECTIVE, Distortion… for LENS; same param keys as in §10).
-- Looks and Auto open the same drawers as before; **Areas** switches to area mode (the old group bar, scope pill and area
-  bar, unchanged). The **⋯ menu has a new "Edits" item** (the Edits drawer, which the old bar's Edits button opened).
+- Looks and Auto open drawers; **Looks** is now a browse list only: picking a look closes it and opens LOOK. **Areas** switches
+  to area mode (the old group bar, scope pill and area bar, unchanged; its Looks button still opens the Area look drawer).
+  **Edits ▤** (root, and ⋯ › "Edits ▤") opens the Edits history drawer.
 - **Going back:** tap a strip `button.mstrip[aria-label="Back to <Level>"]` (e.g. "Back to Edit", "Back to Crop"), or the
   breadcrumb pill `.mpocket` (`button.mcrumb[aria-label="Back to <Level>"]`) that older levels fold into, or press **Escape**,
   or the phone's **Back** (each level past the root holds one history entry: `popstate` pops one level; with a drawer open
   Esc / Back belong to the drawer). The card's **Reset this** icon `[aria-label="Reset this"]` shows when the level has
-  values set (Adjust: the open tab's values; Crop: Straighten; Perspective / Lens: their values).
+  something to reset. What each one resets: **Adjust** the open tab's values and the settings behind them (Light: exposure…blacks; Colour: temp, tint, vibrance, saturation, Mixer, Grade, and the look label as before; Detail: sharpen + masking, texture, clarity, dehaze, noise + colour noise + AI Denoise; Effects: glow, halation, fringe, flare, vignette, grain (+ size, roughness), tonal focus); **LOOK** Strength 100%, Pop Normal, Vignette 100% (the look stays); **CROP** rotate, flip, straighten, crop, aspect (Perspective and Lens keep their own); **Perspective / Lens** their values. Retouch has none (its marks are in the Edits history).
 - **Height cap:** the card plus at most 2 strips (34 px each); the whole bottom panel is capped at 45% of the viewport, so the
   photo keeps at least 55%: older strips fold into the pill first, then the card scrolls (`.mfront` has a max-height).
   `--stack-h` on `.ed` is the stack's height. The corner dial sits above the stack and the strip is on the opposite side.
@@ -383,7 +390,7 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 2. "Pick this photo".
 3. "Save as a look".
 4. "Full screen".
-5. "Edits" (opens the Edits drawer) then "Reset all".
+5. "Edits ▤" (opens the Edits history drawer) then "Reset all": the only full reset. It swaps in `.im-more-ask[role=group][aria-label="Reset all"]` ("Reset every edit on this photo?" with buttons **Reset** and **Keep**); Reset clears the recipe, the look, the switched-off values and the selection and returns to the EDIT root. The ask goes away when the menu closes.
 6. "Histogram".
 7. "Hide controls": restore with `[aria-label="Show the controls"]`.
 8. "Slider position": cycles center → right → left.
@@ -403,7 +410,7 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 - Pills `button.ims-i[aria-label="<Label> <value>"][aria-pressed]`, for example `"Exposure +0"`.
 - **Tap a pill** to select that setting.
 - **Tap the selected pill again** to switch the setting off or on. Its value is kept.
-- The Colour group adds `[aria-label="White balance picker"]` and `[aria-label="Mixer & grade"]` (a drawer).
+- The Colour tab adds `[aria-label="White balance picker"]` (outside Mixer and Grade). Mixer and Grade are levels now; the "Mixer & grade" drawer is left only for an area's colour in area mode.
 
 **Group bar** `nav.imb-bar[aria-label="Edit groups"]` (**area mode only** now; the whole-photo editor uses the stack above):
 - Order: **Looks | Light, Colour, Detail, Effects, Retouch, Crop, Auto | Edits** (`[aria-label="Edits: N"]`).
@@ -431,9 +438,7 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 - Titles: Looks, Auto, Edits, Mixer & grade, Export, Areas, New area, Area look.
 - Snap heights are 36 / 50 / 92 % of the screen. Drag the handle `.imd-h` to resize.
 - **Close:** tap the clear scrim `.imd-scrim` above the drawer, or drag the handle more than 90 px below the lowest snap.
-- **Edits drawer rows:** `[aria-label="Switch <Label> off|on"]`, `[aria-label="Reset <Label>"]`, and a range input
-  `input.sl[aria-label=<Label>]`. Then "Reset all", plus links to Areas, retouch, "Looks ›", "AI ›" and
-  "Switch to the classic editor ›".
+- **Edits drawer = history** (`ImHistory`, `.imh`): sections (`h3.imd-t`) Look, Light, Colour, Detail, Effects, Curve, Areas, Crop, Retouch, only the ones with changes; empty: "Nothing changed yet" (`.imd-none`). Each `.imh-r` row has `button.imh-main` (`[aria-label="<Label> <value>: go to it"]`: closes the drawer and jumps to that level with the value selected: Adjust tab + strip value, LOOK, CROP / PERSPECTIVE / LENS value, Retouch item, Area) and, where it can be switched off, `button.imh-eye` `[aria-label="Switch <Label> off|on"]` (`aria-pressed`; off shows "<value> off" and the row dims; Look, values, Areas and Retouch marks have it; Mixer, Grade, Curve, Crop rows don't). **No sliders and no Reset all in it.** After the list: "Layers ›" (with areas) and links "Looks ›", "AI ›", "Switch to the classic editor ›". Curve and Mixer/Grade rows jump to Adjust › Colour for now.
 
 **Photo gestures:** touch only, see §15.
 - One finger sideways changes the value; up/down picks the setting.
@@ -484,18 +489,19 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 | Colour | Temp, Tint, Vibrance, Saturation | ±100 |
 | | Pick white balance | button `.wb-pick` or key W, then click a white or grey spot |
 | | Colour mixer | tabs Hue / Saturation / Luminance; one slider per band: Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta |
-| | Colour grade | per Shadows/Midtones/Highlights: Hue 0…360 (reset 30) and Amount 0…100; then Balance ±100 |
+| | Colour grade | per Shadows/Midtones/Highlights/Global: Hue 0…360 (reset 30), Amount 0…100 and Lum ±100 (recipe `grade.<range>.lum`, `grade.global`); then Balance ±100. The classic editor shows only the three ranges' Hue and Amount |
 | Detail | Sharpen 0…100 (Masking 0…100 appears while Sharpen > 0), Texture, Clarity, Dehaze | |
 | | Noise 0…100, Colour noise 0…100 | reset is the photo's default (RAW colour noise: 25) |
 | Effects | Glow, Halation, Fringe | 0…100 |
-| | Vignette | ±100; while it's not 0: Midpoint 0…100 (reset 50), Feather 0…100 (reset 50) |
+| | Vignette | ±100; while it's not 0: Midpoint 0…100 (reset 50), Vignette feather 0…100 (reset 50) |
 | | Grain | Amount 0…100 (0 removes it); while it's above 0: Size 0…100 (reset 50), Roughness 0…100 (reset 50). Same look at any export size |
 | | Tonal focus | Off / Shadows / Midtones / Highlights, then "Darken the rest" (reset 60) and "Desaturate the rest" (reset 80) |
+| | Flare | Amount 0…100; while above 0: Size 0…100 (reset 50) and, on a phone, a source dot to drag on the photo |
 
 - **Where these sit:**
   - Desktop: Effects sit under Detail.
-  - New phone editor: Detail and Effects are separate groups. Tonal focus there is a 0…3 stepped slider, with
-    "Darken rest" and "Grey rest".
+  - New phone editor: Detail and Effects are separate Adjust tabs. Tonal focus there is a 4-choice setting (chips on the
+    Effects card), with "Focus darken" and "Focus grey" on the strip while it is on. The vignette's feather is named "Vignette feather" everywhere.
 - **Eye buttons** `[aria-label="Show what this affects"]` overlay the affected region.
 
 **Setting values on desktop**
@@ -523,7 +529,8 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - "Strength" 0…100 (reset 100) and "Look vignette": shown only while a look is on.
   - "Colour pop" (reset 50).
 - **Phone controls:**
-  - Pills `.lk-pill.knob` Strength / Vignette / Pop: tap one to show its slider.
+  - Classic phone editor: pills `.lk-pill.knob` Strength / Vignette / Pop: tap one to show its slider.
+  - New phone editor: the sheet (title "Looks") has no knobs (`browse`): only the group jump pills `.lk-pill.jump` and the grids; Strength, Pop and Vignette are in the LOOK level (§7).
   - Group jump pills `.lk-pill.jump`.
 - **AI section, "Suggested for this photo":**
   - "Suggest"/"More" `.lk-suggest`.

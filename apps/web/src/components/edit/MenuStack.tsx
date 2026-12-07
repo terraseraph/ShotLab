@@ -36,7 +36,7 @@ export interface StackTool {
   label2?: string
 }
 
-export const STACK_HUE = { edit: '#f0b43a', adjust: '#5ba7f7', retouch: '#ff6b9a', crop: '#3dd68c', persp: '#c9a0f0', lens: '#4fd1c5' } as const
+export const STACK_HUE = { mixer: '#ff9b3d', grade: '#e07bff', edit: '#f0b43a', adjust: '#5ba7f7', retouch: '#ff6b9a', look: '#b08cff', crop: '#3dd68c', persp: '#c9a0f0', lens: '#4fd1c5' } as const
 
 const STEP = 36 // a strip: 34 px + 2 px gap
 const POCKET = 28 // the breadcrumb pill's row
@@ -102,7 +102,7 @@ function useStackHistory(depth: number, pop: () => void, off: boolean): void {
   }, [])
 }
 
-export function MenuStack({ levels, off = false }: { levels: StackLevel[]; /** A drawer or menu is open over it: Esc and Back belong to that. */ off?: boolean }) {
+export function MenuStack({ levels, off = false, compact = false }: { levels: StackLevel[]; /** A drawer or menu is open over it: Esc and Back belong to that. */ off?: boolean; /** A tall card is being dragged on (the curve graph): the strips behind give their room to the photo meanwhile. */ compact?: boolean }) {
   const root = useRef<HTMLDivElement>(null)
   const depth = levels.length
   const front = levels[depth - 1]
@@ -128,12 +128,12 @@ export function MenuStack({ levels, off = false }: { levels: StackLevel[]; /** A
     const el = root.current, panel = el?.closest('.imb') as HTMLElement | null
     if (!el || !panel) return
     const room = window.innerHeight * SHARE - (panel.offsetHeight - el.offsetHeight) - PAD
-    let s = Math.min(2, behind.length)
-    const need = (n: number): number => n * STEP + (behind.length > n ? POCKET : 0)
+    let s = compact ? 0 : Math.min(2, behind.length)
+    const need = (n: number): number => (compact ? 0 : n * STEP + (behind.length > n ? POCKET : 0))
     while (s > 0 && room - need(s) < MIN_FRONT) s--
     const f = Math.max(MIN_FRONT, Math.floor(room - need(s)))
     setFit((o) => (o.strips === s && Math.abs(o.front - f) < 2 ? o : { strips: s, front: f }))
-  }, [behind.length])
+  }, [behind.length, compact])
   useLayoutEffect(() => {
     measure()
     const panel = root.current?.closest('.imb')
@@ -161,8 +161,8 @@ export function MenuStack({ levels, off = false }: { levels: StackLevel[]; /** A
     }
   }, [])
 
-  const shown = behind.slice(0, fit.strips).reverse() // oldest first (top)
-  const folded = behind.slice(fit.strips).reverse()
+  const shown = compact ? [] : behind.slice(0, fit.strips).reverse() // oldest first (top)
+  const folded = compact ? [] : behind.slice(fit.strips).reverse()
   return (
     <MotionConfig reducedMotion="user">
       <div className="mstack" ref={root} onPointerDown={(e) => e.stopPropagation()}>

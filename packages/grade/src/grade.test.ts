@@ -33,6 +33,38 @@ describe('sanitize', () => {
     expect(sanitize({ curve: many }).curve).toHaveLength(16)
   })
 
+  it('grade: lum and a global wheel are kept, and the global one adds to every range', () => {
+    expect(sanitize({ grade: { shadows: { hue: 10, sat: 0, lum: 500 }, global: { hue: 200, sat: 30 } } }).grade).toEqual({ shadows: { hue: 10, sat: 0, lum: 100 }, global: { hue: 200, sat: 30 } })
+    const g = prepare({ grade: { global: { hue: 0, sat: 100 } } }).wheels, s = prepare({ grade: { shadows: { hue: 0, sat: 100 }, midtones: { hue: 0, sat: 100 }, highlights: { hue: 0, sat: 100 } } }).wheels
+    expect([...g].map((v) => +v.toFixed(5))).toEqual([...s].map((v) => +v.toFixed(5)))
+    const l = prepare({ grade: { midtones: { hue: 0, sat: 0, lum: 100 } } }).wheels
+    expect(l[3]).toBeGreaterThan(0.1)
+    expect(l[3]).toBeCloseTo(l[5]!, 6)
+  })
+
+  it('cleans channel curves and parametric regions', () => {
+    expect(sanitize({ curveR: [[1, 1], [0, 0.3]], curveG: [[0, 0], [1, 1]], curveB: 'x' })).toEqual({ curveR: [[0, 0.3], [1, 1]] })
+    expect(sanitize({ curvePara: { shadows: 500, darks: 0, lights: -20, nope: 5 } }).curvePara).toEqual({ shadows: 100, lights: -20 })
+    expect(sanitize({ curvePara: { shadows: 0 } }).curvePara).toBeUndefined()
+  })
+
+  it('a channel curve moves only its own channel; the parametric regions move their own tones', () => {
+    const N = 4096
+    const none = prepare({})
+    expect([...none.toneLut.subarray(0, N)]).toEqual([...none.toneLut.subarray(N, 2 * N)])
+    const r = prepare({ curveR: [[0, 0], [0.5, 0.7], [1, 1]] })
+    expect(r.toneLut[Math.round(0.5 * (N - 1))]).toBeGreaterThan(0.65)
+    expect(r.toneLut[N + Math.round(0.5 * (N - 1))]).toBeCloseTo(0.5, 2)
+    const o = new Float32Array(3)
+    applyPixel(r, 0.2, 0.2, 0.2, o, 0)
+    expect(o[0]).toBeGreaterThan(o[1]!)
+    expect(o[1]).toBeCloseTo(o[2]!, 5)
+    const sh = prepare({ curvePara: { shadows: 100 } }), at = (p: ReturnType<typeof prepare>, x: number): number => p.toneLut[Math.round(x * (N - 1))]!
+    expect(at(sh, 0.12)).toBeGreaterThan(at(none, 0.12) + 0.1)
+    expect(at(sh, 0.9)).toBeCloseTo(at(none, 0.9), 3)
+    expect(at(prepare({ curvePara: { highlights: -100 } }), 0.88)).toBeLessThan(at(none, 0.88) - 0.1)
+  })
+
   it('caps radials, spots and strokes and gives spots a heal source', () => {
     expect(sanitize({ local: Array.from({ length: 30 }, () => ({ exposure: 1 })) }).local).toHaveLength(MAX_LOCAL)
     expect(sanitize({ spots: Array.from({ length: 50 }, () => ({ x: 0.2, y: 0.5 })) }).spots).toHaveLength(MAX_SPOTS)
