@@ -416,9 +416,6 @@ export function AreaLooks({ area, index, recipe, work, base, onLook }: { area: R
   }, [small, key, base])
   return (
     <div className="al">
-      <p className="ap-lead">
-        A look inside <b>{area.label || 'this area'}</b> only. The rest of the photo keeps its own.
-      </p>
       <button className={`al-none ${!cur ? 'on' : ''}`} onClick={() => onLook(undefined)}>
         No look
       </button>

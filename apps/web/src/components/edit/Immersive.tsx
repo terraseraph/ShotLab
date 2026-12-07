@@ -691,7 +691,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
                 {p.eye ? <Eye eye={p.eye} className="imb-eye" /> : <span className="imb-eye-sp" />}
               </>
             ) : (
-              <span className="hint">{hint ?? 'Pick a setting on the right'}</span>
+              <span className="hint">{hint}</span>
             )}
           </div>}
           {p && pos === 'center' && <ArcSlider p={p} onDrag={onSlide} />}
@@ -890,7 +890,9 @@ const TIPS: { text: string; demo: 'x' | 'y' | 'pinch' | 'tap' }[] = [
   { text: 'Slide sideways on the photo to adjust', demo: 'x' },
   { text: 'Slide up or down to switch setting', demo: 'y' },
   { text: 'Two fingers to zoom and move', demo: 'pinch' },
-  { text: 'Tap the photo to hide the controls', demo: 'tap' }
+  { text: 'Tap the photo to hide the controls', demo: 'tap' },
+  { text: 'Tap a value to type it exactly', demo: 'tap' },
+  { text: 'Effects: drag the flare dot on the photo', demo: 'x' }
 ]
 
 /** One quiet line over the photo, cycling through the gestures with a tiny moving finger. Tap it to close. */

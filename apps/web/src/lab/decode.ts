@@ -103,6 +103,24 @@ export function shrinkLinear(img: Linear16, edge: number): Linear16 {
   return { width, height, raw: img.raw, data, headroom: img.headroom }
 }
 
+/** Bilinear enlargement of linear 16-bit RGB to `width` x `height` (the AI preview is computed smaller than a 3072 px working image). */
+export function upscaleLinear(img: Linear16, width: number, height: number): Linear16 {
+  if (img.width === width && img.height === height) return img
+  const data = new Uint16Array(width * height * 3), sx = img.width / width, sy = img.height / height
+  for (let y = 0; y < height; y++) {
+    const fy = Math.max(0, Math.min(img.height - 1, (y + 0.5) * sy - 0.5)), y0 = Math.floor(fy), y1 = Math.min(img.height - 1, y0 + 1), ty = fy - y0
+    for (let x = 0; x < width; x++) {
+      const fx = Math.max(0, Math.min(img.width - 1, (x + 0.5) * sx - 0.5)), x0 = Math.floor(fx), x1 = Math.min(img.width - 1, x0 + 1), tx = fx - x0
+      for (let c = 0; c < 3; c++) {
+        const a = img.data[(y0 * img.width + x0) * 3 + c]!, b = img.data[(y0 * img.width + x1) * 3 + c]!
+        const d = img.data[(y1 * img.width + x0) * 3 + c]!, e = img.data[(y1 * img.width + x1) * 3 + c]!
+        data[(y * width + x) * 3 + c] = a + (b - a) * tx + (d - a) * ty + (a - b - d + e) * tx * ty
+      }
+    }
+  }
+  return { ...img, width, height, data }
+}
+
 /** A bitmap drawn at `width` x `height` (smoothed) as 16-bit linear RGB; the JPEG / PNG / WebP side of decodeLinear. */
 export function bitmapLinear(bmp: ImageBitmap, width: number, height: number): Uint16Array {
   const c = new OffscreenCanvas(width, height)
@@ -274,13 +292,29 @@ export function aiKey(id: number): string {
 
 /** Starts AI Denoise for a photo (a no-op if its result exists or is coming): RAWs go to the model as files, other pictures as the full-size decode. */
 function startAi(id: number, headroom: number, plain?: Linear16): Promise<Linear16> {
-  const key = aiKey(id)
+  const key = aiKey(id), scunet = models.get(fileKey(source(), entry(id).photo)) === 'scunet'
   return source().read(entry(id).photo).then((f) =>
-    ai.denoise(key, f, headroom, models.get(fileKey(source(), entry(id).photo)) === 'scunet'
+    ai.denoise(key, f, headroom, scunet
       ? () => (plain ? Promise.resolve({ ...plain, data: plain.data.slice() }) : decodeLinear(id, Infinity, undefined, headroom))
-      : undefined)
+      : undefined, scunet ? ai.fullSlot(key) : key)
   )
 }
+
+/**
+ * The photo model's result at working size (SCUNet sees the working image, not the 20 MP photo: seconds, not minutes). Kept under
+ * its own key, which holds the size; the state is shown under the photo's key. RawNIND keeps its one full-size run (see aiWorkingImage).
+ */
+function startPreview(id: number, plain: Linear16): Promise<Linear16> {
+  const key = aiKey(id), pk = previewKey(key, plain)
+  return source().read(entry(id).photo).then((f) => ai.denoise(pk, f, plain.headroom ?? 1, () => Promise.resolve(previewInput(plain)), key))
+}
+/** The model's preview input: the working image, at most PREVIEW_EDGE (tiles cost ~1.4 s each on a desktop GPU: 35 at 3072, 15 at 2048). */
+export const PREVIEW_EDGE = 2048
+const previewInput = (plain: Linear16): Linear16 => {
+  const s = shrinkLinear(plain, PREVIEW_EDGE)
+  return s === plain ? { ...plain, data: plain.data.slice() } : s
+}
+const previewKey = (key: string, plain: Linear16): string => `${key}@${Math.min(PREVIEW_EDGE, Math.max(plain.width, plain.height))}`
 
 // The AI result shrunk to working size, per photo, so an Amount change only re-blends working-size pixels.
 const aiWork = new Map<string, Linear16>()
@@ -289,9 +323,18 @@ const hk = (key: string, h: number): string => (h > 1 ? `${key}#${h}w` : key)
 /** The working image with AI Denoise at `amount`, or null while its result isn't ready (then it's started). */
 export async function aiWorkingImage(id: number, amount: number, start = true): Promise<Linear16 | null> {
   const plain = await workingImage(id)
-  if (!(await aiModelOf(id))) return null
+  const model = await aiModelOf(id)
+  if (!model) return null
   // keyed by size too: the plain image can be the quick one or the upgraded one, and blend needs equal sizes
   const key = aiKey(id), h = plain.headroom ?? 1, edge = Math.max(plain.width, plain.height), wk = `${hk(key, h)}@${edge}`
+  if (model === 'scunet') {
+    const hit = ai.resultOf(previewKey(key, plain), h)
+    if (!hit) {
+      if (start) void startPreview(id, plain).catch(() => undefined)
+      return null
+    }
+    return ai.blend(plain, upscaleLinear(hit, plain.width, plain.height), amount)
+  }
   let small = aiWork.get(wk)
   if (!small) {
     const full = ai.resultOf(key, h)
@@ -307,7 +350,7 @@ export async function aiWorkingImage(id: number, amount: number, start = true): 
   return ai.blend(plain, small, amount)
 }
 
-/** Full size, for export: the AI result (computed now if it isn't cached) blended into `plain` by `amount`. */
+/** Full size, for export and the full-size zoom: the AI result (computed now if it isn't cached; progress under `ai.fullSlot`, stoppable with `ai.cancel`) blended into `plain` by `amount`. */
 export async function aiFullImage(id: number, plain: Linear16, amount: number): Promise<Linear16> {
   if (!(await aiModelOf(id))) return plain
   const full = await startAi(id, plain.headroom ?? 1, plain)

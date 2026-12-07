@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aiModelFor, feather, OVERLAP, pad8, tileStarts, TILE } from './plan'
+import { aiModelFor, blocksFor, feather, inputOf, OVERLAP, pad8, tileStarts, TILE, unionOf } from './plan'
 
 describe('model choice', () => {
   it('Bayer RAWs use RawNIND, every other picture SCUNet, video nothing', () => {
@@ -40,5 +40,23 @@ describe('SCUNet tile layout', () => {
     expect(feather(0, true)).toBeLessThan(0.05)
     expect(feather(OVERLAP, true)).toBe(1)
     expect(feather(10, true)).toBeLessThan(feather(20, true))
+  })
+})
+
+describe('zoomed region blocks', () => {
+  it('a region touches only the grid blocks it overlaps, clipped to the photo', () => {
+    expect(blocksFor({ x: 0, y: 0, w: 384, h: 384 }, 1000, 800).map((b) => [b.bx, b.by])).toEqual([[0, 0]])
+    expect(blocksFor({ x: 383, y: 0, w: 2, h: 1 }, 1000, 800).map((b) => [b.bx, b.by])).toEqual([[0, 0], [1, 0]])
+    const last = blocksFor({ x: 900, y: 700, w: 500, h: 500 }, 1000, 800)
+    expect(last).toEqual([{ bx: 2, by: 1, x: 768, y: 384, w: 232, h: 384 }, { bx: 2, by: 2, x: 768, y: 768, w: 232, h: 32 }])
+    expect(blocksFor({ x: 5, y: 5, w: 0, h: 10 }, 1000, 800)).toEqual([])
+  })
+  it('a block reads at most 512 px: core plus context, inside the photo', () => {
+    expect(inputOf({ x: 384, y: 384, w: 384, h: 384 }, 5568, 3712)).toEqual({ x: 320, y: 320, w: 512, h: 512 })
+    expect(inputOf({ x: 0, y: 0, w: 384, h: 384 }, 5568, 3712)).toEqual({ x: 0, y: 0, w: 448, h: 448 })
+    expect(inputOf({ x: 0, y: 0, w: 100, h: 50 }, 100, 50)).toEqual({ x: 0, y: 0, w: 100, h: 50 })
+  })
+  it('the union of rects', () => {
+    expect(unionOf([{ x: 10, y: 20, w: 5, h: 5 }, { x: 0, y: 30, w: 8, h: 10 }])).toEqual({ x: 0, y: 20, w: 15, h: 20 })
   })
 })

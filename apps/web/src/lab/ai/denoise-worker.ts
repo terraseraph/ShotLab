@@ -12,6 +12,8 @@ import { feather, pad8, tileStarts, TILE as STILE, OVERLAP as SOVERLAP } from '.
 export type AiRequest =
   | { id: number; op: 'status'; model?: AiModelId }
   | { id: number; op: 'download'; model?: AiModelId }
+  /** Stops request `target` at its next tile (it answers with an error). */
+  | { id: number; op: 'cancel'; target: number }
   | { id: number; op: 'run'; key: string; file: Blob; headroom?: boolean }
   /** SCUNet on a decoded picture: linear 16-bit RGB (65535 = `headroom`; Rec.2020 when headroom > 1, else sRGB). The buffer is handed over. */
   | { id: number; op: 'runImage'; key: string; width: number; height: number; data: ArrayBuffer; headroom: number }
@@ -29,6 +31,11 @@ ort.env.wasm.numThreads = 1 // threads need cross-origin isolation; WebGPU doesn
 ort.env.logLevel = 'error'
 
 const CACHE = 'shotlab-models-v1'
+
+const cancelled = new Set<number>()
+const stopIfCancelled = (id: number): void => {
+  if (cancelled.delete(id)) throw new Error('Cancelled')
+}
 
 const hex = (buf: ArrayBuffer): Promise<string> => sha256hex(buf)
 
@@ -170,6 +177,7 @@ async function run(id: number, file: Blob, headroom: boolean): Promise<void> {
     let done = 0
     for (let ty = 0; ty < rows; ty++) {
       for (let tx = 0; tx < cols; tx++) {
+        stopIfCancelled(id)
         check(x, x.pack_tile(tx * CORE - OVERLAP, ty * CORE - OVERLAP, TILE))
         const input = new Float32Array(new Uint8Array(x.memory.buffer, x.out_ptr(), x.out_len()).slice().buffer)
         const out = await s.run({ [s.inputNames[0]!]: new ort.Tensor('float32', input, [1, 4, TILE, TILE]) })
@@ -241,6 +249,7 @@ async function runImage(id: number, width: number, height: number, buf: ArrayBuf
   let done = 0
   for (let tyI = 0; tyI < ys.starts.length; tyI++) {
     for (let txI = 0; txI < xs.starts.length; txI++) {
+      stopIfCancelled(id)
       const x0 = xs.starts[txI]!, y0 = ys.starts[tyI]!
       for (let y = 0; y < th; y++) {
         const row = Math.min(height - 1, y0 + y) * width // pixels past the edge repeat it (sizes are padded to multiples of 8)
@@ -282,6 +291,10 @@ async function runImage(id: number, width: number, height: number, buf: ArrayBuf
 self.onmessage = async (e: MessageEvent<AiRequest>) => {
   const r = e.data
   try {
+    if (r.op === 'cancel') {
+      cancelled.add(r.target)
+      return
+    }
     if (r.op === 'status') {
       const cached =
         r.model === 'scunet'
@@ -297,6 +310,7 @@ self.onmessage = async (e: MessageEvent<AiRequest>) => {
       await run(r.id, r.file, !!r.headroom)
     }
   } catch (err) {
+    cancelled.delete(r.id)
     post({ id: r.id, kind: 'error', error: (err as Error).message || String(err) })
   }
 }

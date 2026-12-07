@@ -221,7 +221,6 @@ export function LayersList(o: {
       <button className="ap-new" disabled={o.full} onClick={o.onNew}>
         <Icon name="plus" size={13} /> New area
       </button>
-      <p className="mp-note">The first piece always adds. − and ∩ need a piece before them.</p>
     </div>
   )
 }

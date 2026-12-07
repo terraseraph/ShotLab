@@ -67,8 +67,9 @@ export interface Recipe {
   /** ShotLab: manual lens corrections, in the photo's own (uncorrected) coordinates. Omitted when all zero. */
   lens?: Lens
   /** ShotLab: noise reduction before grading, 0..100. Unset = the base's default (RAW: colour 25); 0 is kept.
-   *  `ai` = AI Denoise's Amount (1..100; unset = off), RAW (Bayer) only, computed per photo by the app. */
-  denoise?: { luma?: number; color?: number; ai?: number }
+   *  `ai` = AI Denoise's Amount (1..100; unset = off), RAW (Bayer) only, computed per photo by the app.
+   *  `fast` = Fast Denoise's Amount (1..100; unset = off): the GPU non-local-means filter, any photo or video frame. `ai` wins if both are set (the app sets one). */
+  denoise?: { luma?: number; color?: number; ai?: number; fast?: number }
   /** ShotLab video: the clip's in/out points in seconds (sanitize keeps start < end; the app clamps them to the clip). Belongs to the clip, not to looks. */
   video?: { trim?: [number, number] }
   reason?: string
@@ -572,6 +573,8 @@ export function sanitize(r: unknown): Recipe {
     if (c !== undefined) d.color = Math.round(c)
     const ai = num(x.denoise.ai, 0, 100)
     if (ai) d.ai = Math.round(ai)
+    const fast = num(x.denoise.fast, 0, 100)
+    if (fast) d.fast = Math.round(fast)
     if (Object.keys(d).length) out.denoise = d
   }
   if (x.lens && typeof x.lens === 'object') {
@@ -808,6 +811,8 @@ export const headroomOf = (rc: Recipe, raw: boolean): number => (raw && (rc.pipe
 export interface Prepared {
   /** ShotLab: noise reduction 0..1, luminance and colour (GPU only; see gl.ts FRAG_NR). */
   denoise: [number, number]
+  /** ShotLab: Fast Denoise 0..1 (0 = off; GPU only, see gl.ts FRAG_NLM). Off while AI Denoise is on. */
+  fast: number
   gains: [number, number, number] // WB x exposure, linear
   /** Highlight headroom of the image this is for (1 = none, else HEADROOM); the GPU takes it from the uploaded image instead. */
   headroom: number
@@ -943,6 +948,7 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG, headroom = 1, space 
   const dn = denoiseOf(rc, base)
   return {
     denoise: [dn.luma / 100, dn.color / 100],
+    fast: rc.denoise?.ai ? 0 : (rc.denoise?.fast ?? 0) / 100,
     gains: [gr * ev, gg * ev, gb * ev],
     headroom,
     wide: space === 1,

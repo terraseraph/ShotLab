@@ -7,6 +7,9 @@ import * as ai from '../../lab/ai/ai'
 import { cacheSize, clearAiCache } from '../../lab/ai/cache'
 import { AI_MODELS, type AiModelId } from '../../lab/ai/model'
 import { aiFits, aiKey, aiModelOf } from '../../lab/decode'
+import { aiStatus } from '../../lab/ai/status'
+
+const idle = { phase: 'idle' } as const
 
 interface Props {
   shotId: number
@@ -17,10 +20,26 @@ interface Props {
 }
 
 /** AI Denoise on (as Camera Raw does, it sets manual noise reduction to 0). */
-export const withAiDenoise = (r: Recipe): Recipe => ({ ...r, denoise: { ...r.denoise, ai: 50, luma: 0, color: 0 } })
-/** AI Denoise off: back to the photo's default noise reduction (RAW: colour 25). */
+export const withAiDenoise = (r: Recipe): Recipe => {
+  const { fast: _f, ...d } = r.denoise ?? {}
+  return { ...r, denoise: { ...d, ai: 50, luma: 0, color: 0 } }
+}
+
+/** Off | Fast | Best: Fast is the GPU filter (always available), Best the AI model (photos; may need the one-time download). */
+function Modes({ mode, onOff, onFast, onBest, bestOff }: { mode: 'off' | 'fast' | 'best'; onOff?: () => void; onFast: () => void; onBest: () => void; bestOff?: boolean }) {
+  const b = (k: typeof mode, label: string, fn: (() => void) | undefined, disabled = false) => (
+    <button key={k} type="button" className={`ad-chip ${mode === k ? 'on' : ''}`} aria-pressed={mode === k} disabled={disabled} onClick={fn}>{label}</button>
+  )
+  return <div className="ad-chips" role="group" aria-label="Denoise">{[onOff && b('off', 'Off', onOff), b('fast', 'Fast', onFast), b('best', 'Best', onBest, bestOff)]}</div>
+}
+/** Fast Denoise on (GPU, any photo or video, nothing to download); it replaces AI and the manual passes (its colour pass covers them). */
+export const withFastDenoise = (r: Recipe): Recipe => {
+  const { ai: _a, ...d } = r.denoise ?? {}
+  return { ...r, denoise: { ...d, fast: d.fast ?? 50, luma: 0, color: 0 } }
+}
+/** Denoise off (Fast or Best): back to the photo's default noise reduction (RAW: colour 25). */
 export function withoutAiDenoise(r: Recipe): Recipe {
-  const { ai: _a, luma: _l, color: _c, ...rest } = r.denoise ?? {}
+  const { ai: _a, fast: _f, luma: _l, color: _c, ...rest } = r.denoise ?? {}
   const n = { ...r }
   if (Object.keys(rest).length) n.denoise = rest
   else delete n.denoise
@@ -42,11 +61,13 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
   const [, bump] = useState(0)
   const [which, setWhich] = useState<AiModelId | null | undefined>(undefined)
   const [fit, setFit] = useState<{ fits: boolean; needed: number; budget: number } | null>(null)
+  const [wantBest, setWantBest] = useState(false)
   const supported = which === undefined ? null : which !== null
   useEffect(() => ai.subscribe(() => bump((n) => n + 1)), [])
   useEffect(() => {
     setWhich(undefined)
     setFit(null)
+    setWantBest(false)
     if (shotId === null) return
     let live = true
     void aiModelOf(shotId).then((m) => {
@@ -63,30 +84,31 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
   const info = AI_MODELS[which ?? 'rawnind']
   const model = ai.modelState(which ?? 'rawnind')
   const on = (recipe.denoise?.ai ?? 0) > 0
+  const fastOn = !on && (recipe.denoise?.fast ?? 0) > 0
   const state = on && supported ? ai.stateOf(aiKey(shotId)) : null
   const tooBig = on && !!fit && !fit.fits && !ai.isAllowed(aiKey(shotId)) && (!state || state.phase === 'idle')
-  const enable = (): void => update(withAiDenoise)
+  const enable = (): void => (setWantBest(false), update(withAiDenoise))
   const disable = (): void => update(withoutAiDenoise)
   const mb = (b: number): string => `${Math.round(b / 1e6).toLocaleString()} MB`
   const pct = model.downloading !== null ? Math.round(model.downloading * 100) : null
 
   const status =
-    // Nothing for photos it can't use (a dim dot is enough; a tap says why), so the AI field keeps its room on phones.
-    !supported ? ''
+    fastOn ? 'Fast'
+    : !supported ? ''
     : pct !== null ? `${pct}%`
     : !on ? 'Off'
     : tooBig ? 'Too big?'
     : state?.phase === 'queued' ? 'Waiting'
     : state?.phase === 'running' ? `${state.done}/${state.total}`
     : state?.phase === 'error' ? 'Error'
-    : 'On'
+    : 'Best'
   const busy = pct !== null || state?.phase === 'queued' || state?.phase === 'running'
-  const title = !supported ? 'AI Denoise works on photos, not video' : on ? `AI Denoise is on (${recipe.denoise?.ai}). Click to turn off` : 'AI Denoise: removes noise with an AI model on this device'
+  const title = fastOn ? `Fast Denoise is on (${recipe.denoise?.fast})` : on && supported ? `Best (AI) Denoise is on (${recipe.denoise?.ai})` : 'Denoise: Fast on the GPU, or Best with an AI model on this device'
 
   const Row = ({ children }: { children: React.ReactNode }) => <div className="ad-row">{children}</div>
   let panel: React.ReactNode
-  if (supported === false) panel = <p className="ad-note">AI Denoise works on photos, not video.</p>
-  else if (!on && (!model.cached || model.error))
+  if (supported === false) panel = null
+  else if (!on && wantBest && (!model.cached || model.error))
     panel = (
       <>
         <p className="ad-note">
@@ -132,8 +154,11 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
       </>
     )
 
-  if (panel) panel = <div className="ad-box compact">{panel}</div>
-  return { on: on && !!supported, busy, status, title, panel, onToggle: panel ? undefined : on ? disable : enable }
+  const mode = on && supported ? 'best' : fastOn ? 'fast' : 'off'
+  const chips = (
+    <Modes mode={mode} onOff={disable} onFast={() => (setWantBest(false), update(withFastDenoise))} onBest={() => (model.cached && !model.error ? enable() : setWantBest(true))} bestOff={supported === false} />
+  )
+  return { on: mode !== 'off', busy, status, title, panel: <div className="ad-box compact">{chips}{panel}</div> }
 }
 
 const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s` : `${(ms / 1000).toFixed(1)} s`)
@@ -169,14 +194,20 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
   const model = ai.modelState(which ?? 'rawnind')
   const amount = recipe.denoise?.ai ?? 0
   const on = amount > 0
+  const fastAmount = recipe.denoise?.fast ?? 0
+  const fastOn = !on && fastAmount > 0
   const state = on && supported ? ai.stateOf(aiKey(shotId)) : null
+  const scunet = which === 'scunet'
+  const fullState = on && scunet ? ai.slotState(ai.fullSlot(aiKey(shotId))) : idle
+  const regionState = on && scunet ? ai.slotState(ai.regionSlot(aiKey(shotId))) : idle
   const tooBig = !!fit && !fit.fits && !(supported && ai.isAllowed(aiKey(shotId)))
   const mb = (b: number): string => `${Math.round(b / 1e6).toLocaleString()} MB`
 
   const enable = (): void => update(withAiDenoise)
   const disable = (): void => update(withoutAiDenoise)
-  const toggle = (): void => {
-    if (on) return disable()
+  const toggle = (): void => (on || fastOn ? disable() : update(withFastDenoise))
+  const chooseBest = (): void => {
+    if (on) return
     if (model.cached) return enable()
     setAsking(true)
   }
@@ -201,16 +232,17 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
     <div className={`ad-box ${compact ? 'compact' : ''}`}>
       <label className="ad-head">
         <span className="ad-title">
-          AI Denoise <span className="ad-tag">Beta</span>
+          Denoise
         </span>
-        <input type="checkbox" role="switch" className="ad-switch" checked={on} disabled={supported === false || model.downloading !== null} onChange={toggle} aria-label="AI Denoise" />
+        <input type="checkbox" role="switch" className="ad-switch" checked={on || fastOn} disabled={model.downloading !== null} onChange={toggle} aria-label="Denoise" />
       </label>
+      {(on || fastOn) && <Modes mode={on ? 'best' : 'fast'} onFast={() => (setAsking(false), update(withFastDenoise))} onBest={chooseBest} bestOff={supported === false} />}
 
-      {supported === false && <p className="ad-note">AI Denoise works on photos, not video.</p>}
+      {supported === false && (on || fastOn) && <p className="ad-note">Best works on photos, not video.</p>}
       {/* which model this photo uses */}
-      {supported && <p className="ad-note ad-model">{info.note}</p>}
+      {supported && !fastOn && <p className="ad-note ad-model">{info.note}</p>}
 
-      {(asking || (compact && !model.cached && supported !== false)) && !on && (
+      {(asking || (compact && !model.cached && supported !== false && !fastOn)) && !on && (
         <div className="ad-ask">
           <p>
             {compact ? 'One-time download of the model' : `Downloads the ${info.label} model once`} ({Math.round(info.bytes / 1e6)} MB, from Hugging Face, {info.licence}). It runs on this device; your photos aren't uploaded.
@@ -237,9 +269,19 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
       )}
       {model.error && <p className="ad-note bad">{model.error}</p>}
 
+      {fastOn && <Slider label="Amount" value={fastAmount} min={1} max={100} reset={50} onChange={(v) => update((r) => ({ ...r, denoise: { ...r.denoise, fast: Math.max(1, v) } }))} />}
+
       {on && (
         <>
           <Slider label="Amount" value={amount} min={1} max={100} reset={50} onChange={(v) => update((r) => ({ ...r, denoise: { ...r.denoise, ai: Math.max(1, v) } }))} />
+          {scunet ? (
+            <p className={`ad-note ${state?.phase === 'error' ? 'bad' : ''}`}>
+              {aiStatus(state ?? idle, fullState, regionState)}{' '}
+              {(fullState.phase === 'running' || fullState.phase === 'queued') && (
+                <button className="ad-clear" onClick={() => ai.cancel(ai.fullSlot(aiKey(shotId)))}>Cancel</button>
+              )}
+            </p>
+          ) : (
           <p className={`ad-note ${state?.phase === 'error' ? 'bad' : ''}`}>
             {state?.phase === 'queued' && 'Waiting to start…'}
             {state?.phase === 'running' && (
@@ -251,6 +293,7 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
             {state?.phase === 'error' && `Couldn't denoise: ${state.error}`}
             {(!state || state.phase === 'idle') && !tooBig && 'Starts when the photo is open.'}
           </p>
+          )}
           {tooBig && (!state || state.phase === 'idle') && (
             <div className="ad-ask">
               <p>

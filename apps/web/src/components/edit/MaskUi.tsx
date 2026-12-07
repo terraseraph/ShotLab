@@ -65,7 +65,7 @@ const LEGEND: { g: ReactNode; c: string; t: ReactNode }[] = [
   { g: <Sv d={TOOL.mrad.d} />, c: TOOL.mrad.c, t: <><b>Radial</b> and <b>Gradient</b>: tap (Radial) or drag (Gradient) on empty photo for another one, drag handles to shape it.</> },
   { g: '+', c: '#3ecf7a', t: <><b>Adds</b> to the area (green).</> },
   { g: '−', c: '#ff5a5f', t: <><b>Takes away</b> from it (red).</> },
-  { g: '∩', c: '#6aa8ff', t: <><b>Only where both</b> overlap, such as a radial and a colour.</> },
+  { g: '∩', c: '#6aa8ff', t: <><b>Only where both</b> overlap, such as a radial and a colour. The first piece always adds; − and ∩ need a piece before them.</> },
   { g: <Sv d="M4 18c4-8 12-8 16 0M12 6v4" />, c: '#f2b134', t: <><b>Sensitivity</b> says how easily it stops at edges.</> },
   { g: <Sv d="M5 19c8 0 14-6 14-14-8 0-14 6-14 14z" />, c: '#9fd0ff', t: <><b>Feather</b> softens the edge.</> }
 ]

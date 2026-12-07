@@ -69,7 +69,6 @@ export function AreasCard({ areas, dot, full, onOpen, onMask, onEye, onNew, onLa
           <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h10" /></svg>
         </button>
       </HScroll>
-      <p className="mf-hint">{areas.length ? 'Tap an area to edit it, hold one for its mask.' : 'Change just one part of the photo.'}</p>
     </>
   )
 }
@@ -88,7 +87,7 @@ export function NewAreaCard({ full, subject, onPick }: { full: boolean; subject:
           </motion.button>
         ))}
       </div>
-      <p className="mf-hint">{subject === 'loading' ? 'Pick how to mark it (Parts is still getting its AI model).' : 'Pick how to mark the area. You tap or paint it next.'}</p>
+      {subject === 'loading' && <p className="mf-hint">Parts is still getting its AI model.</p>}
     </>
   )
 }

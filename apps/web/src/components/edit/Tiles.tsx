@@ -21,7 +21,6 @@ export function RenderTiles({ card = false }: { card?: boolean }) {
           Render in tiles
         </button>
         {o.tiles === 'always' && <MfChips label="Tile size" value={String(o.tileSize)} onPick={(v) => set({ ...o, tileSize: Number(v) })} options={SIZES.map((s) => ({ id: String(s), label: `${s}` }))} />}
-        <p className="mf-hint">{o.tiles === 'always' ? 'Every export renders in tiles and is stitched.' : `Automatic: tiles only for photos over ${lim.maxSize.toLocaleString()} px.`}</p>
       </>
     )
   return (

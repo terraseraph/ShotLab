@@ -391,11 +391,75 @@ export function nrSigmas(luma: number, color: number, long: number): { luma: num
   return { luma: Math.max(0.7, 0.00025 * long) * (0.6 + 0.6 * luma), color: Math.max(1.5, 0.0025 * long * (0.4 + 0.6 * color)) }
 }
 
-/** Source pixels the noise filter reads beyond a pixel (for tile aprons). */
-export function nrReach(denoise: [number, number], long: number): number {
-  const s = nrSigmas(denoise[0], denoise[1], long)
-  return Math.ceil(3 * ((denoise[0] > 0 ? s.luma : 0) + (denoise[1] > 0 ? s.color : 0))) + 2
+/**
+ * ShotLab: Fast Denoise settings for Amount `a` (0..1) on a photo whose long edge is `long` pixels. `stride` = pixels between
+ * the samples of the non-local-means window (1 up to 2048 px, then proportional, so a full-size export looks like the preview);
+ * `sigma` = the noise level it assumes (sqrt units); `chroma` / `range` = the colour pass's spatial sigma (px) and edge-stop.
+ */
+export function fastNr(a: number, long: number): { stride: number; sigma: number; chroma: number; range: number } {
+  return { stride: Math.max(1, long / 2048), sigma: 0.004 + 0.04 * a, chroma: Math.max(2, 0.004 * long * (0.5 + a)), range: 0.05 + 0.15 * a }
 }
+
+/** Source pixels Fast Denoise reads beyond a pixel (0 when off): the window and patch (3 strides + bilinear slack) plus the colour pass. */
+export function fastReach(a: number, long: number): number {
+  if (a <= 0) return 0
+  const f = fastNr(a, long)
+  return Math.ceil(3 * f.stride) + 2 + Math.ceil(3 * f.chroma)
+}
+
+/** Source pixels the noise filter reads beyond a pixel (for tile aprons). `fast` = Fast Denoise's amount (0..1). */
+export function nrReach(denoise: [number, number], long: number, fast = 0): number {
+  const s = nrSigmas(denoise[0], denoise[1], long)
+  return Math.ceil(3 * ((denoise[0] > 0 ? s.luma : 0) + (denoise[1] > 0 ? s.color : 0))) + 2 + fastReach(fast, long)
+}
+
+// ShotLab: Fast Denoise. Stage 1 (FRAG_NLM_PREP) puts the source in sqrt space with its luminance in alpha; stage 2 (FRAG_NLM) is
+// a non-local-means filter: each pixel becomes the average of the 5x5 pixels (spaced uStride apart) around it, weighted by how
+// alike their 3x3 luminance patches are, so grain averages out and edges and texture, which only match themselves, stay.
+// Stage 3 is the wide colour pass of FRAG_NR (chroma blotches), edges by brightness.
+const FRAG_NLM_PREP = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uSrc;
+void main() {
+  vec3 c = sqrt(max(texture(uSrc, vUv).rgb, 0.0));
+  outColor = vec4(c, dot(c, vec3(0.2126, 0.7152, 0.0722)));
+}`
+
+const FRAG_NLM = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform sampler2D uSrc;
+uniform vec2 uPx;      // one source pixel, in texture units
+uniform float uStride; // pixels between the samples of a patch / search window (grows with the photo, like NR)
+uniform float uOff;    // patch distance two equal-noise patches already have (2 sigma^2): not counted
+uniform float uInv;    // 1 / softness of the weights
+void main() {
+  vec2 st = uPx * uStride;
+  float p0[9];
+  for (int i = 0; i < 9; i++) p0[i] = texture(uSrc, vUv + st * vec2(float(i % 3 - 1), float(i / 3 - 1))).a;
+  vec4 c0 = texture(uSrc, vUv);
+  vec3 acc = c0.rgb;
+  float ws = 1.0;
+  for (int j = -2; j <= 2; j++) {
+    for (int k = -2; k <= 2; k++) {
+      if (j == 0 && k == 0) continue;
+      vec2 o = st * vec2(float(k), float(j));
+      float d = 0.0;
+      for (int i = 0; i < 9; i++) {
+        float e = texture(uSrc, vUv + o + st * vec2(float(i % 3 - 1), float(i / 3 - 1))).a - p0[i];
+        d += e * e;
+      }
+      float w = exp(-max(d * (1.0 / 9.0) - uOff, 0.0) * uInv);
+      acc += w * texture(uSrc, vUv + o).rgb;
+      ws += w;
+    }
+  }
+  vec3 o3 = acc / ws;
+  outColor = vec4(o3 * o3, 1.0);
+}`
 
 const FRAG_FINAL = `#version 300 es
 precision highp float;
@@ -696,7 +760,7 @@ interface Target { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number
 
 export class GradeGL {
   private gl: WebGL2RenderingContext
-  private progs: Record<'grade' | 'blur' | 'copy' | 'final' | 'nr', WebGLProgram>
+  private progs: Record<'grade' | 'blur' | 'copy' | 'final' | 'nr' | 'nlmPrep' | 'nlm', WebGLProgram>
   /** setFrame state: the RGBA8 upload texture, the framebuffer that makes `img` a half-float target, the sizes they are allocated for. */
   private frameP: WebGLProgram | null = null
   private compile: (vert: string, frag: string) => WebGLProgram
@@ -769,7 +833,7 @@ export class GradeGL {
       return p
     }
     this.compile = prog
-    this.progs = { grade: prog(VERT_FLIP, FRAG_GRADE), blur: prog(VERT, FRAG_BLUR), copy: prog(VERT, FRAG_COPY), final: prog(VERT, FRAG_FINAL), nr: prog(VERT, FRAG_NR) }
+    this.progs = { grade: prog(VERT_FLIP, FRAG_GRADE), blur: prog(VERT, FRAG_BLUR), copy: prog(VERT, FRAG_COPY), final: prog(VERT, FRAG_FINAL), nr: prog(VERT, FRAG_NR), nlmPrep: prog(VERT, FRAG_NLM_PREP), nlm: prog(VERT, FRAG_NLM) }
     this.floatOK = !!gl.getExtension('EXT_color_buffer_float')
     const vb = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, vb)
@@ -1262,7 +1326,7 @@ export class GradeGL {
    */
   private denoised(p: Prepared, long: number): WebGLTexture {
     const [l, c] = p.denoise
-    if ((!l && !c) || !this.floatOK) return this.img
+    if ((!l && !c && !p.fast) || !this.floatOK) return this.img
     const gl = this.gl, { w, h } = this.size, prog = this.progs.nr
     const nr = (this.nrT ??= { a: this.target(w, h, true), b: this.target(w, h, true) })
     const s = nrSigmas(l, c, long)
@@ -1281,6 +1345,19 @@ export class GradeGL {
       gl.uniform2f(this.loc(prog, 'uStep'), 0, step / h)
       this.pass(prog, nr.b, [nr.a.tex], ['uSrc'])
       src = nr.b.tex
+    }
+    if (p.fast > 0) {
+      const f = fastNr(p.fast, long), np = this.progs.nlm
+      gl.useProgram(this.progs.nlmPrep)
+      this.pass(this.progs.nlmPrep, nr.a, [src], ['uSrc'])
+      gl.useProgram(np)
+      gl.uniform2f(this.loc(np, 'uPx'), 1 / w, 1 / h)
+      gl.uniform1f(this.loc(np, 'uStride'), f.stride)
+      gl.uniform1f(this.loc(np, 'uOff'), 2 * f.sigma * f.sigma)
+      gl.uniform1f(this.loc(np, 'uInv'), 1 / (2.5 * f.sigma * f.sigma))
+      this.pass(np, nr.b, [nr.a.tex], ['uSrc'])
+      src = nr.b.tex
+      run(1, 1, f.chroma, f.range)
     }
     if (l > 0) run(0, Math.min(1, 0.35 + l), s.luma, 0.01 + 0.06 * l)
     if (c > 0) run(1, Math.min(1, 0.5 + c), s.color, 0.04 + 0.2 * c)

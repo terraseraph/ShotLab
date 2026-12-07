@@ -1028,7 +1028,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     ...(recipe.flare ? [{ key: 'flareSize', label: 'Flare size', value: recipe.flareSize ?? 50, min: 0, max: 100, reset: 50, sub: true, onChange: (v: number) => update((r) => ({ ...r, flareSize: v })) }] : [])
   ]
   // Detail: AI Denoise's Amount, only while it's on
-  const aiP: DialParam[] = denoiseChip?.on ? [{ key: 'aiDn', label: 'AI amount', value: recipe.denoise?.ai ?? 50, min: 1, max: 100, reset: 50, onChange: (v: number) => update((r) => ({ ...r, denoise: { ...r.denoise, ai: Math.max(1, v) } })) }] : []
+  const dnKey = recipe.denoise?.ai ? 'ai' : 'fast'
+  const aiP: DialParam[] = denoiseChip?.on ? [{ key: 'aiDn', label: 'Denoise', value: recipe.denoise?.[dnKey] ?? 50, min: 1, max: 100, reset: 50, onChange: (v: number) => update((r) => ({ ...r, denoise: { ...r.denoise, [dnKey]: Math.max(1, v) } })) }] : []
   const imWhole: Record<SliderGroup, DialParam[]> = {
     light: params.light.map(imWrap),
     colour: params.colour.map(imWrap),
@@ -2261,7 +2262,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               setPins((l) => l.filter((_, j) => j !== i))
               setPinEdit(null)
             }}
-            denoise={shot && !isVideo && !inline ? denoiseChip : undefined}
+            denoise={shot && !inline ? denoiseChip : undefined}
             suggested={aiChips}
             suggesting={busy === 'suggest'}
             onSuggest={() => void runSuggest()}
@@ -3154,7 +3155,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       </MaskTools>
     )
   }
-  const lvEdit: StackLevel = { id: 'edit', label: 'Edit', color: STACK_HUE.edit, card: isVideo ? <><StackTools tools={rootTools} label="Edit menu" /><p className="mf-hint">Video: one edit for the whole clip. Retouch and Auto work on photos only.</p></> : <StackTools tools={rootTools} label="Edit menu" />, minis: rootTools.map((t) => ({ key: t.key, icon: t.icon, color: t.color, lit: !atRoot && t.key === lead })), onBack: goRoot }
+  const lvEdit: StackLevel = { id: 'edit', label: 'Edit', color: STACK_HUE.edit, card: <StackTools tools={rootTools} label="Edit menu" />, minis: rootTools.map((t) => ({ key: t.key, icon: t.icon, color: t.color, lit: !atRoot && t.key === lead })), onBack: goRoot }
   const lvAdjust: StackLevel = {
     id: 'adjust', label: areaMode && areaL && areaI !== null ? `${areaName(areaL, areaI)} · ${isSliderGroup(imGroup) ? groupName[imGroup] : 'Adjust'}` : 'Adjust', color: areaMode ? AREA_HUE : STACK_HUE.adjust, onBack: areaMode ? goArea : () => goAdjust(),
     reset: isSliderGroup(imGroup) && (areaMode ? areaTabChanged(imGroup) : tabChanged(imGroup)) ? () => (areaMode ? resetAreaTab(imGroup) : resetTab(imGroup)) : undefined,
@@ -3183,14 +3184,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         {imGroup === 'detail' && !areaMode && (
           <div className="mf-row">
             <DetailPatch ref={patchRef} />
-            <p className="mf-hint">The photo's centre, zoomed: judge Sharpen and noise here.</p>
           </div>
         )}
         {imGroup === 'detail' && !areaMode && denoiseChip && (
           <>
-            <button className={`mf-sw ${denoiseChip.on ? 'on' : ''}`} role="switch" aria-checked={denoiseChip.on} aria-label="AI Denoise" onClick={() => (denoiseChip.panel ? setAiPanel((v) => !v) : denoiseChip.onToggle?.())}>
+            <button className={`mf-sw ${denoiseChip.on ? 'on' : ''}`} role="switch" aria-checked={denoiseChip.on} aria-label="Denoise" onClick={() => (denoiseChip.panel ? setAiPanel((v) => !v) : denoiseChip.onToggle?.())}>
               <span className="tg" aria-hidden />
-              AI Denoise
+              Denoise
               {denoiseChip.status && <span className="st">{denoiseChip.status}</span>}
             </button>
             {aiPanel && denoiseChip.panel}
@@ -3199,7 +3199,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         {imGroup === 'effects' && (
           <>
             <MfChips label="Tonal focus" value={fr ? fr.range : 'off'} options={[{ id: 'off', label: 'Off', icon: 'none' }, { id: 'shadows', label: 'Shadows', icon: 'shadows' }, { id: 'midtones', label: 'Mids', icon: 'midtones' }, { id: 'highlights', label: 'Highlights', icon: 'highlights' }]} onPick={(r) => setFocus(r === 'off' ? null : { range: r })} />
-            {(recipe.flare ?? 0) > 0 && <p className="mf-hint">Drag the flare source on the photo.</p>}
           </>
         )}
         {imGroup === 'curve' && (
@@ -3245,7 +3244,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       <>
         <BandBars bands={mixList.map((p) => ({ key: p.key, label: p.label, value: p.value }))} sel={imSelOf('colour')} onPick={(k) => (setShow(null), setImSel((x) => ({ ...x, colour: k })))} />
         <MfChips label="Mixer channel" value={mixCh} options={[{ id: 'h', label: 'Hue', icon: 'hue' }, { id: 's', label: 'Saturation', icon: 'saturation' }, { id: 'l', label: 'Luminance', icon: 'gLum' }]} onPick={setMixCh} />
-        <p className="mf-hint">Pick a colour on the strip, then swipe the photo or turn the dial.</p>
       </>
     )
   }
@@ -3257,7 +3255,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         <MfChips label="Tonal range" value={gradeW} options={[{ id: 'shadows', label: 'Shadows', icon: 'shadows' }, { id: 'midtones', label: 'Midtones', icon: 'midtones' }, { id: 'highlights', label: 'Highlights', icon: 'highlights' }, { id: 'global', label: 'Global', icon: 'global' }]} onPick={setGradeW} />
         <div className="mf-row">
           <GradeWheel hue={gWheel?.hue ?? 30} amount={gWheel?.sat ?? 0} lum={gWheel?.lum ?? 0} />
-          <p className="mf-hint">Tint one tonal range. The wheel shows its hue and amount.</p>
         </div>
       </>
     )
@@ -3282,7 +3279,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               ))}
             </HScroll>
           )}
-          {!cur && <p className="mf-hint">No look on this {area ? 'area' : 'photo'}.{area ? ' Pick one with Browse looks.' : ''}</p>}
+          {!cur && <p className="mf-hint">No look on this {area ? 'area' : 'photo'}.</p>}
           {cur && vals.length === 0 && !area && <p className="mf-hint">This look is a whole edit: change it in Adjust.</p>}
           {lookNaming !== null && (
             <form className="mf-name" onSubmit={(e) => { e.preventDefault(); if (lookNaming.trim()) savePreset(lookNaming.trim(), { full: false, local: false }); setLookNaming(null) }}>
@@ -3324,14 +3321,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           <span className="tg" aria-hidden />
           Constrain crop
         </button>
-        <p className="mf-hint">Vertical, Horizontal, Rotate, Aspect and Scale are on the strip: swipe the photo.</p>
       </>
     )
   }
   const lvLens: StackLevel = {
     id: 'lens', label: 'Lens', color: STACK_HUE.lens, onBack: () => setCropSeg('lens'),
     reset: lens.some((p) => p.value !== (p.reset ?? 0)) ? resetAll(lens) : undefined,
-    card: <p className="mf-hint">Distortion, Corners and the two fringes are on the strip: swipe the photo.</p>
+    card: null
   }
   // ---- the EXPORT and PHOTO stacks (top-bar Export hold / chevron, and the dots): same MenuStack, in front of a strip that goes back to editing
   const openX = (): void => (setImMore(false), setXSel(''), setOvl('x'))
@@ -3381,7 +3377,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         {xSpaces.length > 1 && <MfChips label="Colour space" value={xo.space} onPick={(space) => setXo({ space })} options={xSpaces.map((x) => ({ id: x, label: SPACE_LABEL[x], icon: SPACE_ICON[x] }))} />}
         {xo.format === 'jpeg' && hdrOk && xo.space !== 'gray' && swc(xo.hdr, 'HDR (gain map)', () => setXo({ hdr: !xo.hdr }))}
         {xo.format === 'tiff' && <MfChips label="TIFF bit depth" value={String(xo.bits)} onPick={(b) => setXo({ bits: b === '16' ? 16 : 8 })} options={[{ id: '8', label: '8-bit', icon: 'b8' }, { id: '16', label: '16-bit', icon: 'b16' }]} />}
-        {xLossy && <p className="mf-hint">Quality {xo.quality}: swipe the photo or turn the dial.</p>}
         <div className="mf-acts">
           <button className="mf-btn go" disabled={!work || !!busy} onClick={() => void runExport()}>{bi('bExport', true)}{busy === 'export' ? 'Exporting…' : 'Export'}</button>
           {canShare && <button className="mf-btn" disabled={!work || !!busy} onClick={() => void runShare()}>{bi('bShare')}Share</button>}
@@ -3398,7 +3393,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       <>
         <MfChips label="Resize" value={xo.resize.mode} onPick={(mode: ResizeMode) => setXo({ resize: { mode, value: mode === 'long' ? Math.min(2048, xLong) : mode === 'mp' ? 8 : mode === 'pct' ? 50 : xo.resize.value } })} options={[{ id: 'none', label: 'Original', icon: 'rzOrig' }, { id: 'long', label: 'Long edge', icon: 'rzLong' }, { id: 'mp', label: 'Megapixels', icon: 'rzMp' }, { id: 'pct', label: 'Percent', icon: 'rzPct' }]} />
         {outEl}
-        <p className="mf-hint">{xo.resize.mode === 'none' ? 'Full size. Pick a way to shrink it.' : 'The size is on the strip: swipe the photo, turn the dial, or tap the number to type. Never larger than the original.'}</p>
       </>
     )
   }
@@ -3424,9 +3418,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         {xo.watermark ? (
           <>
             <MfChips label="Watermark corner" value={xo.watermark.corner} onPick={(corner: Corner) => setWm({ corner })} options={[{ id: 'tl', label: 'Top left', icon: 'cTL', bare: true }, { id: 'tr', label: 'Top right', icon: 'cTR', bare: true }, { id: 'bl', label: 'Bottom left', icon: 'cBL', bare: true }, { id: 'br', label: 'Bottom right', icon: 'cBR', bare: true }]} />
-            <p className="mf-hint">Corner above. Size and Opacity are on the strip.</p>
           </>
-        ) : <p className="mf-hint">Type some text to add a watermark.</p>}
+        ) : null}
       </>
     )
   }
@@ -3520,7 +3513,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       top={imGroup === 'retouch' && !atRoot && !areaMode ? <></> : undefined}
       stack={stackEl}
       noRead={ov ? !xCur : atRoot || (areaMode && !pFinal)}
-      hint={imGroup === 'retouch' && !areaMode ? imLocal.hint : undefined}
+      hint={imGroup === 'retouch' && !areaMode && (sel || adding) ? imLocal.hint : undefined}
       pos={imPos}
       onPos={cyclePos}
       onSlide={setImSliding}
@@ -3696,7 +3689,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               </button>
             )}
             {/* ShotLab (phones): AI Denoise in the top bar (photos; the chip itself says nothing when it can't run). */}
-            {mobile && !isVideo && denoiseChip && !(im && areaBuilding) && (
+            {mobile && denoiseChip && !(im && areaBuilding) && (
               <div className="ed-dn-wrap">
                 <button
                   className={`ed-mini ed-dn ${denoiseChip.on ? 'on' : ''} ${dnGlow ? 'suggest' : ''}`}

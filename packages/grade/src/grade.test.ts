@@ -4,7 +4,7 @@ import {
   sanitize, sanitizeGeometry, scaleLook, srgbToLinear, summarize, wbGains, withLook, type Recipe
 } from './grade'
 import { LOOKS, LOOK_GROUPS, withPop } from './looks'
-import { nrReach, nrSigmas } from './gl'
+import { fastNr, fastReach, nrReach, nrSigmas } from './gl'
 
 describe('sanitize', () => {
   it('returns {} for junk', () => {
@@ -287,6 +287,32 @@ describe('prepare / render', () => {
     const c = Float32Array.from([0.6, 0.15, 0.2]) // hue ~ 350
     const sat = (v: Float32Array) => Math.max(...v) - Math.min(...v)
     expect(sat(render(c, { hsl: { red: { s: -100 } } }))).toBeLessThan(sat(render(c, {})) * 0.8)
+  })
+})
+
+describe('Fast Denoise', () => {
+  it('recipe: fast is clamped, rounded, dropped at 0; old denoise recipes are unchanged', () => {
+    expect(sanitize({ denoise: { fast: 40.4 } }).denoise).toEqual({ fast: 40 })
+    expect(sanitize({ denoise: { fast: 900 } }).denoise).toEqual({ fast: 100 })
+    expect(sanitize({ denoise: { fast: 0, luma: 5 } }).denoise).toEqual({ luma: 5 })
+    expect(sanitize({ denoise: { luma: 10, color: 20, ai: 30 } }).denoise).toEqual({ luma: 10, color: 20, ai: 30 })
+    expect(prepare({}).fast).toBe(0)
+    expect(prepare({ denoise: { luma: 10 } }).fast).toBe(0)
+  })
+  it('prepare: fast amount 0..1, and off while AI Denoise is on', () => {
+    expect(prepare({ denoise: { fast: 50 } }).fast).toBe(0.5)
+    expect(prepare({ denoise: { fast: 50, ai: 40 } }).fast).toBe(0)
+  })
+  it('radii are relative to the photo size; stronger = wider; the apron covers it', () => {
+    expect(fastNr(0.5, 1000).stride).toBe(1)
+    expect(fastNr(0.5, 2048).stride).toBe(1)
+    expect(fastNr(0.5, 8192).stride).toBeCloseTo(4, 9)
+    expect(fastNr(0.5, 8192).chroma).toBeCloseTo(fastNr(0.5, 2048).chroma * 4, 9)
+    expect(fastNr(1, 4000).sigma).toBeGreaterThan(fastNr(0.1, 4000).sigma)
+    expect(fastReach(0, 4000)).toBe(0)
+    expect(nrReach([0, 0], 4000, 0)).toBe(2)
+    expect(nrReach([0, 0], 4000, 0.5)).toBe(2 + fastReach(0.5, 4000))
+    expect(fastReach(0.5, 8000)).toBeGreaterThan(fastReach(0.5, 4000))
   })
 })
 

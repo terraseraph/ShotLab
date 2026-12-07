@@ -49,7 +49,7 @@ export function needsTiles(sw: number, sh: number, ow: number, oh: number, lim =
 
 /** Source pixels a tile reads around its own area: the sharpen blur's reach plus the noise filter's, the colour fringe's and the texture's. */
 export function apronFor(p: Prepared, long: number): number {
-  return APRON + nrReach(p.denoise, long) + fringeReach(p, long) + textureReach(p, long) + lensReach(p, long)
+  return APRON + nrReach(p.denoise, long, p.fast) + fringeReach(p, long) + textureReach(p, long) + lensReach(p, long)
 }
 
 /** The sharpen blur's reach (3 sigma at the blur shader's cap) plus bilinear slack, in source pixels. */

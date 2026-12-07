@@ -122,6 +122,10 @@ Open for AI Denoise:
       Cache size / Clear AI cache. Detail tab: one "AI Denoise" switch, a note ("Photo model (SCUNet)" / "RAW model (RawNIND)"),
       Amount blends original and denoised like the RAW path. Full-detail zoom and export blend the same result.
       SCUNet was trained on synthetic noise (Gaussian + JPEG + resampling), not camera noise: it can smooth real fine texture
+- [x] **Photo model, fast preview:** SCUNet runs on the working image shrunk to 2048 (`decode.startPreview`; cached under `key@2048`), not the 20 MP photo: DSC_2664 (ISO 12800 JPEG, 5568x3712, RTX, WebGPU) 55 s at 3072 -> **22 s** at 2048 (15 tiles).
+      The full-size run (117 tiles, **~155 s**) starts only on export (state `key:full`, "Denoising for export… n/117", Cancel); a zoomed region denoises only the 384 px blocks it
+      touches plus 64 px of context (`ai.denoiseRegion`, cached: 1000x700 view **~17 s**, a 300 px pan **~5 s**, revisit ~1 s; more than 16 blocks keeps the preview). Grain (mean abs
+      neighbour diff) of the preview's AI result 0.67 vs the full result shrunk to the same size 0.73: the preview is a little cleaner. RawNIND keeps its one full-size run
 - [x] Run on a real phone (RAW photos; Terra confirmed 2026-12-07)
 - [ ] Check more photos and cameras for artifacts (a faint vertical texture showed in one dark crop in the spike)
 

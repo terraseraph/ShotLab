@@ -3,6 +3,7 @@ import type { AiMessage, AiRequest } from './denoise-worker'
 import { lowMemory } from '../device'
 import { getCached, putCached } from './cache' // ShotLab: OPFS persistence
 import type { AiModelId } from './model'
+import { inputOf, unionOf, type Block, type Rect } from './plan'
 
 /**
  * AI Denoise, from the page's side: one worker, one job at a time; per-photo state the UI subscribes to; results kept
@@ -27,7 +28,7 @@ let worker: Worker | null = null
 let nextId = 1
 const handlers = new Map<number, (m: AiMessage) => void>()
 type Req = AiRequest extends infer R ? (R extends { id: number } ? Omit<R, 'id'> : never) : never
-function send(req: Req, on: (m: AiMessage) => void, transfer: Transferable[] = []): void {
+function send(req: Req, on: (m: AiMessage) => void, transfer: Transferable[] = []): number {
   worker ??= (() => {
     const w = new Worker(new URL('./denoise-worker.ts', import.meta.url), { type: 'module', name: 'shotlab-ai' })
     w.onmessage = (e: MessageEvent<AiMessage>) => handlers.get(e.data.id)?.(e.data)
@@ -44,6 +45,7 @@ function send(req: Req, on: (m: AiMessage) => void, transfer: Transferable[] = [
     on(m)
   })
   worker.postMessage({ ...req, id } as AiRequest, transfer)
+  return id
 }
 
 // ---- subscribers (the Detail panel and the editor's working image)
@@ -116,6 +118,23 @@ export const isAllowed = (key: string): boolean => allowed.has(key)
  *  also keeps results cached before wide gamut, which are sRGB, from being read as Rec.2020); states per photo. */
 const rk = (key: string, headroom: number): string => (headroom > 1 ? `${key}#${headroom}w` : key)
 
+/** Results are kept apart: full-size ones (KEEP) and the working-size previews (their key holds an `@`), so one never pushes out the other. */
+function remember(k: string, img: Linear16): void {
+  results.set(k, img)
+  const preview = k.includes('@'), limit = preview ? 4 : KEEP
+  const same = [...results.keys()].filter((x) => x.includes('@') === preview)
+  for (const x of same.slice(0, Math.max(0, same.length - limit))) results.delete(x)
+}
+
+/** The state of a photo's job `slot`: the preview (or the one RawNIND run) is under the photo's key, the full-size run under `key:full`, a zoomed region under `key:region`. */
+export const fullSlot = (key: string): string => `${key}:full`
+export const regionSlot = (key: string): string => `${key}:region`
+export const slotState = (slot: string): AiState => states.get(slot) ?? { phase: 'idle' }
+
+const controllers = new Map<string, AbortController>()
+/** Stops the job running under `slot` (a photo key or one of the slots above); its promise rejects with AbortError. */
+export const cancel = (slot: string): void => controllers.get(slot)?.abort()
+
 export function stateOf(key: string): AiState {
   return states.get(key) ?? (results.has(key) || results.has(rk(key, 4)) ? { phase: 'ready', backend: '', ms: 0 } : { phase: 'idle' })
 }
@@ -132,6 +151,7 @@ export function resultOf(key: string, headroom = 1): Linear16 | null {
 /** Drop the results kept in memory (after the OPFS cache is cleared), so no photo still shows a cached result. */
 export function forgetResults(): void {
   results.clear()
+  blocks.clear()
   for (const [k, s] of states) if (s.phase === 'ready') states.delete(k)
   emit()
 }
@@ -149,65 +169,152 @@ export function exclusive<T>(f: () => Promise<T>): Promise<T> {
  * photo model (SCUNet), which denoises the decoded picture instead of the file: it returns the full-size image to work on,
  * which is handed to the worker (so it must be one nobody else is still using).
  */
-export function denoise(key: string, file: Blob, headroom = 1, load?: () => Promise<Linear16>): Promise<Linear16> {
+export function denoise(key: string, file: Blob, headroom = 1, load?: () => Promise<Linear16>, slot = key): Promise<Linear16> {
   const hit = resultOf(key, headroom), k = rk(key, headroom)
   if (hit) return Promise.resolve(hit)
   let p = pending.get(k)
   if (p) return p
-  states.set(key, { phase: 'queued' })
+  states.set(slot, { phase: 'queued' })
   emit()
+  const ac = new AbortController()
+  controllers.set(slot, ac)
   const which: AiModelId = load ? 'scunet' : 'rawnind'
   const job = async (): Promise<Linear16> => {
+    if (ac.signal.aborted) {
+      states.delete(slot)
+      emit()
+      throw new DOMException('Cancelled', 'AbortError')
+    }
     // ShotLab: a result kept in OPFS from an earlier session or photo skips the model
     const stored = await getCached(k, file)
     if (stored) {
       stored.headroom = headroom
-      results.set(k, stored)
-      while (results.size > KEEP) results.delete(results.keys().next().value!)
-      states.set(key, { phase: 'ready', backend: 'cache', ms: 0 })
+      remember(k, stored)
+      states.set(slot, { phase: 'ready', backend: 'cache', ms: 0 })
       emit()
       return stored
     }
     const input = load ? await load() : null
     const model = models[which]
-    return new Promise((resolve, reject) =>
-      send(
+    return new Promise((resolve, reject) => {
+      const wid = send(
         input
           ? { op: 'runImage', key, width: input.width, height: input.height, data: input.data.buffer as ArrayBuffer, headroom }
           : { op: 'run', key, file, headroom: headroom > 1 },
         (m) => {
           if (m.kind === 'progress' && m.stage === 'denoise') {
-            states.set(key, { phase: 'running', done: m.done, total: m.total })
+            states.set(slot, { phase: 'running', done: m.done, total: m.total })
             emit()
           } else if (m.kind === 'progress' && m.stage === 'download') {
             model.downloading = m.done / m.total
             emit()
           } else if (m.kind === 'done' && m.data) {
             const img: Linear16 = { width: m.width!, height: m.height!, raw: true, data: new Uint16Array(m.data), headroom }
-            results.set(k, img)
-            while (results.size > KEEP) results.delete(results.keys().next().value!)
+            remember(k, img)
             model.downloading = null
             model.cached = true
-            states.set(key, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0, peakMB: m.peakMB })
+            states.set(slot, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0, peakMB: m.peakMB })
             emit()
             void putCached(k, file, img)
             resolve(img)
           } else if (m.kind === 'error') {
             model.downloading = null
-            states.set(key, { phase: 'error', error: m.error })
+            if (ac.signal.aborted) states.delete(slot)
+            else states.set(slot, { phase: 'error', error: m.error })
             emit()
-            reject(new Error(m.error))
+            reject(ac.signal.aborted ? new DOMException('Cancelled', 'AbortError') : new Error(m.error))
           }
         },
         input ? [input.data.buffer] : []
       )
-    )
+      ac.signal.addEventListener('abort', () => send({ op: 'cancel', target: wid }, () => undefined))
+    })
   }
   p = queue.then(job, job)
   queue = p.catch(() => undefined)
   pending.set(k, p)
-  p.finally(() => pending.delete(k)).catch(() => undefined)
+  p.finally(() => {
+    pending.delete(k)
+    if (controllers.get(slot) === ac) controllers.delete(slot)
+  }).catch(() => undefined)
   return p
+}
+
+// ---- zoomed regions: the blocks of a photo's full-size SCUNet result computed so far (a block is 384 px, see plan.ts), per photo
+
+interface Done extends Block {
+  data: Uint16Array
+}
+const blocks = new Map<string, Done>()
+const bk = (key: string, headroom: number, b: Block): string => `${rk(key, headroom)}|${b.bx},${b.by}`
+const cropOf = (img: Linear16, r: Rect): Linear16 => {
+  const data = new Uint16Array(r.w * r.h * 3)
+  for (let y = 0; y < r.h; y++) data.set(img.data.subarray(((r.y + y) * img.width + r.x) * 3, ((r.y + y) * img.width + r.x + r.w) * 3), y * r.w * 3)
+  return { width: r.w, height: r.h, raw: img.raw, data, headroom: img.headroom }
+}
+
+/** Whether every block of `want` is already computed. */
+export const hasBlocks = (key: string, headroom: number, want: Block[]): boolean => want.every((b) => blocks.has(bk(key, headroom, b)))
+
+/**
+ * Denoises the blocks of `want` that aren't computed yet, one model run each on the block plus 64 px of context, and keeps them
+ * (so zooming or panning over the same ground costs nothing). `read` gives the photo's pixels of a rect at full size (the union
+ * of the missing blocks' inputs, read once). Resolves false when `signal` aborted (blocks done by then stay).
+ * Runs through the same queue as the other jobs and reports under `regionSlot(key)`.
+ */
+export function denoiseRegion(key: string, headroom: number, size: { w: number; h: number }, want: Block[], read: (r: Rect) => Promise<Linear16>, signal: AbortSignal): Promise<boolean> {
+  const slot = regionSlot(key)
+  const job = async (): Promise<boolean> => {
+    const todo = want.filter((b) => !blocks.has(bk(key, headroom, b)))
+    if (!todo.length) return true
+    const win = unionOf(todo.map((b) => inputOf(b, size.w, size.h)))
+    states.set(slot, { phase: 'running', done: 0, total: todo.length })
+    emit()
+    try {
+      if (signal.aborted) return false
+      const img = await read(win)
+      let done = 0
+      for (const b of todo) {
+        if (signal.aborted) return false
+        const inp = inputOf(b, size.w, size.h), part = cropOf(img, { ...inp, x: inp.x - win.x, y: inp.y - win.y })
+        const out = await new Promise<Uint16Array>((resolve, reject) =>
+          send(
+            { op: 'runImage', key, width: part.width, height: part.height, data: part.data.buffer as ArrayBuffer, headroom },
+            (m) => (m.kind === 'done' && m.data ? resolve(new Uint16Array(m.data)) : m.kind === 'error' ? reject(new Error(m.error)) : undefined),
+            [part.data.buffer]
+          )
+        )
+        const core = cropOf({ width: part.width, height: part.height, raw: true, data: out }, { x: b.x - inp.x, y: b.y - inp.y, w: b.w, h: b.h })
+        blocks.set(bk(key, headroom, b), { ...b, data: core.data })
+        while (blocks.size > 64) blocks.delete(blocks.keys().next().value!)
+        states.set(slot, { phase: 'running', done: ++done, total: todo.length })
+        emit()
+      }
+      states.set(slot, { phase: 'ready', backend: '', ms: 0 })
+      return true
+    } catch (e) {
+      states.set(slot, { phase: 'error', error: (e as Error).message })
+      throw e
+    } finally {
+      if (signal.aborted) states.delete(slot)
+      emit()
+    }
+  }
+  const p = queue.then(job, job)
+  queue = p.catch(() => undefined)
+  return p
+}
+
+/** The computed blocks of `want` laid out as the photo's region `r` (every block of `want` must be computed). */
+export function regionOf(key: string, headroom: number, r: Rect, want: Block[]): Linear16 {
+  const data = new Uint16Array(r.w * r.h * 3)
+  for (const w of want) {
+    const b = blocks.get(bk(key, headroom, w))!
+    const x0 = Math.max(r.x, b.x), x1 = Math.min(r.x + r.w, b.x + b.w)
+    for (let y = Math.max(r.y, b.y); y < Math.min(r.y + r.h, b.y + b.h); y++)
+      data.set(b.data.subarray(((y - b.y) * b.w + x0 - b.x) * 3, ((y - b.y) * b.w + x1 - b.x) * 3), ((y - r.y) * r.w + x0 - r.x) * 3)
+  }
+  return { width: r.w, height: r.h, raw: true, data, headroom }
 }
 
 /**

@@ -278,17 +278,17 @@ export function LooksPanel(p: Props) {
             <button className="tb" type="submit" disabled={!theme.trim() || p.aiBusy}>Design</button>
           </form>
         )}
-        {ai.length ? grid(ai) : <p className="lk-empty">{p.aiReady ? 'Let AI suggest looks that suit this photo, or type a style and it will design looks in that style.' : 'Add an AI key in the AI bar settings to get suggestions.'}</p>}
+        {ai.length ? grid(ai) : (!p.aiReady || !p.browse) && <p className="lk-empty">{p.aiReady ? 'Let AI suggest looks that suit this photo, or type a style and it will design looks in that style.' : 'Add an AI key in the AI bar settings to get suggestions.'}</p>}
       </section>
 
       <section className="lk-sec">
-        <div className="lk-h"><span>Colour</span><span className="lk-note">white balance, on top of your correction</span></div>
+        <div className="lk-h"><span>Colour</span>{!p.browse && <span className="lk-note">white balance, on top of your correction</span>}</div>
         {grid(tones, 'tones')}
       </section>
 
       {sections.map((g) => (
         <section key={g.id} className="lk-sec" id={`lk-sec-${g.id}`}>
-          <div className="lk-h"><span>{g.title}</span>{g.note && <span className="lk-note">{g.note}</span>}</div>
+          <div className="lk-h"><span>{g.title}</span>{g.note && !p.browse && <span className="lk-note">{g.note}</span>}</div>
           {grid(g.cards)}
         </section>
       ))}
@@ -322,7 +322,7 @@ export function LooksPanel(p: Props) {
             </motion.form>
           )}
         </AnimatePresence>
-        {mine.length ? grid(mine) : <p className="lk-empty">Looks you save appear here and work on any photo.</p>}
+        {mine.length ? grid(mine) : !p.browse && <p className="lk-empty">Looks you save appear here and work on any photo.</p>}
       </section>
       {p.pend && (
         <div className="lk-confirm" role="group" aria-label="Use this look?">

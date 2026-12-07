@@ -7,6 +7,7 @@ import { entry, fileKey, source } from './library'
 import { rawInfo, rawRegion } from './raw/raw'
 import * as ai from './ai/ai'
 import { heicToJpeg, isHeic } from './heic'
+import { blocksFor, MAX_REGION_BLOCKS, type Rect } from './ai/plan'
 import { apronFor, crop, gpuLimits, sourceRect, toWorking } from './tiles'
 
 /**
@@ -140,22 +141,48 @@ async function heicBlob(id: number): Promise<Blob> {
 }
 
 /** `img` (the region `rect` of the photo, possibly reduced) blended with the same part of the photo's AI Denoise result, when it has one. */
-async function withAi(id: number, img: Linear16, rect: { x: number; y: number; w: number; h: number }, recipe: Recipe, headroom: number): Promise<Linear16> {
+async function withAi(id: number, img: Linear16, rect: Rect, recipe: Recipe, headroom: number, size: { w: number; h: number }, signal: AbortSignal): Promise<Linear16 | null> {
   const amount = recipe.denoise?.ai
-  if (!amount || !(await aiModelOf(id))) return img
-  const full = ai.resultOf(aiKey(id), headroom)
-  if (!full) return img
-  const cx = Math.min(full.width - 1, rect.x), cy = Math.min(full.height - 1, rect.y)
-  let part = crop(full, cx, cy, Math.min(rect.w, full.width - cx), Math.min(rect.h, full.height - cy))
+  const model = amount ? await aiModelOf(id) : null
+  if (!amount || !model) return img
+  const key = aiKey(id)
+  const full = ai.resultOf(key, headroom)
+  let part: Linear16
+  if (full) {
+    const cx = Math.min(full.width - 1, rect.x), cy = Math.min(full.height - 1, rect.y)
+    part = crop(full, cx, cy, Math.min(rect.w, full.width - cx), Math.min(rect.h, full.height - cy))
+  } else if (model === 'scunet') {
+    // No full-size result: denoise only the blocks this region touches (cached, so panning and zooming back are free). A region
+    // of more blocks than that keeps the working-size preview (null), which already shows the denoised picture at that scale.
+    const want = blocksFor(rect, size.w, size.h)
+    if (want.length > MAX_REGION_BLOCKS) return null
+    if (!(await ai.denoiseRegion(key, headroom, size, want, (r) => readRect(id, r, headroom), signal))) return null
+    part = ai.regionOf(key, headroom, rect, want)
+  } else return img
   if (part.width !== img.width || part.height !== img.height) part = shrinkLinear(part, Math.max(img.width, img.height))
   return ai.blend(img, part, amount, true)
+}
+
+/** The photo's pixels of `r` at full size, linear (a RAW developed there, anything else decoded as a crop). */
+async function readRect(id: number, r: Rect, headroom: number): Promise<Linear16> {
+  const { photo } = entry(id)
+  if (photo.kind === 'raw') {
+    const x = await rawRegion(fileKey(source(), photo), await source().read(photo), r, true, headroom > 1)
+    return { width: x.width, height: x.height, raw: true, data: x.data, headroom }
+  }
+  const bmp = await createImageBitmap(isHeic(photo.name) ? await heicBlob(id) : await source().read(photo), r.x, r.y, r.w, r.h, { imageOrientation: 'from-image' })
+  try {
+    return { width: bmp.width, height: bmp.height, raw: false, data: bitmapLinear(bmp, bmp.width, bmp.height), headroom: 1 }
+  } finally {
+    bmp.close()
+  }
 }
 
 /**
  * The plan's source pixels at the plan's reduction `k`. RAW: the decoder's region (full size, then box-reduced when k < 1).
  * JPEG / PNG / WebP / HEIC: the browser decodes only the crop (and reduces it itself when k < 1); nothing full-size is kept.
  */
-async function regionPixels(id: number, plan: DetailPlan, recipe: Recipe, signal: AbortSignal, headroom: number): Promise<Linear16 | null> {
+async function regionPixels(id: number, plan: DetailPlan, recipe: Recipe, signal: AbortSignal, headroom: number, size: { w: number; h: number }): Promise<Linear16 | null> {
   const [x0, y0, x1, y1] = plan.src
   const rect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
   const { photo } = entry(id)
@@ -170,7 +197,9 @@ async function regionPixels(id: number, plan: DetailPlan, recipe: Recipe, signal
     stop()
     let img: Linear16 = { width: r.width, height: r.height, raw: true, data: r.data, headroom }
     // AI Denoise: the same rectangle of the photo's full AI result, blended like the full-size image is
-    img = await withAi(id, img, rect, recipe, headroom)
+    const withed = await withAi(id, img, rect, recipe, headroom, size, signal)
+    if (!withed) return null
+    img = withed
     return plan.k < 1 ? shrinkLinear(img, Math.max(plan.sw, plan.sh)) : img
   }
   const blob = isHeic(photo.name) ? await heicBlob(id) : await source().read(photo)
@@ -180,7 +209,7 @@ async function regionPixels(id: number, plan: DetailPlan, recipe: Recipe, signal
     stop()
     const img: Linear16 = { width: bmp.width, height: bmp.height, raw: false, data: bitmapLinear(bmp, bmp.width, bmp.height), headroom: 1 }
     // AI Denoise (photo model): the same rectangle of its full-size result, shrunk like the region when that is reduced
-    return withAi(id, img, rect, recipe, 1)
+    return withAi(id, img, rect, recipe, 1, size, signal)
   } finally {
     bmp.close()
   }
@@ -221,7 +250,7 @@ export async function renderDetail(id: number, recipe: Recipe, vis: Rect4, viewp
   const plan = planDetail({ fullW: full.w, fullH: full.h, geo, recipe, vis, budget: detailBudget(viewport.w, viewport.h), apron: (long) => apronFor(p, long), maxSize: gpuLimits().maxSize })
   if (!plan) return null
   // the region must carry the headroom the working image (and so the preview and the export) was developed with
-  const img = await regionPixels(id, plan, recipe, signal, work.headroom ?? 1)
+  const img = await regionPixels(id, plan, recipe, signal, work.headroom ?? 1, full)
   if (!img || signal.aborted) {
     if (signal.aborted) throw new DOMException('Aborted', 'AbortError')
     return null
