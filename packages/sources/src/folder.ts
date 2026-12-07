@@ -1,4 +1,5 @@
 import { byName, joinPath, kindOf } from './files'
+import { xmpName } from './xmp'
 import { EDITED_DIR, SIDECAR_DIR, parseSidecar, sidecarName, type Sidecar } from './sidecar'
 import type { FolderEntry, Listing, PhotoEntry, PhotoSource } from './types'
 
@@ -125,6 +126,21 @@ export class FolderSource implements PhotoSource {
   async writeSidecar(photo: PhotoEntry, sidecar: Sidecar): Promise<void> {
     await this.ensureWritable()
     await this.write(joinPath(photo.dir, SIDECAR_DIR), sidecarName(photo.name), new Blob([JSON.stringify(sidecar, null, 2)], { type: 'application/json' }))
+  }
+
+  async readXmp(photo: PhotoEntry): Promise<string | null> {
+    try {
+      const h = await (await this.dirHandle(photo.dir)).getFileHandle(xmpName(photo.name))
+      return await (await h.getFile()).text()
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'NotFoundError') return null
+      throw e
+    }
+  }
+
+  async writeXmp(photo: PhotoEntry, text: string): Promise<void> {
+    await this.ensureWritable()
+    await this.write(photo.dir, xmpName(photo.name), new Blob([text], { type: 'application/rdf+xml' }))
   }
 
   async saveCopy(photo: PhotoEntry, fileName: string, data: Blob): Promise<void> {

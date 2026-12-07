@@ -134,9 +134,10 @@ const bitsOf = (v: number, cat: number): number => (v >= 0 ? v : v + (1 << cat) 
 
 /**
  * Encode `width` x `height` RGBA, read through `rows(y, n)` (n rows from y, RGBA, top first). Calls `rows` with
- * strips of 8 rows, so the whole image never has to be in one buffer.
+ * strips of 8 rows, so the whole image never has to be in one buffer. `gray` writes one channel (the red channel's value,
+ * so the input must already be neutral): a true greyscale file, half the size of three equal channels.
  */
-export async function encodeJpeg(width: number, height: number, rows: (y: number, n: number) => Uint8Array | Uint8ClampedArray | Promise<Uint8Array | Uint8ClampedArray>, quality = 90): Promise<Blob> {
+export async function encodeJpeg(width: number, height: number, rows: (y: number, n: number) => Uint8Array | Uint8ClampedArray | Promise<Uint8Array | Uint8ClampedArray>, quality = 90, gray = false): Promise<Blob> {
   const Y = quant(YQT, quality), UV = quant(UVQT, quality)
   const dcY = huffman(DC_LUM_N, DC_VALS), acY = huffman(AC_LUM_N, AC_LUM), dcC = huffman(DC_CHR_N, DC_VALS), acC = huffman(AC_CHR_N, AC_CHR)
   const w = new Writer()
@@ -151,21 +152,23 @@ export async function encodeJpeg(width: number, height: number, rows: (y: number
   w.byte(0)
   // DQT
   w.word(0xffdb)
-  w.word(132)
+  w.word(gray ? 67 : 132)
   w.byte(0)
   Y.table.forEach((b) => w.byte(b))
-  w.byte(1)
-  UV.table.forEach((b) => w.byte(b))
+  if (!gray) {
+    w.byte(1)
+    UV.table.forEach((b) => w.byte(b))
+  }
   // SOF0: 8-bit, three components, 1x1 sampling (4:4:4)
   w.word(0xffc0)
-  w.word(17)
+  w.word(gray ? 11 : 17)
   w.byte(8)
   w.word(height)
   w.word(width)
-  w.byte(3)
-  ;[[1, 0x11, 0], [2, 0x11, 1], [3, 0x11, 1]].forEach(([id, s, q]) => (w.byte(id!), w.byte(s!), w.byte(q!)))
+  w.byte(gray ? 1 : 3)
+  ;[[1, 0x11, 0], [2, 0x11, 1], [3, 0x11, 1]].slice(0, gray ? 1 : 3).forEach(([id, s, q]) => (w.byte(id!), w.byte(s!), w.byte(q!)))
   // DHT
-  const tables: [number, number[], number[]][] = [[0x00, DC_LUM_N, DC_VALS], [0x10, AC_LUM_N, AC_LUM], [0x01, DC_CHR_N, DC_VALS], [0x11, AC_CHR_N, AC_CHR]]
+  const tables: [number, number[], number[]][] = [[0x00, DC_LUM_N, DC_VALS], [0x10, AC_LUM_N, AC_LUM], [0x01, DC_CHR_N, DC_VALS], [0x11, AC_CHR_N, AC_CHR]].slice(0, gray ? 2 : 4) as [number, number[], number[]][]
   w.word(0xffc4)
   w.word(2 + tables.reduce((s, [, n, v]) => s + 17 + v.length + 0 * n.length, 0))
   for (const [cls, n, v] of tables) {
@@ -175,9 +178,9 @@ export async function encodeJpeg(width: number, height: number, rows: (y: number
   }
   // SOS
   w.word(0xffda)
-  w.word(12)
-  w.byte(3)
-  ;[[1, 0x00], [2, 0x11], [3, 0x11]].forEach(([id, t]) => (w.byte(id!), w.byte(t!)))
+  w.word(gray ? 8 : 12)
+  w.byte(gray ? 1 : 3)
+  ;[[1, 0x00], [2, 0x11], [3, 0x11]].slice(0, gray ? 1 : 3).forEach(([id, t]) => (w.byte(id!), w.byte(t!)))
   w.byte(0)
   w.byte(0x3f)
   w.byte(0)
@@ -223,8 +226,10 @@ export async function encodeJpeg(width: number, height: number, rows: (y: number
         }
       }
       enc(0, Y.fd, dcY, acY)
-      enc(1, UV.fd, dcC, acC)
-      enc(2, UV.fd, dcC, acC)
+      if (!gray) {
+        enc(1, UV.fd, dcC, acC)
+        enc(2, UV.fd, dcC, acC)
+      }
     }
   }
   w.flushBits()

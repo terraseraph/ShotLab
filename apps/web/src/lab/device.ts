@@ -28,3 +28,35 @@ export function lowMemory(): boolean {
 export function aiMemoryNeeded(w: number, h: number): number {
   return w * h * 26 + 1.5e8
 }
+
+/**
+ * Longest edge (pixels) of a full-detail zoom region: 2048 on phones and touch devices, 4096 on desktops, and never more
+ * than the viewport needs (its longer side in device pixels, with a little room for the browser's smooth scaling).
+ */
+export function detailBudget(viewW = 0, viewH = 0, dpr = typeof devicePixelRatio === 'number' ? devicePixelRatio : 1): number {
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  const cap = coarse || isIOS ? 2048 : 4096
+  const need = Math.ceil(Math.max(viewW, viewH) * dpr * 1.25)
+  return need > 0 ? Math.max(512, Math.min(cap, need)) : cap
+}
+
+/** The edge choice itself, split out so it can be tested: phones and small-memory devices keep 2048, desktops get 3072. */
+export function workEdgeFor(coarse: boolean, ios: boolean, gb: number | undefined, slowFull: boolean): number {
+  if (coarse || ios || slowFull || (gb !== undefined && gb < 8)) return 2048
+  return 3072
+}
+
+// Set by decode.ts from how long the last full-size RAW develop took: on a slow machine, go back to 2048 (binning).
+let slowFull = false
+export const setSlowFull = (v: boolean): void => {
+  slowFull = v
+}
+
+/**
+ * Long edge of the working image the editor grades live. 3072 on desktops (sharper at 100% zoom on big screens; a RAW is
+ * then fully demosaiced, not binned), 2048 on phones, touch devices, under 8 GB, or when full development was too slow.
+ */
+export function workEdge(): number {
+  const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+  return workEdgeFor(coarse, isIOS, typeof navigator !== 'undefined' ? deviceGB() : undefined, slowFull)
+}

@@ -32,9 +32,36 @@ file bytes ──► raw-worker (WebAssembly: native/shotlab-raw)
                  open      RAWmakase reads make/model, WB, colour matrix, CFA, orientation
                  preview   the embedded JPEG (thumbnails)
                  develop   levels → as-shot WB (min-normalised, clipped) → demosaic → rgb_cam → linear sRGB u16 → orient
-                           half: bin each CFA cell (working image)   full: Malvar–He–Cutler / neighbour average (export)
-           ──► decode.ts   shrink to the working size (box filter, linear light) → SDW1 → GPU
+                           half: bin each CFA cell (phones: 2048 px working image)   full: Malvar–He–Cutler / neighbour average (export)
+           ──► decode.ts   shrink to the working size, `workEdge()` (box filter, linear light) → SDW2 → GPU
 ```
+
+**Working image ('SDW2').** u32 width, height, raw flag, f32 `headroom`, u32 `space` (0 = linear sRGB, 1 = linear Rec.2020), then u16 LE linear RGB where 65535 stands for `headroom`. The old 'SDW1' (16-byte header) still parses as headroom 1.
+`parseWorking` multiplies by the headroom when it builds the half floats (a power of two, so exact); `Linear16.headroom`
+(default 1) carries it through shrink, crop, AI blend and tiles. Headroom is **per photo**: a RAW develops at 4 (values up to
+two stops above white, clipped channels rebuilt) when it has no edits or all of them carry the recipe's `pipeline: 2` stamp
+(`edits.headroomOf`; the stamp is set on a RAW's first save and never copied by presets, looks or pastes); a RAW with older
+edits, and every JPEG / PNG / HEIC, stays at 1, so those look exactly as before. The working-image cache and the AI Denoise
+results are keyed by headroom.
+Working size: `workEdge()` (lab/device.ts) is 3072 px on desktops (RAW fully demosaiced then box-shrunk: ~2-3x the develop
+time of binning, 1.8-3.6 s for 21 MP, but cleaner and less aliased) and 2048 px on phones, touch devices, under 8 GB, or
+once a full develop took over 2.5 s (then back to binning). Blur sigmas, NR reach and grain are fractions of the long edge,
+so the two sizes look alike. Desktops keep 4 cached working images, phones 3. In the grade, with headroom above 1 the shoulder after the gains is `headroomShoulder`
+(identity to a knee of 0.8 that Highlights below 0 pulls down to 0.4; maps the largest value, headroom x the largest gain, to
+white); before it, rebuilt colour above white is pulled toward its luminance (`HI_NEUTRAL`: a clipped window would otherwise
+come out pink); display readers (stats, mask grids, segmenter, match colour) clamp to 1.
+
+**Wide gamut (`space`).** A photo with headroom (a RAW on the new pipeline) is also Rec.2020: one flag tells the decoder both
+(`set_headroom` + `set_space(1)`, which folds sRGB -> Rec.2020 into the colour matrix; `decode.spaceOf` derives it from headroom,
+so every cache keyed by headroom is keyed by space; the AI cache key got a `w` so older sRGB results are not reused).
+`parseWorking` converts Rec.2020 -> linear sRGB **once, unclipped** (negative = outside sRGB; half floats hold them), so the
+GPU stages, blurs and display readers all see sRGB terms (the readers clamp at 0). In the grade pass a pixel with a negative
+channel is moved toward its own luminance until none is (`kw` = chroma kept, floor `WIDE_KMIN`), the unchanged stages run, and
+`1 / kw` of chroma is put back about the result's luminance, so the pass output (float targets, only for wide images) may leave
+0..1. The final pass ends in `outGamut` instead of a clip: for a wide image anything outside 0..1 moves toward its own grey (hue
+and lightness kept; in-range colours identical), and on a P3 canvas or P3 export the colour is first converted to P3 primaries.
+`grade.ts` mirrors it (`Prepared.wide`, `gamutFit`); `looks-gamut.test.ts` checks every look through that path. Decoder output
+stays sRGB (`set_space(0)`, byte-identical to before) for JPEG/PNG/HEIC and old RAW edits. HDR display output is not done.
 
 The develop deliberately reproduces ShotDrop's `dcraw_emu -4 -o 1 -w [-h]` output so recipes look the same in both apps
 (`BASE_RAW` in `packages/grade` assumes that scale). `scripts/raw-check.mjs` measures the match.

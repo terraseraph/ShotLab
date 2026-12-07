@@ -226,7 +226,8 @@ button.chipx.lit { color: var(--accent); }
 .tabbar { flex: none; display: flex; border-top: 1px solid var(--line); background: var(--panel); padding-bottom: env(safe-area-inset-bottom); }
 .tabbar button { flex: 1; min-height: 56px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11px; color: var(--faint); touch-action: manipulation; }
 .tabbar button.on { color: var(--accent); }
-.mobile .toasts { bottom: calc(190px + env(safe-area-inset-bottom)); }
+/* phones: messages sit over the middle of the photo, never on the tool rows or sheets (they fade on their own) */
+.toasts.mobile { bottom: auto; top: 42%; }
 .mobile .grid-scroll { padding: 8px max(8px, env(safe-area-inset-right)) 8px max(8px, env(safe-area-inset-left)); }
 .m-top .sess-acts .tb.icon { width: 40px; height: 40px; }
 
@@ -248,5 +249,13 @@ button.chipx.lit { color: var(--accent); }
 .sb-sel .tb { height: 26px; font-size: 12px; }
 .sb-rej { color: var(--reject-text); }
 .sb-hint { margin-left: auto; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* star ratings: filmstrip thumbs show them on hover, selected, or once rated */
+.stars { display: inline-flex; gap: 1px; color: rgba(255, 255, 255, 0.45); line-height: 1; cursor: pointer; }
+.stars .on { color: var(--accent); }
+.thumb-stars { position: absolute; right: 4px; bottom: 3px; z-index: 2; font-size: 11px; opacity: 0; text-shadow: 0 0 3px #000; transition: opacity 0.12s; }
+.thumb:hover .thumb-stars, .thumb.selected .thumb-stars, .thumb-stars.rated { opacity: 1; }
+.is-mobile .thumb-stars { display: none; }
+.ed-menu-stars { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; font-size: 14px; }
+.ed-menu-stars .stars { font-size: 24px; gap: 6px; }
 
 .badge.versions { background: var(--accent-dim); color: var(--accent); }

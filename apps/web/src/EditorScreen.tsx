@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { type PhotoEntry, type PhotoSource } from '@shotlab/sources'
 import { Edit } from './components/Edit'
-import { StripBar, type StripFilter } from './components/edit/StripBar'
+import { Stars } from './components/edit/Stars'
+import { StripBar, matchesFilter, type StripFilter } from './components/edit/StripBar'
 import type { Shot, ShotPatch } from './shot'
 import { usePhotoUrl } from './useBlobUrl'
-import { maybeEntry } from './lab/library'
+import { maybeEntry, keyOf } from './lab/library'
+import { filterShots, useCriteria } from './lab/filters'
+import { useAlbums } from './lab/albums'
 import { useCamera } from './lab/camera'
 import { cameraLine } from './lab/exif'
 
@@ -21,13 +24,6 @@ interface Props {
   toast: (text: string, tone?: 'error' | 'info') => void
 }
 
-const MATCH: Record<StripFilter, (s: Shot, e: Set<number>) => boolean> = {
-  all: () => true,
-  picks: (s) => s.flag === 1,
-  edited: (s, e) => e.has(s.id),
-  unedited: (s, e) => !e.has(s.id)
-}
-
 /** Typing in a field or moving a slider keeps its own keys. */
 function ownsKeys(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null
@@ -40,7 +36,14 @@ export function EditorScreen(p: Props) {
   const [filter, setFilter] = useState<StripFilter>('all')
   const [chosen, setChosen] = useState<number[]>([])
   const shot = p.shots.find((s) => s.id === p.id) ?? null
-  const visible = useMemo(() => p.shots.filter((s) => MATCH[filter](s, p.edited) || s.id === p.id), [p.shots, p.edited, filter, p.id])
+  const [crit] = useCriteria()
+  const albumList = useAlbums()
+  const visible = useMemo(() => {
+    const albumKeys = crit.album ? new Set(albumList.find((a) => a.id === crit.album)?.keys) : null
+    const rest = filterShots(p.shots, crit, { edited: (s) => p.edited.has(s.id), keyOf: (s) => keyOf(s.id), albumKeys })
+    const keep = new Set(rest.map((s) => s.id))
+    return p.shots.filter((s) => (keep.has(s.id) && matchesFilter(filter, s, p.edited)) || s.id === p.id)
+  }, [p.shots, p.edited, filter, p.id, crit, albumList])
   const index = visible.findIndex((s) => s.id === p.id)
   const cam = useCamera(p.source, shot ? maybeEntry(shot.id)?.photo ?? null : null)
   const camLine = cam ? cameraLine(cam) : ''
@@ -61,6 +64,7 @@ export function EditorScreen(p: Props) {
       else if (e.key === 'p' || e.key === 'P') props.onPatch([props.id], { flag: 1 })
       else if (e.key === 'x' || e.key === 'X') props.onPatch([props.id], { flag: -1 })
       else if (e.key === 'u' || e.key === 'U') props.onPatch([props.id], { flag: 0 })
+      else if (/^[0-5]$/.test(e.key)) props.onPatch([props.id], { rating: Number(e.key) })
       else return
       e.preventDefault()
     }
@@ -93,19 +97,20 @@ export function EditorScreen(p: Props) {
         sessionShots={p.shots}
         chosenShots={p.shots.filter((s) => chosen.includes(s.id))}
         onFlag={(flag) => p.onPatch([p.id], { flag })}
+        onRate={(rating) => p.onPatch([p.id], { rating })}
         iso={cam?.iso}
       />
       {!p.mobile && (
         <>
           <StripBar shots={p.shots} edited={p.edited} filter={filter} onFilter={setFilter} chosen={chosen} onChosen={setChosen} shown={visible} onPatch={p.onPatch} />
-          <Filmstrip source={p.source} shots={visible} selected={p.id} chosen={chosen} edited={p.edited} onSelect={p.onSelect} onChosen={setChosen} />
+          <Filmstrip source={p.source} shots={visible} selected={p.id} chosen={chosen} edited={p.edited} onSelect={p.onSelect} onChosen={setChosen} onRate={(id, rating) => p.onPatch([id], { rating })} />
         </>
       )}
     </div>
   )
 }
 
-function Filmstrip(p: { source: PhotoSource; shots: Shot[]; selected: number; chosen: number[]; edited: Set<number>; onSelect: (id: number) => void; onChosen: (ids: number[]) => void }) {
+function Filmstrip(p: { source: PhotoSource; shots: Shot[]; selected: number; chosen: number[]; edited: Set<number>; onSelect: (id: number) => void; onChosen: (ids: number[]) => void; onRate: (id: number, n: number) => void }) {
   const last = useRef<number | null>(null)
 
   const click = (e: React.MouseEvent, id: number): void => {
@@ -126,7 +131,7 @@ function Filmstrip(p: { source: PhotoSource; shots: Shot[]; selected: number; ch
         {p.shots.map((s) => {
           const ph = maybeEntry(s.id)?.photo
           return ph ? (
-            <StripThumb key={s.id} source={p.source} photo={ph} shot={s} selected={s.id === p.selected} chosen={p.chosen.includes(s.id)} edited={p.edited.has(s.id)} onClick={(e) => click(e, s.id)} />
+            <StripThumb key={s.id} source={p.source} photo={ph} shot={s} selected={s.id === p.selected} chosen={p.chosen.includes(s.id)} edited={p.edited.has(s.id)} onClick={(e) => click(e, s.id)} onRate={(n) => p.onRate(s.id, n)} />
           ) : null
         })}
       </div>
@@ -138,7 +143,7 @@ function Filmstrip(p: { source: PhotoSource; shots: Shot[]; selected: number; ch
   )
 }
 
-function StripThumb(p: { source: PhotoSource; photo: PhotoEntry; shot: Shot; selected: boolean; chosen: boolean; edited: boolean; onClick: (e: React.MouseEvent) => void }) {
+function StripThumb(p: { source: PhotoSource; photo: PhotoEntry; shot: Shot; selected: boolean; chosen: boolean; edited: boolean; onClick: (e: React.MouseEvent) => void; onRate: (n: number) => void }) {
   const ref = useRef<HTMLButtonElement>(null)
   const [near, setNear] = useState(false)
   useEffect(() => {
@@ -157,6 +162,7 @@ function StripThumb(p: { source: PhotoSource; photo: PhotoEntry; shot: Shot; sel
     <button ref={ref} className={cls} onClick={p.onClick} title={p.photo.name} aria-current={p.selected || undefined} data-clarity-unmask="true">
       {url ? <img src={url} alt="" decoding="async" referrerPolicy="no-referrer" /> : <span className="sl-kind">{p.photo.name.split('.').pop()?.toUpperCase()}</span>}
       {p.edited && <span className="sl-dot" aria-label="Edited" />}
+      <Stars value={p.shot.rating} onChange={p.onRate} className={`thumb-stars ${p.shot.rating ? 'rated' : ''}`} />
       {p.shot.flag !== 0 && (
         <span className="b">
           <span className={`badge ${p.shot.flag === 1 ? 'pick' : 'rej'}`}>{p.shot.flag === 1 ? 'Pick' : 'Reject'}</span>

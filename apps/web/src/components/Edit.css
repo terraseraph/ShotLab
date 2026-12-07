@@ -309,3 +309,7 @@
 .rt-tip { pointer-events: none; }
 .rt-tip rect { fill: rgba(12, 12, 12, 0.78); stroke: rgba(255, 255, 255, 0.14); }
 .rt-tip text { fill: #fff; font: 600 13px var(--sans, system-ui); font-variant-numeric: tabular-nums; }
+
+/* Full-detail zoom: the full-resolution region laid exactly over the preview inside the zoomed container. */
+.edit-detail { position: absolute; pointer-events: none; }
+.edit-detail > canvas { display: block; width: 100%; height: 100%; }

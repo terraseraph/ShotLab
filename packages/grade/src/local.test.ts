@@ -185,6 +185,16 @@ describe('selected areas', () => {
     expect(at(cut, 30)).toBeLessThan(0.05)
     expect(at(cut, 24)).toBeGreaterThan(0.95)
     expect(at(areaMask({ taps: [[0.5, 0.5]], feather: 0, invert: true }, g), 5)).toBeGreaterThan(0.95)
+    // a hidden piece is skipped, and sanitize keeps the flags
+    const stroke = { pts: [[0.5, 0], [0.5, 1]] as [number, number][], r: 0.05, soft: 0, erase: true }
+    expect(at(areaMask({ taps: [[0.5, 0.5]], paint: [stroke], hide: ['erase'], feather: 0 }, g), 30)).toBeGreaterThan(0.95)
+    expect(at(areaMask({ taps: [[0.5, 0.5]], hide: ['taps'], feather: 0 }, g), 30)).toBeLessThan(0.05)
+    // the first piece hidden: the Brush that subtracts has nothing to cut, so it does not turn into an add
+    const sub = areaMask({ taps: [[0.5, 0.5]], paint: [{ pts: [[0.5, 0], [0.5, 1]], r: 0.05, soft: 0 }], ops: { paint: 'sub' }, hide: ['taps'], feather: 0 }, g)
+    expect(Math.max(...Array.from({ length: 60 }, (_, x) => at(sub, x)))).toBeLessThan(0.05)
+    const m = sanitize({ local: [{ x: 0.5, y: 0.5, r: 0.2, mask: { taps: [[0.5, 0.5]], hide: ['erase', 'bogus'], parts: [{ taps: [[0.2, 0.2]], off: true }] } }] }).local![0].mask!
+    expect(m.hide).toEqual(['erase'])
+    expect(m.parts![0].off).toBe(true)
   })
 
   it('the smart brush keeps to what it started on', () => {

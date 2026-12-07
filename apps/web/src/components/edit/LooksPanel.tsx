@@ -146,7 +146,7 @@ export function LooksPanel(p: Props) {
         for (let n = 0; n < 4 && queue.length; n++) {
           const c = queue.shift()!
           // ShotLab: cards show the photo as cropped / rotated, so a look's vignette sits on the final frame.
-          gl.draw(prepare(c.recipe, p.base), geoView(p.recipe.geometry, small.width, small.height, 'final'))
+          gl.draw(prepare(c.recipe, p.base), geoView(p.recipe.geometry, small.width, small.height, 'final', p.recipe.lens))
           out[c.id] = canvas.toDataURL('image/jpeg', 0.82)
         }
         setThumbs((cur) => ({ ...cur, ...out }))
@@ -159,7 +159,7 @@ export function LooksPanel(p: Props) {
       clearTimeout(t)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [small, key, p.base, JSON.stringify(p.recipe.geometry ?? null)])
+  }, [small, key, p.base, JSON.stringify(p.recipe.geometry ?? null), JSON.stringify(p.recipe.lens ?? null)])
 
   const grid = (cards: Card[], cls = '') => (
     <HScroll className={`lk-grid ${cls}`}>

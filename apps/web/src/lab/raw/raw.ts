@@ -1,4 +1,4 @@
-import type { RawInfo, RawJob, RawRequest, RawResponse } from './raw-worker'
+import type { RawInfo, RawJob, RawRect, RawRequest, RawResponse } from './raw-worker'
 
 export type { RawInfo } from './raw-worker'
 
@@ -58,10 +58,19 @@ export async function rawPreview(key: string, file: Blob): Promise<Blob> {
   return new Blob([(await call({ op: 'preview', key, file })).jpeg!], { type: 'image/jpeg' })
 }
 
-/** Linear sRGB, 16-bit RGB: half size (binned, fast) or full size (demosaiced). `recover` (default on) neutralises blown highlights; off clips like LibRaw -H 0. */
-export async function rawDevelop(key: string, file: Blob, half: boolean, recover = true): Promise<{ width: number; height: number; data: Uint16Array }> {
-  const r = await call({ op: 'develop', key, file, half, recover })
+/** Linear sRGB, 16-bit RGB: half size (binned, fast) or full size (demosaiced). `recover` (default on) neutralises blown highlights; off clips like LibRaw -H 0. `headroom` (default off) keeps values up to 4x white, rebuilds clipped channels and stores value / 4. */
+export async function rawDevelop(key: string, file: Blob, half: boolean, recover = true, headroom = false): Promise<{ width: number; height: number; data: Uint16Array }> {
+  const r = await call({ op: 'develop', key, file, half, recover, headroom })
   if (!half) recycle()
+  return { width: r.width!, height: r.height!, data: new Uint16Array(r.data!) }
+}
+
+/**
+ * A full-resolution crop of the developed image (linear sRGB, 16-bit RGB), `rect` in the oriented full-size image's pixels
+ * (clamped to it). Same pixels as the crop of rawDevelop(key, file, false). Small, so the worker is not recycled.
+ */
+export async function rawRegion(key: string, file: Blob, rect: RawRect, recover = true, headroom = false): Promise<{ width: number; height: number; data: Uint16Array }> {
+  const r = await call({ op: 'region', key, file, rect, recover, headroom })
   return { width: r.width!, height: r.height!, data: new Uint16Array(r.data!) }
 }
 

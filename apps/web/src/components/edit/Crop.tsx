@@ -1,8 +1,9 @@
 // ShotLab: the Crop tool (crop, straighten, rotate, flip). Not in ShotDrop.
 import { useEffect, useRef, useState } from 'react'
-import type { Geometry, Recipe } from '@shared/grade'
-import { cropForAspect, fitCrop, mirror, orientedSize, straighten, turn } from '@shotlab/grade/geometry'
+import type { Geometry, Lens, Recipe } from '@shared/grade'
+import { cropForAspect, fitCrop, mirror, orientedSize, refitForLens, setPersp, straighten, turn } from '@shotlab/grade/geometry'
 import { Slider } from './Slider'
+import type { DialParam } from './Dial'
 import './Crop.css'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -35,7 +36,182 @@ const setGeo = (r: Recipe, g: Geometry | undefined): Recipe => {
   return n
 }
 
-export function CropPanel({ w, h, recipe, update, compact = false }: Common & { compact?: boolean }) {
+type PKey = 'v' | 'h' | 'rot' | 'asp' | 'sc'
+const signed = (v: number, d = 0): string => `${v > 0 ? '+' : ''}${v.toFixed(d)}`
+const PERSP: { k: PKey; label: string; min: number; max: number; reset: number; fmt: (v: number) => string }[] = [
+  { k: 'v', label: 'Vertical', min: -100, max: 100, reset: 0, fmt: (v) => signed(Math.round(v)) },
+  { k: 'h', label: 'Horizontal', min: -100, max: 100, reset: 0, fmt: (v) => signed(Math.round(v)) },
+  { k: 'rot', label: 'Rotate', min: -45, max: 45, reset: 0, fmt: (v) => `${signed(v, 1)}°` },
+  { k: 'asp', label: 'Aspect', min: -100, max: 100, reset: 0, fmt: (v) => signed(Math.round(v)) },
+  { k: 'sc', label: 'Scale', min: 50, max: 150, reset: 100, fmt: (v) => `${Math.round(v)}%` }
+]
+
+type Upd = (fn: (r: Recipe) => Recipe) => void
+const setPerspVal = (update: Upd, w: number, h: number, k: PKey, v: number): void => update((r) => setGeo(r, setPersp(r.geometry, w, h, { [k]: v }, r.lens)))
+// Turning Constrain on pulls the crop back inside the warped photo straight away (an empty setPersp refits with the current persp and lens)
+const toggleConstrain = (update: Upd, w: number, h: number): void =>
+  update((r) => {
+    if (r.geometry?.constrain !== false) return setGeo(r, { ...(r.geometry ?? {}), constrain: false })
+    const { constrain: _c, ...on } = r.geometry
+    return setGeo(r, setPersp(on, w, h, {}, r.lens))
+  })
+const setLensVal = (update: Upd, w: number, h: number, k: keyof Lens, v: number): void =>
+  update((r) => {
+    const lens: Lens = { ...(r.lens ?? {}), [k]: Math.max(-100, Math.min(100, Math.round(v))) }
+    for (const key of Object.keys(lens) as (keyof Lens)[]) if (!lens[key]) delete lens[key]
+    const n = setGeo(r, refitForLens(r.geometry, w, h, lens))
+    if (Object.keys(lens).length) n.lens = lens
+    else delete n.lens
+    return n
+  })
+
+/** Perspective: five sliders (all at once on desktop, one at a time on phones) plus Constrain crop and Reset. */
+function PerspControls({ w, h, recipe, update, compact }: Common & { compact: boolean }) {
+  const g = recipe.geometry
+  const [pk, setPk] = useState<PKey>('v')
+  const val = (k: PKey): number => g?.persp?.[k] ?? PERSP.find((x) => x.k === k)!.reset
+  const set = (k: PKey, v: number): void => setPerspVal(update, w, h, k, v)
+  const constrained = g?.constrain !== false
+  const toggle = (): void => toggleConstrain(update, w, h)
+  const reset = (): void =>
+    update((r) => {
+      const { persp: _p, constrain: _c, ...rest } = r.geometry ?? {}
+      return setGeo(r, Object.keys(rest).length ? rest : undefined)
+    })
+  const any = !!g?.persp
+  const one = PERSP.find((x) => x.k === pk)!
+  const slider = (x: (typeof PERSP)[number]) => (
+    <Slider key={x.k} label={x.label} value={val(x.k)} min={x.min} max={x.max} step={x.k === 'rot' ? 0.1 : 1} reset={x.reset} fmt={x.fmt} onChange={(v) => set(x.k, v)} />
+  )
+  if (compact)
+    return (
+      <div className="cr-persp compact">
+        <div className="cr-strip">
+          {PERSP.map((x) => (
+            <button key={x.k} className={`cr-asp ${pk === x.k ? 'on' : ''}`} onClick={() => setPk(x.k)} aria-pressed={pk === x.k}>
+              {x.label}
+              {val(x.k) !== x.reset ? ' •' : ''}
+            </button>
+          ))}
+          <span className="cr-sep" aria-hidden />
+          <button className={`cr-asp ${constrained ? 'on' : ''}`} onClick={toggle} aria-pressed={constrained}>
+            Constrain
+          </button>
+          <button className="cr-asp" onClick={reset} disabled={!any}>
+            Reset
+          </button>
+        </div>
+        {slider(one)}
+      </div>
+    )
+  return (
+    <div className="cr-sec cr-persp">
+      <h3>Perspective</h3>
+      {PERSP.map(slider)}
+      <div className="cr-row">
+        <button className={`tb ${constrained ? 'on' : ''}`} onClick={toggle} aria-pressed={constrained} title="Keep the crop inside the warped photo">
+          Constrain crop
+        </button>
+        <button className="tb" onClick={reset} disabled={!any}>
+          Reset
+        </button>
+      </div>
+    </div>
+  )
+}
+
+const LENS_ROWS: { k: keyof Lens; label: string }[] = [
+  { k: 'dist', label: 'Distortion' },
+  { k: 'vig', label: 'Vignetting' },
+  { k: 'caR', label: 'Red/Cyan fringe' },
+  { k: 'caB', label: 'Blue/Yellow fringe' }
+]
+
+/**
+ * Manual lens corrections (Recipe.lens): four sliders (all at once on desktop, one at a time on phones) and Reset.
+ * It sits in the Crop tool because distortion reshapes the frame like perspective does: the crop is refitted with it.
+ */
+function LensControls({ w, h, recipe, update, compact }: Common & { compact: boolean }) {
+  const [lk, setLk] = useState<keyof Lens>('dist')
+  const val = (k: keyof Lens): number => recipe.lens?.[k] ?? 0
+  const set = (k: keyof Lens, v: number): void => setLensVal(update, w, h, k, v)
+  const reset = (): void =>
+    update((r) => {
+      const n = { ...r }
+      delete n.lens
+      return n
+    })
+  const any = !!recipe.lens
+  const slider = (x: (typeof LENS_ROWS)[number]) => <Slider key={x.k} label={x.label} value={val(x.k)} min={-100} max={100} step={1} reset={0} fmt={(v) => signed(Math.round(v))} onChange={(v) => set(x.k, v)} />
+  if (compact)
+    return (
+      <div className="cr-persp compact" data-lens>
+        <div className="cr-strip">
+          {LENS_ROWS.map((x) => (
+            <button key={x.k} className={`cr-asp ${lk === x.k ? 'on' : ''}`} onClick={() => setLk(x.k)} aria-pressed={lk === x.k}>
+              {x.label}
+              {val(x.k) ? ' •' : ''}
+            </button>
+          ))}
+          <span className="cr-sep" aria-hidden />
+          <button className="cr-asp" onClick={reset} disabled={!any}>
+            Reset
+          </button>
+        </div>
+        {slider(LENS_ROWS.find((x) => x.k === lk)!)}
+      </div>
+    )
+  return (
+    <div className="cr-sec cr-persp" data-lens>
+      <h3>Lens</h3>
+      {LENS_ROWS.map(slider)}
+      <div className="cr-row">
+        <button className="tb" onClick={reset} disabled={!any}>
+          Reset
+        </button>
+      </div>
+    </div>
+  )
+}
+
+// ---- the new phone editor: the same settings as DialParams, for the strip, corner dial and photo swipes
+export type CropSeg = 'crop' | 'persp' | 'lens'
+const LENS_KEYS: Record<keyof Lens, string> = { dist: 'ldist', vig: 'lvig', caR: 'lcaR', caB: 'lcaB' }
+const PERSP_KEYS: Record<PKey, string> = { v: 'pv', h: 'ph', rot: 'prot', asp: 'pasp', sc: 'psc' }
+
+export function cropParams(seg: CropSeg, w: number, h: number, recipe: Recipe, update: Upd): DialParam[] {
+  const g = recipe.geometry
+  if (seg === 'crop')
+    return [{ key: 'straighten', label: 'Straighten', value: g?.angle ?? 0, min: -45, max: 45, step: 0.1, fmt: (v) => `${signed(v, 1)}°`, onChange: (v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v, r.lens))) }]
+  if (seg === 'persp')
+    return PERSP.map((x) => ({ key: PERSP_KEYS[x.k], label: x.label, value: g?.persp?.[x.k] ?? x.reset, min: x.min, max: x.max, step: x.k === 'rot' ? 0.1 : 1, reset: x.reset, fmt: x.fmt, onChange: (v) => setPerspVal(update, w, h, x.k, v) }))
+  return LENS_ROWS.map((x) => ({ key: LENS_KEYS[x.k], label: x.k === 'vig' ? 'Corners' : x.label, value: recipe.lens?.[x.k] ?? 0, min: -100, max: 100, onChange: (v) => setLensVal(update, w, h, x.k, v) }))
+}
+
+/** The Constrain crop toggle, as a tool chip at the end of the Perspective settings. */
+export const cropConstrainTool = (w: number, h: number, recipe: Recipe, update: Upd) => ({
+  key: 'constrain', label: 'Constrain crop', on: recipe.geometry?.constrain !== false, run: () => toggleConstrain(update, w, h)
+})
+
+const SEGS: { id: CropSeg; label: string }[] = [{ id: 'crop', label: 'Crop' }, { id: 'persp', label: 'Perspective' }, { id: 'lens', label: 'Lens' }]
+
+/** The small switch at the top of the strip: which group of settings the strip shows. A dot marks a group with edits. */
+export function CropSegSwitch({ seg, onSeg, recipe }: { seg: CropSeg; onSeg: (s: CropSeg) => void; recipe: Recipe }) {
+  const dot: Record<CropSeg, boolean> = { crop: !!recipe.geometry?.angle, persp: !!recipe.geometry?.persp, lens: !!recipe.lens }
+  return (
+    <div className="cr-gseg" role="tablist" aria-label="Crop settings" onPointerDown={(e) => e.stopPropagation()}>
+      {SEGS.map((x) => (
+        <button key={x.id} role="tab" aria-selected={seg === x.id} className={seg === x.id ? 'on' : ''} onClick={() => onSeg(x.id)}>
+          {x.label}
+          {dot[x.id] && <i className="dot" />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Rotate, flip and the aspect chips in one scrolling row (used by both phone editors). */
+export function CropRow({ w, h, recipe, update }: Common) {
   const g = recipe.geometry
   const [ow, oh] = orientedSize(g, w, h)
   const original = ow / oh
@@ -46,37 +222,73 @@ export function CropPanel({ w, h, recipe, update, compact = false }: Common & { 
       const geo = r.geometry ?? {}
       if (v === null) return setGeo(r, { ...geo, aspect: undefined })
       const a = v === 'original' ? orientedSize(geo, w, h)[0] / orientedSize(geo, w, h)[1] : v
-      return setGeo(r, { ...geo, aspect: a, crop: cropForAspect(geo, w, h, a) })
+      return setGeo(r, { ...geo, aspect: a, crop: cropForAspect(geo, w, h, a, r.lens) })
+    })
+  const rot = (dir: -1 | 1) => (): void => update((r) => setGeo(r, turn(r.geometry, dir)))
+  const flip = (ax: 'h' | 'v') => (): void => update((r) => setGeo(r, mirror(r.geometry, ax)))
+  return (
+    <div className="cr-strip">
+      <button className="cr-ico" onClick={rot(-1)} aria-label="Rotate left" title="Rotate left">
+        <svg viewBox="0 0 24 24" aria-hidden><path d="M4 9a8 8 0 1 1 1.5 7.5" /><path d="M4 4v5h5" /></svg>
+      </button>
+      <button className="cr-ico" onClick={rot(1)} aria-label="Rotate right" title="Rotate right">
+        <svg viewBox="0 0 24 24" aria-hidden><path d="M20 9a8 8 0 1 0-1.5 7.5" /><path d="M20 4v5h-5" /></svg>
+      </button>
+      <button className={`cr-ico ${g?.flipH ? 'on' : ''}`} onClick={flip('h')} aria-label="Flip left to right" aria-pressed={!!g?.flipH} title="Flip H">
+        <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3v18" strokeDasharray="2 2" /><path d="M9 6 3 18h6zM15 6l6 12h-6z" /></svg>
+      </button>
+      <button className={`cr-ico ${g?.flipV ? 'on' : ''}`} onClick={flip('v')} aria-label="Flip top to bottom" aria-pressed={!!g?.flipV} title="Flip V">
+        <svg viewBox="0 0 24 24" aria-hidden><path d="M3 12h18" strokeDasharray="2 2" /><path d="M6 9 18 3v6zM6 15l12 6v-6z" /></svg>
+      </button>
+      <span className="cr-sep" aria-hidden />
+      {ASPECTS.map((a) => (
+        <button key={a.label} className={`cr-asp ${chosen(a.value) ? 'on' : ''}`} onClick={() => pick(a.value)}>
+          {a.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function CropPanel({ w, h, recipe, update, compact = false }: Common & { compact?: boolean }) {
+  const g = recipe.geometry
+  const [seg, setSeg] = useState<'straighten' | 'persp' | 'lens'>('straighten')
+  const [ow, oh] = orientedSize(g, w, h)
+  const original = ow / oh
+  const current = g?.aspect ?? null
+  const chosen = (v: number | 'original' | null): boolean => (v === null ? current === null : v === 'original' ? current !== null && Math.abs(current - original) < 1e-3 : current !== null && Math.abs(current - v) < 1e-3)
+  const pick = (v: number | 'original' | null): void =>
+    update((r) => {
+      const geo = r.geometry ?? {}
+      if (v === null) return setGeo(r, { ...geo, aspect: undefined })
+      const a = v === 'original' ? orientedSize(geo, w, h)[0] / orientedSize(geo, w, h)[1] : v
+      return setGeo(r, { ...geo, aspect: a, crop: cropForAspect(geo, w, h, a, r.lens) })
     })
   const px = g?.crop ? `${Math.round(g.crop.w * ow)} × ${Math.round(g.crop.h * oh)}` : `${ow} × ${oh}`
 
-  const rot = (dir: -1 | 1) => (): void => update((r) => setGeo(r, turn(r.geometry, dir)))
-  const flip = (ax: 'h' | 'v') => (): void => update((r) => setGeo(r, mirror(r.geometry, ax)))
   // ShotLab (phones): one row of icon buttons and aspect chips, then the straighten slider. No headings, no note.
   if (compact)
     return (
       <div className="cr-panel compact">
-        <div className="cr-strip">
-          <button className="cr-ico" onClick={rot(-1)} aria-label="Rotate left" title="Rotate left">
-            <svg viewBox="0 0 24 24" aria-hidden><path d="M4 9a8 8 0 1 1 1.5 7.5" /><path d="M4 4v5h5" /></svg>
+        <CropRow w={w} h={h} recipe={recipe} update={update} />
+        <div className="cr-strip cr-seg" role="tablist">
+          <button role="tab" aria-selected={seg === 'straighten'} className={`cr-asp ${seg === 'straighten' ? 'on' : ''}`} onClick={() => setSeg('straighten')}>
+            Straighten
           </button>
-          <button className="cr-ico" onClick={rot(1)} aria-label="Rotate right" title="Rotate right">
-            <svg viewBox="0 0 24 24" aria-hidden><path d="M20 9a8 8 0 1 0-1.5 7.5" /><path d="M20 4v5h-5" /></svg>
+          <button role="tab" aria-selected={seg === 'persp'} className={`cr-asp ${seg === 'persp' ? 'on' : ''}`} onClick={() => setSeg('persp')}>
+            Perspective{g?.persp ? ' •' : ''}
           </button>
-          <button className={`cr-ico ${g?.flipH ? 'on' : ''}`} onClick={flip('h')} aria-label="Flip left to right" aria-pressed={!!g?.flipH} title="Flip H">
-            <svg viewBox="0 0 24 24" aria-hidden><path d="M12 3v18" strokeDasharray="2 2" /><path d="M9 6 3 18h6zM15 6l6 12h-6z" /></svg>
+          <button role="tab" aria-selected={seg === 'lens'} className={`cr-asp ${seg === 'lens' ? 'on' : ''}`} onClick={() => setSeg('lens')}>
+            Lens{recipe.lens ? ' •' : ''}
           </button>
-          <button className={`cr-ico ${g?.flipV ? 'on' : ''}`} onClick={flip('v')} aria-label="Flip top to bottom" aria-pressed={!!g?.flipV} title="Flip V">
-            <svg viewBox="0 0 24 24" aria-hidden><path d="M3 12h18" strokeDasharray="2 2" /><path d="M6 9 18 3v6zM6 15l12 6v-6z" /></svg>
-          </button>
-          <span className="cr-sep" aria-hidden />
-          {ASPECTS.map((a) => (
-            <button key={a.label} className={`cr-asp ${chosen(a.value) ? 'on' : ''}`} onClick={() => pick(a.value)}>
-              {a.label}
-            </button>
-          ))}
         </div>
-        <Slider label={`Straighten · ${px}`} value={g?.angle ?? 0} min={-45} max={45} step={0.1} fmt={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`} onChange={(v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v)))} />
+        {seg === 'straighten' ? (
+          <Slider label={`Straighten · ${px}`} value={g?.angle ?? 0} min={-45} max={45} step={0.1} fmt={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`} onChange={(v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v, r.lens)))} />
+        ) : seg === 'persp' ? (
+          <PerspControls w={w} h={h} recipe={recipe} update={update} compact />
+        ) : (
+          <LensControls w={w} h={h} recipe={recipe} update={update} compact />
+        )}
       </div>
     )
 
@@ -93,8 +305,10 @@ export function CropPanel({ w, h, recipe, update, compact = false }: Common & { 
         </div>
       </div>
       <div className="cr-sec">
-        <Slider label="Straighten" value={g?.angle ?? 0} min={-45} max={45} step={0.1} fmt={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`} onChange={(v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v)))} />
+        <Slider label="Straighten" value={g?.angle ?? 0} min={-45} max={45} step={0.1} fmt={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`} onChange={(v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v, r.lens)))} />
       </div>
+      <PerspControls w={w} h={h} recipe={recipe} update={update} compact={false} />
+      <LensControls w={w} h={h} recipe={recipe} update={update} compact={false} />
       <div className="cr-sec">
         <h3>Rotate &amp; flip</h3>
         <div className="cr-row">
@@ -125,10 +339,13 @@ type Drag = { mode: 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'; 
  * The crop frame over the straightened photo (the canvas shows the whole frame while this tool is open).
  * Coordinates are fractions of that frame; the overlay fills the stage and letterboxes like the canvas does.
  */
-export function CropOverlay({ w, h, recipe, update, zoom }: Common & { zoom: number }) {
+export function CropOverlay({ w, h, recipe, update, zoom, swipe = false, grid = false }: Common & { zoom: number; swipe?: boolean; grid?: boolean }) {
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ cw: 0, ch: 0 })
   const drag = useRef<Drag | null>(null)
+  const frame = useRef<HTMLDivElement>(null)
+  /** Phone editor: a touch on the frame body that hasn't yet become a move (held still for HOLD ms first). */
+  const pend = useRef<{ mode: Drag['mode']; x: number; y: number; id: number; timer: number } | null>(null)
   const g = recipe.geometry
   const [ow, oh] = orientedSize(g, w, h)
   const c = g?.crop ?? FULL
@@ -155,9 +372,27 @@ export function CropOverlay({ w, h, recipe, update, zoom }: Common & { zoom: num
     drag.current = { mode, x: e.clientX, y: e.clientY, start: c, keep: g?.aspect ?? null }
   }
 
+  // Phone editor: sideways swipes on the photo change the strip's value, so the frame body moves only after a short press
+  // (a buzz, and the frame lights up); handles always move at once. A swipe that starts moving first goes to the value.
+  const onBodyDown = (e: React.PointerEvent): void => {
+    if (!swipe || e.pointerType !== 'touch') return onDown('move')(e)
+    const p = { mode: 'move' as const, x: e.clientX, y: e.clientY, id: e.pointerId, timer: 0 }
+    p.timer = window.setTimeout(() => {
+      pend.current = null
+      frame.current?.setPointerCapture(p.id)
+      frame.current?.classList.add('held')
+      navigator.vibrate?.(12)
+      drag.current = { mode: p.mode, x: p.x, y: p.y, start: c, keep: g?.aspect ?? null }
+    }, 300)
+    pend.current = p
+  }
+
   const onMove = (e: React.PointerEvent): void => {
+    const q = pend.current
+    if (q && Math.hypot(e.clientX - q.x, e.clientY - q.y) > 10) (clearTimeout(q.timer), (pend.current = null))
     const d = drag.current
     if (!d || !dw) return
+    if (swipe) e.stopPropagation() // a held frame move is not a value swipe
     const k = zoom || 1
     const dx = (e.clientX - d.x) / (dw * k), dy = (e.clientY - d.y) / (dh * k)
     const s = d.start
@@ -188,11 +423,14 @@ export function CropOverlay({ w, h, recipe, update, zoom }: Common & { zoom: num
         r = { x: Math.min(1 - nw, Math.max(0, nx)), y: Math.min(1 - nh, Math.max(0, ny)), w: nw, h: nh }
       }
     }
-    const fitted = fitCrop(g, w, h, r)
+    const fitted = fitCrop(g, w, h, r, recipe.lens)
     update((rc) => setGeo(rc, { ...(rc.geometry ?? {}), crop: fitted }))
   }
 
   const onUp = (e: React.PointerEvent): void => {
+    if (pend.current) (clearTimeout(pend.current.timer), (pend.current = null))
+    if (drag.current && swipe) e.stopPropagation()
+    frame.current?.classList.remove('held')
     drag.current = null
     ;(e.currentTarget as Element).releasePointerCapture?.(e.pointerId)
   }
@@ -202,13 +440,16 @@ export function CropOverlay({ w, h, recipe, update, zoom }: Common & { zoom: num
 
   return (
     // Presses on the shade don't start the stage's press-to-compare.
-    <div ref={box} className="cr-overlay" onPointerDown={(e) => e.button === 0 && e.stopPropagation()} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+    // (phone editor: touches pass through to the photo's swipes, except those on the handles, or held on the frame)
+    <div ref={box} className="cr-overlay" onPointerDown={(e) => e.button === 0 && !swipe && e.stopPropagation()} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       {dw > 0 && (
         <>
           <svg className="cr-shade" width={size.cw} height={size.ch} aria-hidden>
             <path fillRule="evenodd" d={`M${ox},${oy}h${dw}v${dh}h${-dw}z M${L},${T}v${H}h${W}v${-H}z`} />
           </svg>
-          <div className="cr-frame" style={{ left: L, top: T, width: W, height: H }} onPointerDown={onDown('move')}>
+          {/* a fine grid over the whole frame, shown by Crop.css while a perspective slider is held */}
+          <div className={`cr-grid ${grid ? 'on' : ''}`} style={{ left: ox, top: oy, width: dw, height: dh }} />
+          <div ref={frame} className="cr-frame" style={{ left: L, top: T, width: W, height: H }} onPointerDown={onBodyDown}>
             <i className="cr-third v1" />
             <i className="cr-third v2" />
             <i className="cr-third h1" />

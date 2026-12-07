@@ -3,7 +3,9 @@ import { Eye, type EyeState } from './Eye'
 /** A centre-zero slider row: label, value, coloured or filled track. Double-click resets to `reset` (0). */
 export function Slider({ label, value, min = -100, max = 100, step = 1, fmt, track, reset = 0, onChange, eye }: { label: string; value: number; min?: number; max?: number; step?: number; fmt?: (v: number) => string; track?: string; reset?: number; onChange: (v: number) => void; eye?: EyeState }) {
   const pct = ((value - min) / (max - min)) * 100
-  const zero = ((Math.min(max, Math.max(min, 0)) - min) / (max - min)) * 100
+  // the fill starts at 0, or at the reset value when 0 is off the scale (Scale 50-150 % fills from 100 %)
+  const origin = min > 0 || max < 0 ? reset : 0
+  const zero = ((Math.min(max, Math.max(min, origin)) - min) / (max - min)) * 100
   const fill = track ? undefined : `linear-gradient(90deg, transparent ${Math.min(pct, zero)}%, var(--accent) ${Math.min(pct, zero)}%, var(--accent) ${Math.max(pct, zero)}%, transparent ${Math.max(pct, zero)}%)`
   return (
     <label className={`ep-slider ${value !== reset ? 'changed' : ''}`} onDoubleClick={() => onChange(reset)} title="Double-click to reset">

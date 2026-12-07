@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cropForAspect, fitCrop, geoView, isIdentity, mirror, orientedSize, straighten, turn, vignetteMap } from './geometry'
+import { apply3, cropForAspect, fitCrop, geoView, inv3, setPersp, isIdentity, mirror, orientedSize, straighten, turn, vignetteMap } from './geometry'
 import type { Geometry } from './grade'
 
 /** Source position of an output point (u, v), via the GPU matrix. */
@@ -181,5 +181,84 @@ describe('fitCrop / cropForAspect / straighten', () => {
     const back = straighten(tilted, 300, 200, 0)
     expect(back?.angle).toBeUndefined()
     expect(back!.crop!.w).toBeCloseTo(0.5, 2)
+  })
+})
+
+describe('perspective', () => {
+  const P: Geometry = { persp: { v: 40, h: -25, rot: 3, asp: 20, sc: 110 }, angle: 4, rot: 1 }
+  // column-major GPU mat3 -> the row-major one apply3 / inv3 take
+  const rowMajor = (m: Float32Array): number[] => [m[0]!, m[3]!, m[6]!, m[1]!, m[4]!, m[7]!, m[2]!, m[5]!, m[8]!]
+
+  it('an absent or all-neutral persp gives exactly todays matrices', () => {
+    const base: Geometry = { rot: 1, angle: 7, crop: { x: 0.1, y: 0.1, w: 0.5, h: 0.6 }, flipH: true }
+    const a = geoView(base, 300, 200)!.m
+    const b = geoView({ ...base, persp: { v: 0, sc: 100 } }, 300, 200)!.m
+    expect([...b]).toEqual([...a])
+    expect(a[2]).toBe(0)
+    expect(a[5]).toBe(0)
+    expect(a[8]).toBe(1)
+    expect(isIdentity({ persp: { sc: 100 } })).toBe(true)
+    expect(isIdentity({ persp: { v: 1 } })).toBe(false)
+  })
+
+  it('the homography round-trips through its inverse', () => {
+    const m = rowMajor(geoView(P, 300, 200)!.m)
+    const inv = inv3(m)!
+    for (const [u, v] of [[0, 0], [1, 0], [0.3, 0.8], [1, 1]] as const) {
+      const [sx, sy] = apply3(m, u, v)
+      const [bu, bv] = apply3(inv, sx, sy)
+      expect(bu).toBeCloseTo(u, 6)
+      expect(bv).toBeCloseTo(v, 6)
+    }
+  })
+
+  it('apply3 matches the shader divide-by-z', () => {
+    const gm = geoView({ persp: { v: 60 } }, 300, 200)!.m
+    const [u, v] = [0.2, 0.9]
+    const z = gm[2]! * u + gm[5]! * v + gm[8]!
+    const want: [number, number] = [(gm[0]! * u + gm[3]! * v + gm[6]!) / z, (gm[1]! * u + gm[4]! * v + gm[7]!) / z]
+    close(apply3(rowMajor(gm), u, v), want)
+    expect(z).not.toBe(1) // really projective
+  })
+
+  it('fitCrop with a tilt keeps all four corners inside the photo', () => {
+    const g: Geometry = { persp: { v: 70, h: 30, rot: 5 } }
+    const r = fitCrop(g, 300, 200, { x: 0, y: 0, w: 1, h: 1 })
+    expect(r.w).toBeLessThan(1)
+    const m = rowMajor(geoView({ ...g, crop: r }, 300, 200)!.m)
+    for (const [u, v] of [[0, 0], [1, 0], [0, 1], [1, 1]] as const) {
+      const [sx, sy] = apply3(m, u, v)
+      expect(sx).toBeGreaterThanOrEqual(-1e-6)
+      expect(sx).toBeLessThanOrEqual(1 + 1e-6)
+      expect(sy).toBeGreaterThanOrEqual(-1e-6)
+      expect(sy).toBeLessThanOrEqual(1 + 1e-6)
+    }
+  })
+
+  it('setPersp constrains by default and leaves the crop alone when Constrain is off', () => {
+    const on = setPersp(undefined, 300, 200, { v: 80 })!
+    expect(on.crop!.w).toBeLessThan(1)
+    const off = setPersp({ constrain: false }, 300, 200, { v: 80 })!
+    expect(off.crop).toBeUndefined()
+    expect(setPersp(undefined, 300, 200, { v: 500 })!.persp!.v).toBe(100)
+    expect(setPersp(on, 300, 200, { v: 0 })?.persp).toBeUndefined()
+  })
+
+  it('turning keeps the picture: the turned geometry samples the same source point at the turned output point', () => {
+    const g: Geometry = { persp: { v: 40, h: -25, rot: 3, asp: 20 }, angle: 4 }
+    const t = turn(g, 1)!
+    const a = rowMajor(geoView(g, 200, 200)!.m), b = rowMajor(geoView(t, 200, 200)!.m)
+    for (const [x, y] of [[0.2, 0.3], [0.7, 0.9]] as const) close(apply3(b, 1 - y, x), apply3(a, x, y))
+    const f = mirror(g, 'h')!
+    const c = rowMajor(geoView(f, 200, 200)!.m)
+    for (const [x, y] of [[0.2, 0.3], [0.7, 0.9]] as const) close(apply3(c, 1 - x, y), apply3(a, x, y))
+  })
+
+  it('vignetteMap source mode is the inverse of the view, with the crop undone', () => {
+    const g: Geometry = { persp: { v: 30 } }
+    const vm = rowMajor(vignetteMap(g, 300, 200, 'source')!)
+    const gv = rowMajor(geoView(g, 300, 200)!.m)
+    const [sx, sy] = apply3(gv, 0.3, 0.6)
+    close(apply3(vm, sx, sy), [0.3, 0.6])
   })
 })

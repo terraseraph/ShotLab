@@ -1,7 +1,7 @@
-import { encodePixels, type EncodeJob, type Encoder } from './encode'
+import { encodePixels, type EncodeJob, type Encoded } from './encode'
 
 export type EncodeRequest = EncodeJob & { id: number }
-export type EncodeResponse = { id: number; ok: true; blob: Blob; encoder: Encoder } | { id: number; ok: false; error: string }
+export type EncodeResponse = ({ id: number; ok: true } & Encoded) | { id: number; ok: false; error: string }
 
 self.onmessage = (e: MessageEvent<EncodeRequest>) => {
   const { id, ...job } = e.data

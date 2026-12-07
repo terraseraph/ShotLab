@@ -8,6 +8,10 @@ By Benoit Brummer (UCLouvain). Licensed under CC BY 4.0: https://creativecommons
 Source: https://github.com/trougnouf/rawnind_jddc. Converted to ONNX (weights unchanged) and mirrored by RAWmakase.
 Paper: Benoit Brummer and Christophe De Vleeschouwer, "Joint Denoising, Demosaicing, and Compression", arXiv:2501.08924.
 ====================================================================================================
+SlimSAM-77 models (vision encoder and prompt-encoder / mask-decoder, 8-bit), used by Select object. Downloaded on first use, not bundled.
+By Zigeng Chen et al. (NUS). Licensed under Apache-2.0: https://github.com/czg1225/SlimSAM/blob/master/LICENSE
+Source: https://huggingface.co/Xenova/slimsam-77-uniform (ONNX export by Xenova). Paper: arXiv:2312.05284.
+====================================================================================================
 adler2 2.0.1 (Rust crate, in the RAW decoder) — 0BSD OR MIT OR Apache-2.0
 https://github.com/oyvindln/adler2
 

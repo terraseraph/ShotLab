@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import type { Recipe } from '@shared/grade'
 import { Slider } from './Slider'
 import * as ai from '../../lab/ai/ai'
+import { cacheSize, clearAiCache } from '../../lab/ai/cache'
 import { CREDIT, MODEL } from '../../lab/ai/model'
 import { aiFits, aiKey, aiSupported } from '../../lab/decode'
 
@@ -140,7 +141,13 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
   const [supported, setSupported] = useState<boolean | null>(null)
   const [asking, setAsking] = useState(false)
   const [fit, setFit] = useState<{ fits: boolean; needed: number; budget: number } | null>(null)
+  // The saved AI results (shared by all photos): their size, and the clear button's two steps (ask, then done).
+  const [cacheBytes, setCacheBytes] = useState<number | null>(null)
+  const [clearing, setClearing] = useState<'ask' | 'done' | null>(null)
   useEffect(() => ai.subscribe(() => bump((n) => n + 1)), [])
+  useEffect(() => {
+    void cacheSize().then(setCacheBytes)
+  }, [shotId])
   useEffect(() => {
     let live = true
     setSupported(null)
@@ -168,6 +175,13 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
     if (on) return disable()
     if (model.cached) return enable()
     setAsking(true)
+  }
+  // Empty the saved results and the in-memory copies, so no photo keeps showing a cached result.
+  const clearCache = async (): Promise<void> => {
+    await clearAiCache()
+    ai.forgetResults()
+    setCacheBytes(await cacheSize())
+    setClearing('done')
   }
   const download = async (): Promise<void> => {
     try {
@@ -251,6 +265,22 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
           {!compact && <p className="ad-note">Manual noise reduction is set to 0 while this is on; the preview shows the AI result once it's ready.</p>}
         </>
       )}
+
+      {/* Clear the saved AI results (all photos). Two clicks: asks first, since the next denoise runs the model again. */}
+      <div className="ad-clear-row">
+        {clearing === 'ask' ? (
+          <>
+            <span className="ad-note">Clear every saved AI result?</span>
+            <button className="ad-clear" onClick={() => void clearCache()}>Yes</button>
+            <button className="ad-clear" onClick={() => setClearing(null)}>No</button>
+          </>
+        ) : (
+          <button className="ad-clear" onClick={() => setClearing('ask')} disabled={cacheBytes === 0}>
+            Clear AI cache{cacheBytes ? ` (${mb(cacheBytes)})` : ''}
+          </button>
+        )}
+        {clearing === 'done' && <span className="ad-note">Cleared.</span>}
+      </div>
 
       <p className="ad-credit">
         RawNIND by Benoit Brummer (UCLouvain),{' '}

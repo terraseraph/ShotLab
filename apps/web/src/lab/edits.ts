@@ -1,4 +1,4 @@
-import { sanitize, type Recipe, type RecipeMeta } from '@shotlab/grade'
+import { hasEdits, HEADROOM, sanitize, type Recipe, type RecipeMeta } from '@shotlab/grade'
 import type { Sidecar, SidecarVersion } from '@shotlab/sources'
 import { idb } from './idb'
 import { entry, source } from './library'
@@ -13,7 +13,18 @@ export const WRITER = `shotlab/${__APP_VERSION__} ${window.desktop ? 'desktop' :
 const cache = new Map<number, Sidecar>()
 const writing = new Map<number, Promise<void>>()
 
-const isEdited = (r: Recipe): boolean => Object.keys(r).some((k) => k !== 'reason')
+const isEdited = hasEdits
+
+/** Whether any version carries edits made before the headroom pipeline (no `pipeline` stamp): the photo then keeps its old look. */
+const legacy = (sc: Sidecar): boolean => sc.versions.some((v) => isEdited(v.recipe as Recipe) && (v.recipe as Recipe).pipeline !== 2)
+
+/**
+ * The highlight headroom to develop a photo at: HEADROOM for a RAW with no pre-headroom edits, else 1. It is the photo's
+ * (not a version's, look's or preset's), so the working image, preview, detail and export always agree.
+ */
+export async function headroomOf(id: number): Promise<number> {
+  return entry(id).photo.kind === 'raw' && !legacy(await load(id)) ? HEADROOM : 1
+}
 
 /** Key for sidecars kept in this browser (sources that can't be written to): the file's identity, not its id. */
 function localKey(id: number): string {
@@ -108,6 +119,10 @@ export async function get(id: number): Promise<GradeState> {
 export async function set(id: number, recipe: unknown, meta: Omit<RecipeMeta, 'at'>): Promise<GradeState> {
   const sc = await load(id)
   const rc = sanitize(recipe)
+  // The stamp belongs to the photo: whatever the incoming recipe says (a paste, a preset, an AI answer), a RAW's first
+  // edit on this build gets it and a RAW with older edits does not.
+  delete rc.pipeline
+  if (entry(id).photo.kind === 'raw' && isEdited(rc) && !legacy(sc)) rc.pipeline = 2
   const v = active(sc)
   const nv: SidecarVersion = { ...v, recipe: rc, meta: isEdited(rc) ? { ...meta, at: Date.now() } : undefined }
   const next = { ...sc, versions: sc.versions.map((x) => (x.id === v.id ? nv : x)) }

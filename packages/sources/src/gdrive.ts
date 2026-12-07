@@ -271,8 +271,8 @@ export class GoogleDriveSource implements PhotoSource {
     this.editsIndex.delete(parent) // re-read on the next lookup (it may have just been created)
   }
 
-  async saveCopy(photo: PhotoEntry, fileName: string, data: Blob): Promise<void> {
-    if (this.picked) return download(data, fileName)
+  async saveCopy(photo: PhotoEntry, fileName: string, data: Blob): Promise<void | 'downloaded'> {
+    if (this.picked) return download(data, fileName), 'downloaded'
     const out = (await this.subfolder(this.parentOf(photo), EDITED_DIR, true))!
     await this.put(out, fileName, data)
   }

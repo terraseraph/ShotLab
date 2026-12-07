@@ -2,7 +2,15 @@
 // Runs native/shotlab-raw (RAWmakase's decoders + a linear develop, compiled to WebAssembly) off the main thread.
 // One file is kept open, so a half-size develop followed by a full-size one decodes the sensor data once.
 
-export type RawJob = { op: 'info'; key: string; file: Blob } | { op: 'preview'; key: string; file: Blob } | { op: 'develop'; key: string; file: Blob; half: boolean; recover?: boolean }
+export type RawJob = { op: 'info'; key: string; file: Blob } | { op: 'preview'; key: string; file: Blob } | { op: 'develop'; key: string; file: Blob; half: boolean; recover?: boolean; headroom?: boolean }
+  | { op: 'region'; key: string; file: Blob; rect: RawRect; recover?: boolean; headroom?: boolean }
+/** A region of the oriented full-size image, in its pixels. */
+export interface RawRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
 export type RawRequest = RawJob & { id: number }
 
 export interface RawInfo {
@@ -32,7 +40,10 @@ interface Exports {
   info(): number
   preview(): number
   develop(half: number): number
+  develop_region(x: number, y: number, w: number, h: number): number
   set_recover(on: number): void
+  set_headroom(on: number): void
+  set_space(space: number): void
   out_ptr(): number
   out_len(): number
   out_w(): number
@@ -82,7 +93,18 @@ self.onmessage = async (e: MessageEvent<RawRequest>) => {
       ;(self as unknown as Worker).postMessage({ id: req.id, ok: true, jpeg } satisfies RawResponse, [jpeg])
     } else if (req.op === 'develop') {
       x.set_recover(req.recover === false ? 0 : 1)
+      x.set_headroom(req.headroom ? 1 : 0)
+      x.set_space(req.headroom ? 1 : 0) // headroom and Rec.2020 go together (decode.spaceOf)
       check(x, x.develop(req.half ? 1 : 0))
+      const width = x.out_w(), height = x.out_h()
+      const data = output(x)
+      ;(self as unknown as Worker).postMessage({ id: req.id, ok: true, width, height, data } satisfies RawResponse, [data])
+    } else if (req.op === 'region') {
+      x.set_recover(req.recover === false ? 0 : 1)
+      x.set_headroom(req.headroom ? 1 : 0)
+      x.set_space(req.headroom ? 1 : 0) // headroom and Rec.2020 go together (decode.spaceOf)
+      const { x: rx, y: ry, w: rw, h: rh } = req.rect
+      check(x, x.develop_region(Math.round(rx), Math.round(ry), Math.round(rw), Math.round(rh)))
       const width = x.out_w(), height = x.out_h()
       const data = output(x)
       ;(self as unknown as Worker).postMessage({ id: req.id, ok: true, width, height, data } satisfies RawResponse, [data])

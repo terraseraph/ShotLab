@@ -82,3 +82,15 @@ describe('encodeJpeg', () => {
     expect(await size(-5)).toBe(await size(1))
   })
 })
+
+describe('grey JPEG', () => {
+  it('has one component and a shorter header', async () => {
+    const rgb = await bytes(await encodeJpeg(16, 16, solid(16, [90, 90, 90])))
+    const g = await bytes(await encodeJpeg(16, 16, solid(16, [90, 90, 90]), 90, true))
+    expect(g.length).toBeLessThan(rgb.length)
+    let p = 2
+    while (g[p + 1] !== 0xc0) p += 2 + ((g[p + 2]! << 8) | g[p + 3]!)
+    expect(g[p + 9]).toBe(1)
+    expect([g[g.length - 2], g[g.length - 1]]).toEqual([0xff, 0xd9])
+  })
+})

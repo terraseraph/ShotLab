@@ -104,41 +104,59 @@ const allowed = new Set<string>()
 export const allowLarge = (key: string): void => (allowed.add(key), emit())
 export const isAllowed = (key: string): boolean => allowed.has(key)
 
+/** Results, pending jobs and the OPFS cache are kept per photo AND headroom (a result is scaled by it, and a headroom result is Rec.2020: the `w`
+ *  also keeps results cached before wide gamut, which are sRGB, from being read as Rec.2020); states per photo. */
+const rk = (key: string, headroom: number): string => (headroom > 1 ? `${key}#${headroom}w` : key)
+
 export function stateOf(key: string): AiState {
-  return states.get(key) ?? (results.has(key) ? { phase: 'ready', backend: '', ms: 0 } : { phase: 'idle' })
+  return states.get(key) ?? (results.has(key) || results.has(rk(key, 4)) ? { phase: 'ready', backend: '', ms: 0 } : { phase: 'idle' })
 }
 
-export function resultOf(key: string): Linear16 | null {
-  const r = results.get(key)
+export function resultOf(key: string, headroom = 1): Linear16 | null {
+  const k = rk(key, headroom), r = results.get(k)
   if (r) {
-    results.delete(key)
-    results.set(key, r) // most recently used
+    results.delete(k)
+    results.set(k, r) // most recently used
   }
   return r ?? null
 }
 
+/** Drop the results kept in memory (after the OPFS cache is cleared), so no photo still shows a cached result. */
+export function forgetResults(): void {
+  results.clear()
+  for (const [k, s] of states) if (s.phase === 'ready') states.delete(k)
+  emit()
+}
+
 let queue: Promise<unknown> = Promise.resolve()
+/** Runs `f` after the AI jobs queued so far (Select object uses it on low-memory devices, so it never overlaps a Denoise run). */
+export function exclusive<T>(f: () => Promise<T>): Promise<T> {
+  const p = queue.then(f, f)
+  queue = p.catch(() => undefined)
+  return p
+}
 
 /** The photo's AI Denoise at full size (linear sRGB, like a full-size develop): cached, else computed. */
-export function denoise(key: string, file: Blob): Promise<Linear16> {
-  const hit = resultOf(key)
+export function denoise(key: string, file: Blob, headroom = 1): Promise<Linear16> {
+  const hit = resultOf(key, headroom), k = rk(key, headroom)
   if (hit) return Promise.resolve(hit)
-  let p = pending.get(key)
+  let p = pending.get(k)
   if (p) return p
   states.set(key, { phase: 'queued' })
   emit()
   const job = async (): Promise<Linear16> => {
     // ShotLab: a result kept in OPFS from an earlier session or photo skips the model
-    const stored = await getCached(key, file)
+    const stored = await getCached(k, file)
     if (stored) {
-      results.set(key, stored)
+      stored.headroom = headroom
+      results.set(k, stored)
       while (results.size > KEEP) results.delete(results.keys().next().value!)
       states.set(key, { phase: 'ready', backend: 'cache', ms: 0 })
       emit()
       return stored
     }
     return new Promise((resolve, reject) =>
-      send({ op: 'run', key, file } as Omit<AiRequest, 'id'> & { op: 'run' }, (m) => {
+      send({ op: 'run', key, file, headroom: headroom > 1 } as Omit<AiRequest, 'id'> & { op: 'run' }, (m) => {
         if (m.kind === 'progress' && m.stage === 'denoise') {
           states.set(key, { phase: 'running', done: m.done, total: m.total })
           emit()
@@ -146,14 +164,14 @@ export function denoise(key: string, file: Blob): Promise<Linear16> {
           model.downloading = m.done / m.total
           emit()
         } else if (m.kind === 'done' && m.data) {
-          const img: Linear16 = { width: m.width!, height: m.height!, raw: true, data: new Uint16Array(m.data) }
-          results.set(key, img)
+          const img: Linear16 = { width: m.width!, height: m.height!, raw: true, data: new Uint16Array(m.data), headroom }
+          results.set(k, img)
           while (results.size > KEEP) results.delete(results.keys().next().value!)
           model.downloading = null
           model.cached = true
           states.set(key, { phase: 'ready', backend: m.backend ?? '', ms: m.ms ?? 0, peakMB: m.peakMB })
           emit()
-          void putCached(key, file, img)
+          void putCached(k, file, img)
           resolve(img)
         } else if (m.kind === 'error') {
           states.set(key, { phase: 'error', error: m.error })
@@ -165,8 +183,8 @@ export function denoise(key: string, file: Blob): Promise<Linear16> {
   }
   p =queue.then(job, job)
   queue = p.catch(() => undefined)
-  pending.set(key, p)
-  p.finally(() => pending.delete(key)).catch(() => undefined)
+  pending.set(k, p)
+  p.finally(() => pending.delete(k)).catch(() => undefined)
   return p
 }
 
@@ -212,5 +230,5 @@ export function blend(plain: Linear16, ai: Linear16, amount: number, inPlace = f
       out[i + 2] = Math.min(65535, ab * k)
     }
   }
-  return { width: plain.width, height: plain.height, raw: plain.raw, data: out }
+  return { width: plain.width, height: plain.height, raw: plain.raw, data: out, headroom: plain.headroom }
 }

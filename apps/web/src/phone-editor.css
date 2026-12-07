@@ -195,7 +195,9 @@
 .ims::-webkit-scrollbar { display: none; }
 /* only the pills take touches: the gaps and the empty width of the column stay part of the photo (handles under it) */
 .ims { pointer-events: none; }
-.ims-i { pointer-events: auto; }
+/* only the round icon takes touches: the name that opens beside it for a moment must not eat a swipe that starts over it */
+.ims-i { pointer-events: none; }
+.ims-i .ic { pointer-events: auto; }
 .ims-i { position: relative; flex: none; display: flex; align-items: center; height: 40px; border-radius: 20px; background: rgba(14, 14, 16, 0.84); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: background 0.2s, border-color 0.2s, opacity 0.25s; }
 .ims.left .ims-i { flex-direction: row-reverse; }
 .ims-i .ic { width: 38px; height: 38px; display: grid; place-items: center; flex: none; }
@@ -395,6 +397,8 @@
 /* the setting's one-liner sits at the top of the photo, clear of the thumb, the corner slider and the strip's foot */
 .ed.im .imb-desc { position: fixed; top: calc(env(safe-area-inset-top) + 62px); bottom: auto; }
 /* Areas: the switch between editing the whole photo and an area, at the top of the photo */
+/* a sheet (ImDrawer, incl. the pieces and legend ones) covers the photo: the scope pill must not float over its first row */
+.ed:has(.imd) .im-scope { visibility: hidden; }
 .im-scope { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; padding: 3px; border-radius: 999px; background: rgba(10, 10, 12, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08); isolation: isolate; }
 .im-scope button { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: rgba(255, 255, 255, 0.7); font: inherit; font-size: 13px; white-space: nowrap; }
 .im-scope button.on { color: #111; font-weight: 600; }
@@ -402,7 +406,7 @@
 .im-scope button > span:not(.hl), .im-scope b { position: relative; }
 .im-scope b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: rgba(255, 255, 255, 0.16); font-size: 11px; line-height: 18px; text-align: center; }
 .im-scope button.on b { background: rgba(0, 0, 0, 0.18); }
-.ed.im .imb-desc { position: absolute; top: auto; bottom: calc(100% + 14px); z-index: 30; background: rgba(10, 10, 12, 0.9); }
+.ed.im .imb-desc { position: absolute; top: auto; bottom: calc(100% + 64px); z-index: 30; background: rgba(10, 10, 12, 0.9); }
 .ed.im .ed-minimap { top: 52px; }
 .imb-bar button.dis { opacity: 0.28; }
 /* Areas: a swipe anywhere on the photo adjusts; only an area's handles and outline take a touch */
@@ -511,6 +515,7 @@
 .ap-acts { flex-basis: 100%; display: flex; gap: 6px; padding: 0 8px 10px 72px; flex-wrap: wrap; }
 .ap-acts button { height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(255, 255, 255, 0.04); color: var(--text); font: inherit; font-size: 13px; }
 .ap-acts button.bad { color: #ff8a8a; }
+.ap-acts button.on { border-color: var(--accent); color: var(--accent); }
 .ap-acts button:disabled { opacity: 0.4; }
 /* an area's look */
 .al { display: grid; gap: 10px; padding-bottom: 12px; }
@@ -574,6 +579,7 @@
 .im-scope.top .hl { border-radius: 10px; }
 .im-scope.top svg { position: relative; }
 .im-scope.top .t { position: relative; max-width: 38px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.im-scope.top button.more { width: 26px; color: var(--muted); }
 .im-scope.top b { position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 7px; font-size: 9px; line-height: 13px; background: var(--accent); color: #111; }
 .im-scope.top.away { opacity: 0.35; transform: none; pointer-events: none; }
 /* nothing sits over the top of the photo now: the eye's and the picker's labels go back up */
@@ -600,6 +606,15 @@
 .ed.im-clean .ed-top, .ed.im-clean .imb, .ed.im-clean .ims, .ed.im-clean .ims-corner, .ed.im-clean .imc-read, .ed.im-clean .rt-overlay, .ed.im-clean .ed-minimap,
 .ed.im-clean .edit-hist, .ed.im-clean .pin-overlay, .ed.im-clean .edit-showing, .ed.im-clean .im-split-x { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.25s ease; }
 .ed .ed-top, .ed .imb, .ed .ims-corner { transition: opacity 0.25s ease; }
+/* Ghost UI: while two fingers zoom or pan, all the chrome goes fully transparent (and untouchable); it comes back ~200 ms after the lift */
+.ed.im .ed-top, .ed.im .imb, .ed.im .ims, .ed.im .ims-corner, .ed.im .imc-read, .ed.im .im-scope, .ed.im .ed-minimap, .ed.im .edit-hist, .ed.im .mh, .ed.im .im-clipchip, .ed.im .ims-edits { transition: opacity 0.25s ease 0.2s; }
+.ed.im-ghost .ed-top, .ed.im-ghost .imb, .ed.im-ghost .ims, .ed.im-ghost .ims-corner, .ed.im-ghost .imc-read, .ed.im-ghost .im-scope, .ed.im-ghost .ed-minimap, .ed.im-ghost .edit-hist, .ed.im-ghost .mh, .ed.im-ghost .im-clipchip, .ed.im-ghost .ims-edits { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.12s ease; }
+@media (prefers-reduced-motion: reduce) { .ed.im .ed-top, .ed.im .imb, .ed.im .ims, .ed.im .ims-corner, .ed.im .imc-read, .ed.im .im-scope, .ed.im .ed-minimap, .ed.im .edit-hist, .ed.im .mh, .ed.im .im-clipchip, .ed.im .ims-edits { transition: none !important; } }
+/* Crop group: the Crop | Perspective | Lens switch lives in the top bar, centred between the back / undo cluster and Export */
+.ed.mobile.im.im-crseg .ed-top-actions .cr-gseg { margin: 0 auto; flex: 0 1 auto; min-width: 0; }
+.ed.mobile.im.im-crseg .ed-top-actions .cr-gseg button { padding: 0 7px; font-size: 11.5px; }
+.ed.mobile.im.im-crseg .ed-top-actions > .ed-mini:nth-of-type(3), .ed.mobile.im.im-crseg .im-cmp, .ed.mobile.im.im-crseg .ed-dn-wrap { display: none; }
+.ed.mobile.im.im-crseg .ed-export-wrap { margin-left: 0; }
 .im-clean-x { position: fixed; inset: 0; z-index: 90; background: transparent; border: 0; padding: 0; }
 /* clipping: a note while a tone setting blows out or crushes the photo, or the stripes' legend */
 .im-clipchip { position: absolute; left: 10px; bottom: 10px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: calc(100% - 170px); padding: 6px 10px; border-radius: 12px; background: rgba(10, 10, 12, 0.85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid var(--line-2); color: var(--text); font-size: 11.5px; line-height: 1.3; }
@@ -640,3 +655,192 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .ar-tools .mt-tool.mt-stack { height: 48px; flex-direction: column; justify-content: center; gap: 3px; }
 .ar-modes { display: flex; gap: 6px; }
 .ar-modes .mt-tool { height: 30px; padding: 0 12px; border-radius: 15px; }
+
+/* Mask combine modes and range masks: a segmented Add / Subtract / Intersect per piece (desktop), the colour swatch on the Range tab */
+.ar-modes.ar-range { flex-wrap: wrap; }
+.ar-comb { display: grid; gap: 6px; }
+.ar-comb-r { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-2); min-width: 0; }
+.ar-comb-r > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-comb-r .seg button { padding: 0 8px; font-size: 11.5px; }
+.rg-sw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255, 255, 255, 0.5); display: inline-block; }
+.imb-rt-comb .mt-tool b { font-weight: 700; }
+/* Select object: its inside (green) and outside (red) points, its box, and the download card */
+.rt-obj .ob-in, .rt-obj .ob-out { stroke: #fff; stroke-width: 2; vector-effect: non-scaling-stroke; pointer-events: none; }
+.rt-obj .ob-in { fill: #3fb950; }
+.rt-obj .ob-out { fill: #f85149; }
+.rt-obj .ob-box, .ob-box.live { fill: rgba(255, 255, 255, 0.06); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; pointer-events: none; }
+.obj-card { margin: 4px 8px 0; }
+.obj-note { margin: 2px 12px 0; min-height: 0; }
+
+/* Tap tool: the Colour | Object switch reads as one joined control, apart from the combine chips */
+.mt-seg { display: inline-flex; flex: none; }
+.mt-seg .mt-tool.mt-mode { border-radius: 0; }
+.mt-seg .mt-tool.mt-mode:first-child { border-radius: 14px 0 0 14px; }
+.mt-seg .mt-tool.mt-mode:last-child { border-radius: 0 14px 14px 0; border-left: 1px solid var(--line-2); }
+.mt-seg + .mt-tool { margin-left: 4px; }
+
+/* Tap tool: the Colour | Object switch reads as one joined control, apart from the combine chips */
+.mt-seg { display: inline-flex; flex: none; }
+.mt-seg .mt-tool.mt-mode { border-radius: 0; }
+.mt-seg .mt-tool.mt-mode:first-child { border-radius: 14px 0 0 14px; }
+.mt-seg .mt-tool.mt-mode:last-child { border-radius: 0 14px 14px 0; border-left: 1px solid var(--line-2); }
+.mt-seg + .mt-tool { margin-left: 4px; }
+
+/* Crop group (new phone editor): the Crop | Perspective | Lens switch at the top of the setting strip */
+.cr-gseg { pointer-events: auto; flex: none; display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: rgba(14, 14, 16, 0.86); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.ims.left .cr-gseg { align-self: flex-start; }
+.cr-gseg button { position: relative; height: 28px; padding: 0 9px; border-radius: 11px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.cr-gseg button.on { background: var(--panel-2); color: var(--text); }
+.cr-gseg .dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.cr-grid.on { opacity: 1; }
+.cr-frame.held { box-shadow: 0 0 0 2px var(--accent); }
+
+/* ---- Areas / mask mode: hint pill, tool row, context line, pieces, parts, new area grid, object marks, radial handles ---- */
+:root { --m-add: #3ecf7a; --m-sub: #ff5a5f; --m-int: #6aa8ff; --m-spring: cubic-bezier(0.2, 1.25, 0.35, 1); --m-ease: cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* the one-line hint at the top of the photo (tool icon + "Tool what it does"), the colour swatch and the legend button */
+.mh { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 6; max-width: calc(100% - 20px); width: max-content; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 6px 0 12px; border-radius: 18px; background: rgba(16, 16, 16, 0.84); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid color-mix(in srgb, var(--c, #f2b134) 45%, transparent); white-space: nowrap; font-size: 13px; color: #e8e8e8; }
+.mh-ic { position: relative; flex: none; display: grid; place-items: center; color: var(--c, #f2b134); }
+.mh-ic svg + svg { position: absolute; top: -3px; right: -5px; }
+.mh-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mh-t b { color: var(--c, #f2b134); font-weight: 600; margin-right: 2px; }
+.mh-sw { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); padding: 0; transition: transform 0.25s var(--m-spring); }
+.mh-sw:active { transform: scale(0.88); }
+.mh-i { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; font: italic 600 13px Georgia, serif; color: #111; background: #d9d9d9; padding: 0; }
+.mh.inline { position: static; transform: none; max-width: 100%; width: auto; margin: 0 0 6px; }
+.mh-think { position: absolute; left: 50%; bottom: 58px; transform: translateX(-50%); z-index: 6; font-size: 12px; color: #ddd; padding: 6px 12px; border-radius: 14px; background: rgba(16, 16, 16, 0.82); display: flex; gap: 8px; align-items: center; white-space: nowrap; pointer-events: none; }
+.mh-think i { width: 12px; height: 12px; border-radius: 6px; border: 2px solid #555; border-top-color: var(--accent); animation: m-spin 0.8s linear infinite; }
+@keyframes m-spin { to { transform: rotate(360deg); } }
+.mlegend { display: grid; gap: 8px; padding-top: 2px; }
+.mlegend .row { display: grid; grid-template-columns: 30px 1fr; gap: 10px; align-items: center; font-size: 13.5px; line-height: 1.35; color: #d6d6d6; }
+.mlegend .g { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; background: var(--panel-3); font-weight: 700; font-size: 17px; }
+.mlegend b { color: #fff; font-weight: 600; }
+/* one tool row: icon over label, scrolls sideways when it doesn't fit */
+.imb-rt-row.imb-rt-main { padding: 0 10px; }
+.mtools { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: 1 1 auto; min-width: 0; -webkit-overflow-scrolling: touch; }
+.mtools::-webkit-scrollbar { display: none; }
+.imb-rt-row .mtools .mt-tool.mt-stack { flex: 1 0 52px; min-width: 52px; max-width: 70px; height: 52px; border-radius: 14px; gap: 3px; font-size: 11px; transition: transform 0.2s var(--m-spring), border-color 0.2s, background 0.2s; }
+.mt-tool.mt-stack:active { transform: scale(0.94); }
+/* the context line: the + Add | − Take away switch, and what Smart keeps to */
+.imb-rt-row.imb-rt-sub { align-items: center; min-height: 36px; gap: 6px; }
+.mseg { background: var(--panel-2); border-radius: 12px; padding: 2px; display: inline-flex; flex: none; }
+.imb-rt-row .mseg .mt-tool.mt-mode, .ar-modes .mseg .mt-tool.mt-mode { height: 30px; padding: 0 10px; border-radius: 10px !important; border: 0 !important; background: transparent; font-size: 12.5px; gap: 5px; }
+.imb-rt-row .mseg .mt-tool.mt-mode.on, .ar-modes .mseg .mt-tool.mt-mode.on { background: var(--panel-3); color: #fff; }
+.mseg.pm .mt-mode:first-child.on { color: var(--m-add); }
+.mseg.pm .mt-mode:last-child.on { color: var(--m-sub); }
+/* Parts: round icon buttons, a colour each */
+.mparts { flex: 1 1 auto; min-width: 0; display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.mparts .part { height: 66px; border-radius: 16px; background: var(--panel-2); border: 1.5px solid #262626; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 11px; color: #cfcfcf; padding: 0; transition: transform 0.25s var(--m-spring), border-color 0.2s, background 0.2s; }
+.mparts .part:active { transform: scale(0.94); }
+.mparts .bub { width: 30px; height: 30px; border-radius: 15px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--c); transition: background 0.2s, color 0.2s; }
+.mparts .part.on { border-color: var(--c); background: color-mix(in srgb, var(--c) 12%, var(--panel-2)); color: #fff; }
+.mparts .part.on .bub { background: var(--c); color: #141414; }
+.mparts .part:disabled { opacity: 0.4; }
+.ar .mparts { grid-template-columns: repeat(4, 1fr); }
+.ar-mask .mtools { display: grid; grid-template-columns: repeat(4, 1fr); overflow: visible; }
+.ar-mask .mtools .mt-tool.mt-stack { max-width: none; min-width: 0; }
+/* New area: a 3 x 3 grid that fits the half-height sheet without scrolling */
+.na { gap: 6px; padding-bottom: 4px; }
+.na-say { height: 20px; margin: 0; font-size: 13px; color: #cfcfcf; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: m-swap 0.3s var(--m-ease); }
+.na-say b { color: var(--accent); font-weight: 600; }
+@keyframes m-swap { from { opacity: 0; transform: translateY(5px); } }
+.na-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.na .ap-tile { min-height: 0; height: 70px; padding: 0; justify-items: center; align-content: center; gap: 5px; border-radius: 16px; border: 1px solid #262626; background: var(--panel-2); font-size: 12.5px; color: #ddd; transition: transform 0.25s var(--m-spring), border-color 0.2s, background 0.2s; }
+.na .ap-tile:first-child { border-color: #262626; background: var(--panel-2); }
+.na .ap-tile.on { border-color: var(--accent); background: rgba(242, 177, 52, 0.08); transform: scale(1.03); }
+.na .ap-tile .bub { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; }
+.na-go { height: 40px; border-radius: 13px; background: var(--accent); color: #1a1205; font-weight: 650; font-size: 14px; border: 0; margin-top: 2px; }
+/* Select object: green + and red − markers, nothing else on the photo until a box is dragged */
+.rt-obj .ob-pt { pointer-events: none; animation: m-pop 0.45s var(--m-spring) both; transform-box: view-box; }
+.rt-obj .ob-pt circle { stroke: #fff; stroke-width: 2.5; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5)); }
+.rt-obj .ob-pt.in circle { fill: var(--m-add); }
+.rt-obj .ob-pt.out circle { fill: var(--m-sub); }
+.rt-obj .ob-pt .ob-ring { display: none; fill: none; stroke: #fff; stroke-width: 2; }
+.rt-obj .ob-pt.wait .ob-ring { display: block; transform-box: fill-box; transform-origin: center; animation: ob-ring 1s ease-out infinite; }
+@keyframes ob-ring { from { transform: scale(1); opacity: 0.9; } to { transform: scale(3); opacity: 0; } }
+.rt-obj .ob-pt path { stroke: #fff; stroke-width: 2.6; stroke-linecap: round; fill: none; }
+@keyframes m-pop { from { opacity: 0; } }
+/* radial handles: small and coloured at rest, springing up under a finger with an icon and a name above */
+.rt-overlay .hd.rh .rh-b { transition: transform 0.35s var(--m-spring); transform-box: view-box; transform-origin: 0 0; pointer-events: none; }
+.rt-overlay .hd.rh .rh-dot { fill: var(--c); stroke: #fff; stroke-width: 2; vector-effect: none; cursor: grab; }
+.rt-overlay .hd.rh .rh-ic path { fill: none; stroke: #141414; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.rt-overlay .hd.rh .rh-lb { opacity: 0; transform: translateY(8px) scale(0.7); transform-box: fill-box; transform-origin: 50% 100%; transition: opacity 0.2s, transform 0.3s var(--m-spring); }
+.rt-overlay .hd.rh .rh-lb rect { fill: var(--c); }
+.rt-overlay .hd.rh .rh-lb text { fill: #141414; font: 600 12px system-ui, sans-serif; }
+.rt-overlay .hd.rh.big .rh-lb { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mh-sw, .mh-think i, .mparts .part, .mt-tool.mt-stack, .na .ap-tile, .na-say, .rt-obj .ob-pt, .rt-overlay .hd.rh .rh-b, .rt-overlay .hd.rh .rh-lb { animation: none !important; transition: none !important; }
+}
+.ar-mask .mtools .mt-tool.mt-stack { flex-direction: column; justify-content: center; height: 48px; padding: 0 2px; gap: 3px; font-size: 11px; }
+
+/* ---- Layers: the area's name and a chip per piece at the top of the photo, "Add a piece with", the Layers sheet, + New area ---- */
+.mtop { position: absolute; left: 10px; right: 10px; top: 10px; z-index: 6; display: flex; align-items: center; gap: 6px; pointer-events: none; }
+.mtop > * { pointer-events: auto; }
+.mtop-name { flex: none; max-width: 100%; height: 32px; padding: 0 12px 0 10px; border-radius: 16px; background: rgba(16, 16, 16, 0.85); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(242, 177, 52, 0.45); font-size: 13px; font-weight: 600; color: #f3f3f3; display: flex; align-items: center; gap: 7px; }
+.mtop-name i { flex: none; width: 10px; height: 10px; border-radius: 5px; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.5); }
+.mtop-name span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mtop-name:disabled { opacity: 1; }
+.mtop-name { border-color: #3a3a3a; }
+.mtop-ops { display: flex; gap: 2px; font-style: normal; flex: none; }
+.mtop-ops b { width: 14px; height: 14px; border-radius: 7px; display: grid; place-items: center; font-size: 10px; font-weight: 800; color: #111; line-height: 1; }
+.mtop-ops b.off { opacity: 0.4; }
+.mtop-name.pulse { animation: m-pulse 0.7s ease 2; }
+@keyframes m-pulse { 50% { box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.25); border-color: #fff; } }
+.mtop-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; min-width: 0; padding: 4px; margin: -4px; }
+.mtop-chips::-webkit-scrollbar { display: none; }
+.mpc { flex: none; height: 32px; padding: 0 10px 0 4px; border-radius: 16px; background: rgba(16, 16, 16, 0.85); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #2e2e2e; display: flex; align-items: center; gap: 5px; font-size: 12.5px; color: #eee; white-space: nowrap; animation: m-chip 0.5s var(--m-spring) both; }
+.mpc .op { width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; font-size: 15px; color: #111; }
+.mpc .ic { display: grid; place-items: center; }
+.mpc.new { border-color: #fff; box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.15); }
+.mpc.off { opacity: 0.45; }
+@keyframes m-chip { from { opacity: 0; transform: translateY(-8px) scale(0.8); } }
+/* the hint pill sits under that row, at the left */
+.mh:not(.inline) { left: 10px; top: 48px; transform: none; max-width: calc(100% - 20px); height: 30px; font-size: 12.5px; }
+.ar-mask .mtop { position: static; margin: 0 0 6px; }
+.mtools-w { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mt-addlab { margin: 0 2px; font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: #8a8a8a; line-height: 12px; }
+/* the Layers sheet: every area, its pieces nested underneath */
+.lyr { display: grid; gap: 10px; padding-top: 2px; }
+.lyr-a { border-radius: 16px; background: var(--panel-2); padding: 4px; border: 1px solid transparent; display: grid; gap: 2px; }
+.lyr-a.cur { border-color: rgba(242, 177, 52, 0.5); }
+.lyr-div { margin: 6px 4px -2px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--faint, #8a8a8a); display: flex; align-items: center; gap: 10px; }
+.lyr-div::after { content: ""; flex: 1; height: 1px; background: rgba(255, 255, 255, 0.08); }
+.lyr-div:first-child { margin-top: 0; }
+.lyr-h, .lyr-p { display: flex; align-items: center; gap: 2px; min-height: 48px; }
+.lyr-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; height: 48px; padding: 0 6px; border-radius: 12px; color: #eee; background: none; border: 0; }
+.lyr-main .dot { width: 12px; height: 12px; border-radius: 6px; flex: none; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35); }
+.lyr-main .nm { min-width: 0; display: grid; font-size: 14px; }
+.lyr-main .nm b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lyr-main .nm small { color: #8d8d8d; font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lyr-ic { flex: none; width: 32px; height: 34px; border-radius: 10px; display: grid; place-items: center; color: #bbb; background: none; border: 0; padding: 0; }
+.lyr-ic.is-off { color: #666; }
+.lyr-ic.bad { color: #ff8a8a; }
+.lyr-a.off .lyr-h .nm { opacity: 0.5; }
+.lyr-ren { flex: 1; padding: 0 6px; }
+.lyr-ren input { width: 100%; height: 36px; border-radius: 10px; border: 1px solid var(--accent); background: #101010; color: #fff; padding: 0 10px; font-size: 14px; }
+.lyr-none { margin: 0 0 4px 16px; font-size: 12px; color: #8d8d8d; }
+.lyr-p { margin-left: 12px; padding-left: 2px; border-left: 2px solid #2a2a2a; }
+.lyr-p.off .lyr-main { opacity: 0.45; }
+.lyr-p .sw { position: relative; flex: none; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center; color: #141414; }
+.lyr-p .sw em { position: absolute; right: -6px; top: -6px; width: 16px; height: 16px; border-radius: 8px; font: 800 11px/16px system-ui, sans-serif; text-align: center; color: #111; font-style: normal; border: 1.5px solid var(--panel-2); }
+.lyr .modes { flex: none; display: flex; padding: 2px; border-radius: 10px; background: #101010; margin: 0 2px; }
+.lyr .modes button { width: 28px; height: 30px; border-radius: 8px; font-size: 15px; color: #8a8a8a; background: transparent; border: 0; padding: 0; }
+.lyr .modes button:disabled { opacity: 0.4; }
+.lyr .modes button.on.add { background: rgba(62, 207, 122, 0.18); color: var(--m-add); }
+.lyr .modes button.on.sub { background: rgba(255, 90, 95, 0.16); color: var(--m-sub); }
+.lyr .modes button.on.int { background: rgba(106, 168, 255, 0.16); color: var(--m-int); }
+/* the bar in area mode: the gap becomes a round amber + with its label */
+.imb-gw.newgap { justify-content: center; }
+.imb-bar .imb-new { flex: none; width: 76px; margin: 0 -18px; color: #fff; }
+.imb-new i { width: 30px; height: 30px; border-radius: 15px; background: var(--accent); color: #1a1205; display: grid; place-items: center; }
+.imb-new .t { font-size: 9.5px; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .mpc { animation: none !important; } }
+/* the hint pill lives in the context row, right of the + Add | − Take away switch (text wraps to two lines, swatch and ⓘ stay) */
+.mh.row { position: static; transform: none; flex: 1 1 0; min-width: 0; max-width: none; width: auto; margin: 0; height: 36px; padding: 0 5px 0 7px; gap: 5px; font-size: 11.5px; white-space: normal; border-radius: 12px; }
+.mh.row .mh-t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 13px; overflow: hidden; }
+.mh.row .mh-sw, .mh.row .mh-i { width: 22px; height: 22px; }
+/* Hand: the picked marker */
+.rt-obj .ob-pt.sel circle:not(.ob-ring) { stroke: #ffd24a; stroke-width: 4; }
+.rt-radial.picked .ring, .rt-grad.picked .gc { stroke: #ffd24a; stroke-width: 3; }
+.rt-overlay.hand .hd { cursor: grab; }
+.imb-rt-row.imb-rt-sub:has(.mh.row) { flex-wrap: wrap; row-gap: 4px; }
+.imb-rt-sub .mh.row { flex: 1 1 150px; }

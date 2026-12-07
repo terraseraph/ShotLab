@@ -37,6 +37,12 @@ files are marked `ShotLab`.
 - [x] Sharpen, clarity, glow, vignette (amount/midpoint/feather), tonal focus
 - [x] **New: crop, straighten, rotate, flip** (Crop tool; `geometry` in the recipe, applied in the final shader pass;
       aspect presets, rule-of-thirds frame, crop kept clear of the corners a straighten opens up)
+- [x] **Manual lens corrections** (Crop tool > Lens; `lens` in the recipe: distortion, vignetting, red/cyan and blue/yellow
+      fringe). Distortion is a radial resample at the end of the output-to-source chain, vignetting a linear-light gain
+      and fringe a per-channel scale where the grade pass reads the source; areas, spots and strokes stay in uncorrected
+      source coordinates.
+- [ ] Lens profiles (Lensfun) for one-click corrections, and auto-upright. Lensfun's data is CC-BY-SA 3.0: check the licence
+      (share-alike) before bundling any of it with the app.
 - [x] Before/after, zoom + minimap, histogram, filmstrip (with Picks / Edited filters and multi-select), undo/redo,
       keyboard shortcuts (← → between photos, P / X / U flags), copy/paste recipe
 - [x] Looks (about 30 built in) with Strength, tones and Colour pop; saved presets (IndexedDB); Auto (quick fix)
@@ -54,7 +60,7 @@ Still open from phase 1:
 - [x] Encode in a worker (`lab/encode-worker.ts`, one shared worker; the GPU render stays on the main thread and hands the
       pixels over). Falls back to the page if a module worker can't start
 - [ ] The Local tool shows the uncropped photo (its overlays work in the photo's own coordinates); split compare ignores the crop
-- [ ] Pick / reject flags are kept for the session only (XMP in phase 5)
+- [x] Pick / reject flags and star ratings persist (browser storage, plus `<photo>.xmp` in writable folders)
 
 ## Phase 2: RAW in the browser, and tiled export
 
@@ -102,8 +108,27 @@ Open for AI Denoise:
       no "Clear AI cache" button yet (`clearAiCache()` is ready)
 - [ ] CPU (no WebGPU) path untested; expect minutes per photo
 - [ ] Bayer only: X-Trans (RAWmakase demosaics and re-samples it), small RAWs and linear DNGs aren't offered
-- [ ] Not yet run on a real phone (needs an https deployment: WebGPU, Cache Storage and SHA checks need a secure page)
+- [x] Run on a real phone (RAW photos; Terra confirmed 2026-12-07)
 - [ ] Check more photos and cameras for artifacts (a faint vertical texture showed in one dark crop in the spike)
+
+**Select object** (Areas, tap an object; `lab/ai/sam.ts`, `sam-worker.ts`, `sam-model.ts`, `sam-geom.ts`):
+- [x] Model **SlimSAM-77** (`slimsam-77`; SlimSAM by Zigeng Chen et al., Apache-2.0, ONNX split by Xenova), 8-bit quantised,
+      pinned to a Hugging Face commit with SHA-256 per file. Chosen over MobileSAM because the encoder and the
+      prompt-encoder + mask-decoder come ready-split for onnxruntime-web, and it is the smaller download. Download
+      **14 MB** (encoder 8.9 MB + decoder 4.9 MB; fp16 would be 20.7 MB, fp32 39.8 MB). Only after a tap on Download.
+- [x] Measured in headless Chromium 1234 on this PC, 1024 px photo, one thread: **encoder 4.4 s on wasm, 1.2 s on WebGPU**
+      (headless did report a WebGPU adapter; likely a software one, so phone GPU timings are still to measure); **decoder
+      about 0.16 s per tap** on wasm (0.19 s on WebGPU: some nodes fall back to the CPU, so the decoder always uses wasm).
+      The encoder uses WebGPU when present, else wasm. Embeddings are 8 MB per photo, kept in OPFS (`cache.ts` byte
+      variant, same cap and Clear AI cache as Denoise), so reopening a photo skips the encoder
+- [x] Recipe: `AreaMask.obj = { m, pts: [x, y, 1|0][], box? }` (0..1, 3 decimals), prompts only, never a mask. The grade
+      reads a low-res map from `OBJ` (set by `syncObjMaps`), sampled bilinearly at any grid size, threshold at the
+      model's 50 % line, then the area's feather. No map (model missing, other device): the component is skipped and the
+      UI says "Object selection needs the model" with a Download button
+- [x] This decoder has **no box input and no mask_input**: a drag box becomes one inside point at its centre and cuts the
+      answer to the box; refining means more points. A box-aware decoder (MobileSAM) could replace it behind the same id
+- [ ] Phone timings (encoder on a real phone GPU and CPU), moving or
+      removing single points (undo only for now), the multi-mask choice (it takes the best of three by the model's own score)
 
 Still open:
 - [x] Tested on 15 cameras across every major format (Canon CR2/CR3, Sony ARW, Fujifilm X-Trans and Bayer RAF, Nikon NEF,
@@ -113,10 +138,32 @@ Still open:
       colour 6D file to settle (see RAW-TESTS.md)
 - [x] Highlight recovery, first step: clipped pixels go neutral instead of magenta/cyan (`set_recover`, on by default;
       pixels with no clipped channel are unchanged). **Not yet checked on real RAWs** (`npm run raw:check` needs `.test-data/`)
-- [ ] Real highlight reconstruction (needs headroom above 1.0 in the working image) and a better X-Trans demosaic
+- [x] Real highlight recovery: the working image keeps values up to 4x white for new RAW edits ('SDW2'), clipped channels are
+      rebuilt from the unclipped ones, and a shoulder tied to Highlights rolls them back in (Highlights -100 pulls the
+      knee from 0.8 down to 0.4). Old RAW edits (no `pipeline: 2` stamp) and JPEGs keep their old look exactly
+- [x] Wide gamut: a RAW on the new pipeline develops to linear Rec.2020 (`set_space(1)`, SDW2 `space` 1), the grade converts
+      to sRGB without clipping and runs the sRGB-tuned stages unchanged, then fits the output into the gamut by moving
+      out-of-range colours toward their own grey (hue kept, in-range colours untouched). Display P3 canvas on wide-gamut screens
+      (`GradeGL.enableP3`); Export "Colour space: sRGB | Display P3" embeds a P3 profile (JPEG, PNG, TIFF). **HDR display is still not done**
+- [x] More export colour spaces (plan step 17): Adobe RGB (1998), ProPhoto RGB (16-bit TIFF only) and Grayscale (Gray Gamma 2.2)
+      beside sRGB and Display P3. The final pass converts the wide linear result with a matrix derived from the published primaries
+      (Bradford for ProPhoto's D50), gamut-fits, then applies the space's curve; the matching ICC profile is always embedded.
+      Grey is one channel (TIFF, JPEG via the strip encoder; not PNG). Checked with Pillow ImageCms
+- [x] HDR export (plan step 16): "HDR (gain map)" under JPEG writes an Ultra HDR file (XMP + MPF + ISO 21496-1) for RAW photos with
+      headroom. The gain comes from the same render (how much the highlight shoulder dimmed each pixel, up to 4x), stored as a
+      quarter-size grey JPEG. Not done: HDR AVIF, per-channel gain, a check on a real HDR screen
+- [ ] A better X-Trans demosaic
 - [x] 16-bit TIFF export (8-bit / 16-bit choice under TIFF; half-float render targets, so about 11 bits near white)
 - [x] Camera, lens and exposure in the editor header and the library inspector (RAW from the decoder, JPEG from a small EXIF
       reader). RAW capture date not shown: RAWmakase doesn't expose it
+- [x] Library filters (editor strip, library grid, phone gallery): rating, flag, camera, lens, ISO range, capture-date range, edited, album;
+      active filters show as removable chips. Camera / lens / ISO / date are read in the background (JPEG EXIF, RAW decoder info; 3 at a
+      time) and cached in IndexedDB as `facts:<photo key>`. HEIC and video are skipped (no cheap path); RAW has no capture date, so the file date stands in
+- [x] Albums: `albums` in IndexedDB, lists of stable photo keys (references, not copies); create, rename, delete, add the selection,
+      remove from album. Photos not currently open show as "N missing" and are never deleted
+- [x] Phone gallery: recents as a square thumbnail grid with rating / flag / edited badges, sort (recent, capture date, rating), Albums tab,
+      filter bottom sheet, select-and-add-to-album, storage used by kept copies
+- [ ] Library: smart albums (saved filters), album cover and ordering, adding to an album from the desktop library grid (only the editor strip and the phone gallery can today)
 - [x] HEIC/HEIF outside Safari: native decode first, else libheif-js (LGPL-3.0, WebAssembly, loaded only for HEIC) in a
       worker. 8-bit SDR for now (HDR / gain maps flattened). Not yet tried with a real iPhone file
 - [ ] Threads: needs cross-origin isolation, which conflicts with sign-in popups (see ARCHITECTURE.md). Single-threaded works.
@@ -155,6 +202,7 @@ Optional, website:
 
 - [ ] Bring-your-own key (Anthropic, Nous), stored in IndexedDB, calls made straight from the browser
 - [x] AI tools back from ShotDrop, running in the browser: the AI bar (ask, Auto edit, Point with pins, suggestions, review passes), AI looks, with the user's own Anthropic or Nous API key kept in the browser (`apps/web/src/lab/assist/`, prompts identical to ShotDrop's). AI Denoise has a switch in the AI bar too
+- [x] "Describe it": the assistant names a thing and returns a box and points; the area uses the Object model (or taps when it isn't downloaded) and shows its mask to fix with taps (`lab/assist/object.ts`, tested with mocks only; not yet tried against a real model)
 - [ ] Sign in with a ChatGPT or Claude account so AI runs on the user's own subscription instead of an API key
 - [ ] Pins: point at places on the photo and comment
 - [ ] Optional proxy on nxs for users without a key (rate limits, your key server-side)
@@ -164,7 +212,7 @@ Optional, website:
 - [x] Local tools: radial adjustments, heal/fill spots (oval), dodge/burn strokes (ported in phase 1)
 - [x] Batch: apply or match a recipe across a selection; batch export with progress and cancel (ported; move rendering to workers)
 - [x] Export versions; `.cube` LUT export
-- [ ] Star ratings and pick flags read from and written to XMP, shown in the gallery (no culling workflow, which stays in ShotDrop)
+- [x] Star ratings and pick flags read from and written to XMP, shown in the filmstrip (gallery badges for flags only so far) (no culling workflow, which stays in ShotDrop)
 - [ ] Optional Lightroom-compatible XMP alongside the sidecar (ShotDrop's `core/xmp.ts` maps the shared fields)
 
 ## Phase 6: ShotDrop integration

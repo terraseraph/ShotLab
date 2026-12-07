@@ -7,6 +7,7 @@
  * storage and sent only to that provider. (Signing in with a ChatGPT/Claude account instead of a key is a later step.)
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { cleanPick, type ObjectPick } from './object'
 import { HSL_BANDS, sanitize, type GradeStats, type Recipe } from '@shotlab/grade'
 import { LOOKS } from '@shotlab/grade/looks'
 
@@ -151,7 +152,7 @@ Reply with the JSON object only: no words before or after it.`, jpeg, Math.round
    * Pins: for each place the photographer pointed at, which local tool to use there and how strongly. Positions come
    * from the pins themselves (the app places the tools), so the model only judges what each comment means.
    */
-  async pins(o: { modelId?: string; jpeg: string; stats: GradeStats; exif: Record<string, unknown>; current: Recipe; source: 'raw' | 'jpeg' | 'video'; pins: { x: number; y: number; note: string }[]; request: string }): Promise<{ tools: PinTool[]; reason: string; model: string }> {
+  async pins(o: { modelId?: string; jpeg: string; stats: GradeStats; exif: Record<string, unknown>; current: Recipe; source: 'raw' | 'jpeg' | 'video'; pins: { x: number; y: number; note: string }[]; request: string }): Promise<{ tools: PinTool[]; objects: PinTool[]; missed: string[]; reason: string; model: string }> {
     const text = [
       this.context(o),
       o.request ? `Their request: ${o.request}` : '',
@@ -163,11 +164,20 @@ Reply with the JSON object only: no words before or after it.`, jpeg, Math.round
     const tools = list.flatMap((t): PinTool[] => {
       const x = t as Record<string, unknown>
       const pin = Math.round(Number(x.pin))
-      const tool = String(x.tool ?? '')
-      if (!(pin >= 1 && pin <= o.pins.length) || !['spot', 'radial', 'dodge', 'burn'].includes(tool)) return []
-      return [{ ...(x as object), pin, tool: tool as PinTool['tool'] }]
+      let tool = String(x.tool ?? '')
+      if (!(pin >= 1 && pin <= o.pins.length) || !['spot', 'radial', 'select', 'object', 'dodge', 'burn'].includes(tool)) return []
+      const pick = tool === 'object' ? cleanPick(x) : null
+      if (tool === 'object' && !pick) tool = 'select' // no usable box: fall back to filling out from the pin
+      return [{ ...(x as object), pin, tool: tool as PinTool['tool'], ...(pick ? { pick } : {}) }]
     })
-    return { tools, reason: String(r.json?.reason ?? '').slice(0, 300), model: r.model }
+    // Things named in the request that need no pin: unusable ones are listed so the app can say it couldn't find them.
+    const objects: PinTool[] = [], missed: string[] = []
+    for (const t of (Array.isArray(r.json?.objects) ? r.json.objects : []).slice(0, 4) as Record<string, unknown>[]) {
+      const pick = cleanPick(t)
+      if (pick) objects.push({ ...(t as object), pin: 0, tool: 'object', pick } as PinTool)
+      else missed.push(String(t?.label ?? '').slice(0, 60))
+    }
+    return { tools, objects, missed, reason: String(r.json?.reason ?? '').slice(0, 300), model: r.model }
   }
 
   /** A handful of distinct, named looks that would suit this photo (shown as a gallery). */
@@ -317,7 +327,7 @@ Recipe fields (omit a field to remove it):
 - exposure (EV -4..4), temp (-100 cool..100 warm), tint (-100 green..100 magenta), contrast, highlights, shadows, whites, blacks, vibrance, saturation (-100..100)
 - hsl: per band (${HSL_BANDS.join(', ')}) {"h","s","l"} -100..100 (h 100 = about 50 degrees of hue shift)
 - grade: {"shadows"|"midtones"|"highlights": {"hue": 0-360, "sat": 0-100}, "balance": -100..100}
-- sharpen (0..100), texture (-100..100, fine detail like skin pores, muscle striations, fabric; negative smooths), dehaze (-100..100, cuts haze and flatness for a punchy, clear image; negative adds haze), clarity (-100..100, negative softens skin), glow (0..100, bloom on bright areas; neon/dreamy looks), halation (0..100, a red-orange film glow around bright highlights), fringe (0..100, creative chromatic aberration toward the edges), denoise {"luma": 0..100 (smooths grain), "color": 0..100 (removes colour speckle)} (noise reduction: use on high-ISO or dark, grainy photos; 10-40 is typical), curve [[x,y],...] 0..1 points, focus {"range": "shadows"|"midtones"|"highlights", "darken": 0..100, "desat": 0..100} (keep that tonal range, darken and desaturate the rest: a low-key, lit-only look), vignette {"amount": -100..100, "midpoint": 0..100, "feather": 0..100}
+- sharpen (0..100), texture (-100..100, fine detail like skin pores, muscle striations, fabric; negative smooths), dehaze (-100..100, cuts haze and flatness for a punchy, clear image; negative adds haze), clarity (-100..100, negative softens skin), glow (0..100, bloom on bright areas; neon/dreamy looks), halation (0..100, a red-orange film glow around bright highlights), fringe (0..100, creative chromatic aberration toward the edges), grain {"amount": 0..100, "size": 0..100, "roughness": 0..100} (film grain; 15-40 for a filmic look, none otherwise), denoise {"luma": 0..100 (smooths grain), "color": 0..100 (removes colour speckle)} (noise reduction: use on high-ISO or dark, grainy photos; 10-40 is typical), curve [[x,y],...] 0..1 points, focus {"range": "shadows"|"midtones"|"highlights", "darken": 0..100, "desat": 0..100} (keep that tonal range, darken and desaturate the rest: a low-key, lit-only look), vignette {"amount": -100..100, "midpoint": 0..100, "feather": 0..100}
 - local: radial adjustments [{"x","y" centre 0..1, "r" radius 0.02..1 of the long edge, "feather" 0..100, "invert": true for outside, "exposure" -3..3, "temp", "tint", "saturation", "clarity" (-100..100), "blur" 0..100, "hue" 0-360 + "colour" 0..100 (colour wash), "label", "e" 1..6 + "a" degrees for an oval}] Each also takes "contrast", "highlights", "shadows" (-100..100), "match": 0..100 (only colours like the one at its centre, e.g. just the skin and not the dark background behind it; 40-60 is typical) and "edges": true (stop at strong edges). Instead of a circle, an area can follow the photo: "mask": {"taps": [[x,y], ...], "sens": 0..100} fills out from each tap point until it meets an edge (tap the middle of the thing: an arm, the back, a shirt, the sky, the background; several taps join into one area; sens 50 is the default, higher stops at fainter edges), or "mask": {"seg": [parts]} is exactly those parts as an AI model on the device found them, the best way to pick a body or its parts: "person", "skin" (face and body), "body" (body skin: arms, back, legs), "face", "hair", "clothes", "background" (it can be combined with "paint" to add or erase a little), or "mask": {"grad": [x0,y0,x1,y1]} is a straight gradient, full at x0,y0 fading to nothing at x1,y1 (a sky, a floor, one side of the frame). With "mask", leave out x, y, r, e, a, match and edges. Use one area per part you want to treat differently (e.g. arms brighter and crisper, the spine groove darker, the background darker). Prefer areas that follow the photo over circles: "seg" for the person, their skin, hair, clothes or the background; "paint" with "smart": true along one body part or line (down an arm, along the spine groove, over a shoulder or a muscle); "taps" for a distinct object. Use a radial only for a soft, round pool of light or shade. An area can also be painted: "mask": {"paint": [{"pts": [[x,y], ...] (2-20 points along the stroke), "r": brush radius 0.01..0.1, "smart": true (keeps to colours like where the stroke starts: paint down an arm or the spine groove without spilling onto the background), "erase": true to take paint out}]}. Inside an area you can also use the photo's other controls: "adj": {"whites", "blacks", "vibrance", "texture", "dehaze" (-100..100), "sharpen" (0..100), "hsl": {band: {"h","s","l"}}, "grade": {"shadows"|"midtones"|"highlights": {"hue", "sat"}, "balance"}} (added on top of the photo's own), and one of the app's looks for that area only: "look": {"id": one of ${LOOK_IDS}, "k": 0..100 strength} (e.g. a black-and-white or moody look on the background, a warm skin look on the subject). Copy every "mask", "look" and "adj" you keep through exactly.
 - spots: [{"x","y","r" 0.004..0.05, "mode": "fill" for flat areas | "heal" for textured, "e" 1..6 and "a" degrees for an oval}] (positions snap onto the nearest mark)
 - strokes: dodge (+) / burn (-) brush strokes [{"pts": [[x,y],...], "r" 0.005..0.1, "amount" -60..60, "soft" 0..100}]
@@ -337,7 +347,9 @@ function pinLines(pins?: { x: number; y: number; note: string }[]): string {
 /** One pin's tool, as the model chose it (the app places it at the pin). */
 export interface PinTool {
   pin: number
-  tool: 'spot' | 'radial' | 'select' | 'dodge' | 'burn'
+  tool: 'spot' | 'radial' | 'select' | 'object' | 'dodge' | 'burn'
+  /** 'object': the thing the model found (box and points), validated. */
+  pick?: ObjectPick
   sens?: number
   r?: number
   mode?: string
@@ -359,6 +371,8 @@ Tools:
 - "spot": remove a mark, blemish, spot, dust, a small distraction. "r" is its radius as a fraction of the photo's long edge (0.005-0.05, sized to the mark under the pin; most marks 0.008-0.02). "mode": "fill" on flat areas (walls, smooth skin, sky), "heal" on textured ones.
 - "radial": change an area: lighter/darker ("exposure" -2..2 EV, gentle is 0.3-0.8), warmer/cooler ("temp" -100..100), "tint", more/less colour ("saturation" -100..100), softer or crisper ("clarity" -100..100), blur ("blur" 0..100), a colour wash ("hue" 0-360 with "colour" 0..100). "r" 0.03-0.6 sized to the thing under the pin (a face about 0.08-0.15, a body part 0.1-0.25, a background area 0.3+). "invert": true to change everything AROUND the pin instead (e.g. "blur/darken around her").
 - "select": the same changes as "radial", but on the whole thing under the pin, found by its edges (an arm, a torso, a shirt, the sky, the background), not a circle. "sens" 0..100 (50 default; higher keeps it tighter). Prefer it over "radial" whenever the pin is on a thing or region (a body part, clothing, the background, the sky); use "radial" only for a soft round glow or shadow around a spot.
+- "object": like "select", but for a thing the photographer NAMED ("the red chair", "the man's face", "the sky"): you find it. Give "box": [x0,y0,x1,y1] tightly around it, "pos": 1-3 points [x,y] on the thing itself (its middle, not its edge), and optionally "neg": up to 3 points on neighbouring things that must stay out, all 0..1 of the photo (x 0 left..1 right, y 0 top..1 bottom, read off the grid), plus the same changes as "radial". Use it when the comment names a thing, whether or not a pin is on it. If you cannot tell which thing they mean (several candidates, or it isn't in the photo), do NOT guess: leave that thing out (or for a pin, use "select").
 - "dodge" / "burn": lighten / darken by brushing along a contour (sculpting skin, muscles, curves). "r" 0.01-0.08, "amount" 10-60.
 Keep changes natural unless asked otherwise. Give each a short "label" (what it does). Reply with JSON only:
-{"pins": [{"pin": 1, "tool": "spot", "r": 0.012, "mode": "fill", "label": "remove the mark"}, {"pin": 2, "tool": "radial", "r": 0.2, "exposure": -0.5, "label": "darker corner"}], "reason": "one short sentence"}`
+{"pins": [{"pin": 1, "tool": "spot", "r": 0.012, "mode": "fill", "label": "remove the mark"}, {"pin": 2, "tool": "radial", "r": 0.2, "exposure": -0.5, "label": "darker corner"}], "objects": [{"label": "the red chair", "tool": "object", "box": [0.1,0.4,0.35,0.9], "pos": [[0.22,0.65]], "neg": [[0.5,0.6]], "exposure": 0.4}], "reason": "one short sentence"}
+"objects" is optional: things named in the request that no pin points at (same fields as an "object" pin without "pin"). A pin may also use "tool": "object" with its own box and points.`

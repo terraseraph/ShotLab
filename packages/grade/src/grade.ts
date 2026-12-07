@@ -46,6 +46,7 @@ export interface Recipe {
   flareX?: number
   flareY?: number
   vignette?: Vignette
+  grain?: Grain // omitted when amount is 0
   /** Tonal focus: keep one tonal range (e.g. the highlights) and darken / desaturate everything else. */
   focus?: Focus
   // Local tools, positions normalised to the photo as shown (x 0 left .. 1 right, y 0 top .. 1 bottom).
@@ -54,13 +55,20 @@ export interface Recipe {
   strokes?: Stroke[]
   /** ShotLab: rotate, flip, straighten and crop. Applied after grading, at output (see geometry.ts). */
   geometry?: Geometry
+  /** ShotLab: manual lens corrections, in the photo's own (uncorrected) coordinates. Omitted when all zero. */
+  lens?: Lens
   /** ShotLab: noise reduction before grading, 0..100. Unset = the base's default (RAW: colour 25); 0 is kept.
    *  `ai` = AI Denoise's Amount (1..100; unset = off), RAW (Bayer) only, computed per photo by the app. */
   denoise?: { luma?: number; color?: number; ai?: number }
   reason?: string
+  /** Pipeline stamp: 2 = this RAW photo was first edited with highlight headroom (see HEADROOM). Belongs to the photo, not
+   *  to looks or presets (lookOf drops it); the app sets it when it saves. Without it a RAW develops exactly as before. */
+  pipeline?: 2
 }
 
 /** Darkens (negative) or lightens (positive) the edges. midpoint/feather 0..100. */
+/** Film grain: strength, grain size and roughness (how much of the finer grain mixes in), each 0..100. */
+export interface Grain { amount: number; size: number; roughness: number }
 export interface Vignette { amount: number; midpoint?: number; feather?: number }
 
 /**
@@ -77,6 +85,10 @@ export interface Geometry {
   crop?: { x: number; y: number; w: number; h: number }
   /** The crop tool's aspect lock (width / height in pixels); absent = free. */
   aspect?: number
+  /** Perspective: keystone v / h (-100..100), rotate (degrees, -45..45), aspect (-100..100), scale (%, 50..150). Absent = none. */
+  persp?: { v?: number; h?: number; rot?: number; asp?: number; sc?: number }
+  /** Keep the crop inside the warped photo while the perspective changes (the Crop tool's toggle); absent = on when persp is set. */
+  constrain?: boolean
 }
 
 /** A radial (elliptical by the frame's aspect: a circle in pixels) local adjustment. */
@@ -133,11 +145,76 @@ export interface AreaPaint { pts: [number, number][]; r: number; soft?: number; 
 /** grad: a linear gradient, full strength at (x0, y0) fading to none at (x1, y1) (0..1 of the photo).
  *  seg: parts of the photo the subject segmenter found (SEG_PARTS indices): the area is wherever they are. */
 /** rad: a radial in the mask (centre 0..1, r a fraction of the long edge, its own feather 0..100, stretch and angle). */
-export interface AreaMask { taps?: AreaTap[]; sens?: number; paint?: AreaPaint[]; grad?: [number, number, number, number]; seg?: number[]; rad?: AreaRad; parts?: AreaPart[] }
-/** One of the areas a combined area was made from: its mask as it was (with its Outside), unioned into the new one. */
-export type AreaPart = AreaMask & { invert?: boolean }
+/** How a component joins what's already in the mask: add (the default, max), sub (take out) or int (keep only the overlap). */
+export type MaskOp = 'add' | 'sub' | 'int'
+/** The mask's own components that can carry an op (a part carries its own `op`). The first component in the mask always adds. */
+export const MASK_COMPONENTS = ['seg', 'obj', 'grad', 'rad', 'taps', 'paint', 'sky', 'lum', 'col'] as const
+export type MaskComponent = (typeof MASK_COMPONENTS)[number]
+/** lum: cells whose sqrt-space brightness (0..1) is between lo and hi, edges softened by `soft` (0..1). */
+export interface RangeLum { lo: number; hi: number; soft: number }
+/** col: cells near a target colour `rgb` (0..1, the photo's sqrt-space grid colour), within `range` (0..1), edges softened by `soft` (0..1). */
+export interface RangeCol { rgb: [number, number, number]; range: number; soft: number }
+/** ops: how each component joins (absent = add; a range defaults to 'int' when other components exist, 'add' for 'add').
+ *  lum / col: range masks. sky: a classical sky selection (computed from the photo, no pixels stored), sens 0..100. */
+export interface AreaMask { taps?: AreaTap[]; sens?: number; paint?: AreaPaint[]; grad?: [number, number, number, number]; seg?: number[]; rad?: AreaRad; parts?: AreaPart[]; ops?: Partial<Record<MaskComponent, MaskOp>>; lum?: RangeLum; col?: RangeCol; sky?: { sens: number }; obj?: AreaObj; hide?: (MaskComponent | 'erase')[] }
+/** hide: components (or 'erase', the take-away strokes) switched off for now, kept in the recipe; a part's own `off` does the same. */
+/** One of the areas a combined area was made from: its mask as it was (with its Outside), merged into the new one (by `op`, default add). */
+export type AreaPart = AreaMask & { invert?: boolean; op?: MaskOp; off?: true }
 /** Whether a mask (or a part of it) uses the subject segmenter's map: its pixels change when the map arrives. */
-export const maskUsesSeg = (m: AreaMask | undefined): boolean => !!m && (!!m.seg?.length || !!m.parts?.some(maskUsesSeg))
+/** A part that is just one radial or one gradient (what "add another radial / gradient" makes), else undefined. */
+export function partShape(p: AreaPart): 'rad' | 'grad' | undefined {
+  const ks = Object.keys(p).filter((k) => k !== 'sens' && k !== 'op' && k !== 'off')
+  return !p.invert && ks.length === 1 && (ks[0] === 'rad' || ks[0] === 'grad') ? ks[0] : undefined
+}
+/** Whether the mask has a radial / gradient of its own (m.rad, m.grad, or one made as a part). */
+export const hasShape = (m: AreaMask | undefined, kind: 'rad' | 'grad'): boolean => !!m && (!!m[kind] || !!m.parts?.some((p) => partShape(p) === kind))
+/**
+ * The mask with a radial or gradient added. The first of a kind is the legacy `rad` / `grad` (old recipes unchanged);
+ * later ones are parts, each its own piece with its own op / hide. `areaMask` draws parts before `rad`, so a legacy rad
+ * moves into the parts first (keeping its op / hide and its place in the draw order). Unchanged when the parts are full.
+ */
+export function addShape(m: AreaMask, kind: 'rad', shape: AreaRad): AreaMask
+export function addShape(m: AreaMask, kind: 'grad', shape: [number, number, number, number]): AreaMask
+export function addShape(m: AreaMask, kind: 'rad' | 'grad', shape: AreaRad | [number, number, number, number]): AreaMask {
+  if (!hasShape(m, kind)) return { ...m, [kind]: shape }
+  const parts: AreaPart[] = [...(m.parts ?? [])]
+  if (parts.length + (m.rad ? 2 : 1) > MAX_AREA_PARTS) return m
+  let rest = m
+  if (m.rad) {
+    const { rad, ops, hide, ...r } = m
+    const { rad: o, ...o2 } = ops ?? {}, h = (hide ?? []).filter((k) => k !== 'rad')
+    parts.push({ rad, ...(o ? { op: o } : {}), ...(hide?.includes('rad') ? { off: true as const } : {}) })
+    rest = { ...r, ...(Object.keys(o2).length ? { ops: o2 } : {}), ...(h.length ? { hide: h } : {}) }
+  }
+  parts.push({ [kind]: shape })
+  return { ...rest, parts }
+}
+export const maskUsesSeg = (m: AreaMask | undefined): boolean => !!m && (!!m.seg?.length || !!m.obj || !!m.parts?.some(maskUsesSeg))
+
+/**
+ * "Tap an object": the prompts for a small segmentation model (m: the model's id, so a swap is visible in the recipe),
+ * never the mask itself. pts: [x, y, 1 = inside | 0 = outside] and box: [x0, y0, x1, y1], all 0..1 of the photo in the
+ * same space as taps. The mask is rebuilt on the device from the prompts (see ObjMap); without the model it's skipped.
+ */
+export interface AreaObj { m: string; pts: [number, number, number][]; box?: [number, number, number, number] }
+/** A model's answer for one AreaObj: row-major w x h over the whole photo; 128 is the model's 50% line, above is inside
+ *  (one step = a twelfth of a logit, so edges stay crisp when it's sampled up). */
+export interface ObjMap { w: number; h: number; data: Uint8Array }
+/** The maps of the open photo's object prompts, by objKey; set by the app as the model answers. */
+export const OBJ: { maps: Map<string, ObjMap> } = { maps: new Map() }
+/** What identifies a prompt set (the same prompts on the same photo and model always give the same map). */
+export const objKey = (o: AreaObj): string => `${o.m}|${o.pts.map((p) => p.join(',')).join(';')}|${o.box?.join(',') ?? ''}`
+/** Hand over (or with null drop) the map for a prompt set; masks that use it are rebuilt (SEG.ver is the shared "masks changed" stamp). */
+export function setObjMap(key: string, map: ObjMap | null): void {
+  if (map) OBJ.maps.set(key, map)
+  else OBJ.maps.delete(key)
+  SEG.ver++
+}
+/** Forget every map (another photo opened). */
+export function clearObjMaps(): void {
+  OBJ.maps.clear()
+  SEG.ver++
+}
 /** A tap point (0..1), with its own sensitivity 0..100 when it was given one (else the area's). */
 export type AreaTap = [number, number, number?]
 export type AreaRad = Pick<Radial, 'x' | 'y' | 'r' | 'feather' | 'e' | 'a'>
@@ -188,6 +265,50 @@ export interface Focus { range: FocusRange; darken: number; desat: number } // d
 
 export interface RecipeMeta { by: 'user' | 'auto' | 'ai' | 'match'; model?: string; at: number }
 
+/** Manual lens corrections, each -100..100 (0 = off, omitted). See lensGain / lensChannelPos / geometry.ts lensMap. */
+export interface Lens {
+  /** Distortion: + corrects barrel (pulls the edges out, so the frame crops in), - corrects pincushion. */
+  dist?: number
+  /** Lens vignetting: + brightens the corners (corrects falloff), - darkens them. */
+  vig?: number
+  /** Red/cyan fringe: moves the red channel's scale about the centre. */
+  caR?: number
+  /** Blue/yellow fringe: moves the blue channel's scale, the opposite way. */
+  caB?: number
+}
+export const LENS_KEYS = ['dist', 'vig', 'caR', 'caB'] as const
+/** Distortion 100 = a 25% change of radius at the corners. */
+export const LENS_DIST = 0.25
+/** Vignetting 100 gain strength (see lensGain). */
+export const LENS_VIG = 0.8
+/** Fringe 100 = a 0.4% change of radius (about 12 px at the corner of a 6000 px photo). */
+export const LENS_CA = 0.004
+
+/**
+ * Squared distance from the photo's centre, 0 at the centre and 1 at the corners, with x and y in true pixels.
+ * (nx, ny) is the whole-photo position 0..1; w, h the whole photo's size (only the aspect matters).
+ */
+export function lensR2(nx: number, ny: number, w: number, h: number): number {
+  const dx = (nx - 0.5) * w, dy = (ny - 0.5) * h
+  return (dx * dx + dy * dy) / ((w * w + h * h) * 0.25)
+}
+
+/** Lens vignetting correction gain (multiplies linear light). v is the slider / 100. Mirrored by the grade shader. */
+export function lensGain(v: number, r2: number): number {
+  const t = r2 + 0.5 * r2 * r2
+  return v >= 0 ? 1 + LENS_VIG * v * t : 1 / (1 + LENS_VIG * -v * t)
+}
+
+/**
+ * Where the grade pass reads the source for the red (c = 0) and blue (c = 2) channels at whole-photo position (nx, ny):
+ * the position scaled about the centre by 1 + caR * LENS_CA (red) or 1 - caB * LENS_CA (blue). Green stays put.
+ * ca is the slider / 100. Mirrored by the grade shader.
+ */
+export function lensChannelPos(ca: number, c: 0 | 2, nx: number, ny: number): [number, number] {
+  const s = 1 + (c === 0 ? ca : -ca) * LENS_CA
+  return [0.5 + (nx - 0.5) * s, 0.5 + (ny - 0.5) * s]
+}
+
 export const SLIDERS = ['exposure', 'temp', 'tint', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'vibrance', 'saturation'] as const
 export type Slider = (typeof SLIDERS)[number]
 
@@ -197,6 +318,7 @@ const num = (v: unknown, lo: number, hi: number): number | undefined =>
 /** A recipe's area mask, checked and clamped (depth: how deep inside combined areas' parts it is). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function sanMask(m: any, depth = 0): AreaMask {
+  const op = (v: unknown): MaskOp | undefined => (v === 'sub' || v === 'int' || v === 'add' ? v : undefined)
   const pt = (q: any): q is [number, number] => Array.isArray(q) && q.length === 2
   const xy = (q: [number, number]): [number, number] => [num(q[0], 0, 1) ?? 0, num(q[1], 0, 1) ?? 0]
   const taps = Array.isArray(m.taps)
@@ -214,11 +336,24 @@ function sanMask(m: any, depth = 0): AreaMask {
   const seg = Array.isArray(m.seg)
     ? [...new Set((m.seg as unknown[]).flatMap((v) => (typeof v === 'number' && v >= 0 && v < SEG_PARTS.length ? [Math.round(v)] : typeof v === 'string' ? SEG_GROUPS[v] ?? (SEG_PARTS.indexOf(v as never) >= 0 ? [SEG_PARTS.indexOf(v as never)] : []) : [])))].sort()
     : []
+  const ob = m.obj && typeof m.obj === 'object' && typeof m.obj.m === 'string' && /^[\w.-]{1,40}$/.test(m.obj.m) ? m.obj : null
+  const r3 = (v: unknown): number => Math.round((num(v, 0, 1) ?? 0) * 1000) / 1000
+  const opts = ob && Array.isArray(ob.pts) ? (ob.pts as any[]).filter((q) => Array.isArray(q) && q.length === 3).slice(0, MAX_AREA_TAPS).map((q): [number, number, number] => [r3(q[0]), r3(q[1]), q[2] === 0 || q[2] === false ? 0 : 1]) : []
+  const ob4 = ob && Array.isArray(ob.box) && ob.box.length === 4 ? (ob.box as unknown[]).map(r3) : null
+  const obj: AreaObj | null = ob && (opts.length || ob4) ? { m: ob.m, pts: opts, ...(ob4 ? { box: [Math.min(ob4[0], ob4[2]), Math.min(ob4[1], ob4[3]), Math.max(ob4[0], ob4[2]), Math.max(ob4[1], ob4[3])] as [number, number, number, number] } : {}) } : null
   const rd = m.rad && typeof m.rad === 'object' ? m.rad : null
   const rad: AreaRad | null = rd ? { x: num(rd.x, 0, 1) ?? 0.5, y: num(rd.y, 0, 1) ?? 0.5, r: num(rd.r, 0.01, 1) ?? 0.2, feather: num(rd.feather, 0, 100) ?? 60, ...(num(rd.e, 1, 8) ? { e: num(rd.e, 1, 8), a: num(rd.a, -180, 180) ?? 0 } : {}) } : null
   // a combined area: each area it was made from, as its own mask (unioned before this one's taps and brushing)
-  const parts = depth < 2 && Array.isArray(m.parts) ? (m.parts as unknown[]).filter((q): q is Record<string, unknown> => !!q && typeof q === 'object').slice(0, MAX_AREA_PARTS).map((q): AreaPart => ({ ...sanMask(q, depth + 1), ...(q.invert === true ? { invert: true } : {}) })) : []
-  return { ...(taps.length ? { taps } : {}), sens: num(m.sens, 0, 100) ?? 50, ...(paint.length ? { paint } : {}), ...(gr ? { grad: gr as [number, number, number, number] } : {}), ...(seg.length ? { seg } : {}), ...(rad ? { rad } : {}), ...(parts.length ? { parts } : {}) }
+  const parts = depth < 2 && Array.isArray(m.parts) ? (m.parts as unknown[]).filter((q): q is Record<string, unknown> => !!q && typeof q === 'object').slice(0, MAX_AREA_PARTS).map((q): AreaPart => ({ ...sanMask(q, depth + 1), ...(q.invert === true ? { invert: true } : {}), ...(op(q.op) && q.op !== 'add' ? { op: q.op as MaskOp } : {}), ...(q.off === true ? { off: true as const } : {}) })) : []
+  const ops: Partial<Record<MaskComponent, MaskOp>> = {}
+  if (m.ops && typeof m.ops === 'object') for (const k of MASK_COMPONENTS) { const o = op(m.ops[k]); if (o && (o !== 'add' || k === 'lum' || k === 'col')) ops[k] = o }
+  const hide = Array.isArray(m.hide) ? [...new Set((m.hide as unknown[]).filter((k): k is MaskComponent | 'erase' => k === 'erase' || (MASK_COMPONENTS as readonly unknown[]).includes(k)))] : []
+  const lm = m.lum && typeof m.lum === 'object' ? m.lum : null
+  const lo = lm ? num(lm.lo, 0, 1) ?? 0 : 0, lum: RangeLum | null = lm ? { lo: Math.min(lo, num(lm.hi, 0, 1) ?? 1), hi: Math.max(lo, num(lm.hi, 0, 1) ?? 1), soft: num(lm.soft, 0, 1) ?? 0.1 } : null
+  const cm = m.col && typeof m.col === 'object' && Array.isArray(m.col.rgb) && m.col.rgb.length === 3 ? m.col : null
+  const col: RangeCol | null = cm ? { rgb: (cm.rgb as any[]).map((v) => num(v, 0, 1) ?? 0) as [number, number, number], range: num(cm.range, 0, 1) ?? 0.3, soft: num(cm.soft, 0, 1) ?? 0.3 } : null
+  const sky = m.sky && typeof m.sky === 'object' ? { sens: num(m.sky.sens, 0, 100) ?? 50 } : null
+  return { ...(taps.length ? { taps } : {}), sens: num(m.sens, 0, 100) ?? 50, ...(paint.length ? { paint } : {}), ...(gr ? { grad: gr as [number, number, number, number] } : {}), ...(seg.length ? { seg } : {}), ...(rad ? { rad } : {}), ...(parts.length ? { parts } : {}), ...(Object.keys(ops).length ? { ops } : {}), ...(lum ? { lum } : {}), ...(col ? { col } : {}), ...(sky ? { sky } : {}), ...(obj ? { obj } : {}), ...(hide.length ? { hide } : {}) }
 }
 
 /** Clamp an untrusted recipe (model output, request body) into range; drops unknown fields and neutral values. */
@@ -280,6 +415,10 @@ export function sanitize(r: unknown): Recipe {
   if (x.vignette && typeof x.vignette === 'object') {
     const amount = num(x.vignette.amount, -100, 100)
     if (amount) out.vignette = { amount, midpoint: num(x.vignette.midpoint, 0, 100) ?? 50, feather: num(x.vignette.feather, 0, 100) ?? 50 }
+  }
+  if (x.grain && typeof x.grain === 'object') {
+    const amount = num(x.grain.amount, 0, 100)
+    if (amount) out.grain = { amount, size: num(x.grain.size, 0, 100) ?? 50, roughness: num(x.grain.roughness, 0, 100) ?? 50 }
   }
   if (Array.isArray(x.local)) {
     const local = (x.local as any[])
@@ -394,6 +533,15 @@ export function sanitize(r: unknown): Recipe {
     if (ai) d.ai = Math.round(ai)
     if (Object.keys(d).length) out.denoise = d
   }
+  if (x.lens && typeof x.lens === 'object') {
+    const q: Lens = {}
+    for (const k of LENS_KEYS) {
+      const v = num(x.lens[k], -100, 100)
+      if (v) q[k] = Math.round(v * 100) / 100
+    }
+    if (Object.keys(q).length) out.lens = q
+  }
+  if (x.pipeline === 2) out.pipeline = 2
   if (typeof x.reason === 'string' && x.reason.trim()) out.reason = x.reason.trim().slice(0, 400)
   return out
 }
@@ -417,6 +565,18 @@ export function sanitizeGeometry(g: unknown): Geometry | null {
   }
   const asp = num(x.aspect, 0.1, 10)
   if (asp) out.aspect = asp
+  const pp = x.persp
+  if (pp && typeof pp === 'object') {
+    const q: NonNullable<Geometry['persp']> = {}
+    const pv = num(pp.v, -100, 100), ph = num(pp.h, -100, 100), pr = num(pp.rot, -45, 45), pa = num(pp.asp, -100, 100), ps = num(pp.sc, 50, 150)
+    if (pv) q.v = Math.round(pv * 100) / 100
+    if (ph) q.h = Math.round(ph * 100) / 100
+    if (pr) q.rot = Math.round(pr * 100) / 100
+    if (pa) q.asp = Math.round(pa * 100) / 100
+    if (ps && Math.abs(ps - 100) > 1e-6) q.sc = Math.round(ps * 100) / 100
+    if (Object.keys(q).length) out.persp = q
+  }
+  if (x.constrain === false && out.persp) out.constrain = false
   return Object.keys(out).length ? out : null
 }
 
@@ -428,7 +588,7 @@ export function autoSource(sp: { x: number; y: number; r: number }): { sx: numbe
 
 /** The look of a recipe without the per-photo corrections (exposure, white balance) or retouching. Presets store this. */
 export function lookOf(r: Recipe): Recipe {
-  const { exposure: _e, temp: _t, tint: _n, local: _l, spots: _s, strokes: _k, reason: _r, geometry: _g, denoise: _d, ...look } = r
+  const { exposure: _e, temp: _t, tint: _n, local: _l, spots: _s, strokes: _k, reason: _r, pipeline: _p, geometry: _g, lens: _ln, denoise: _d, ...look } = r
   return look
 }
 
@@ -444,6 +604,7 @@ export function scaleLook(look: Recipe, k: number): Recipe {
     out.grade = { shadows: w(look.grade.shadows), midtones: w(look.grade.midtones), highlights: w(look.grade.highlights), balance: n(look.grade.balance) }
   }
   if (look.vignette) out.vignette = { ...look.vignette, amount: look.vignette.amount * k }
+  if (look.grain) out.grain = { ...look.grain, amount: look.grain.amount * k }
   if (look.focus) out.focus = { ...look.focus, darken: look.focus.darken * k, desat: look.focus.desat * k }
   if (look.curve) out.curve = look.curve.map(([x, y]) => [x, x + (y - x) * k] as [number, number])
   return out
@@ -461,7 +622,9 @@ export function withLook(current: Recipe, look: Recipe, wb: { temp?: number; tin
     spots: current.spots,
     strokes: current.strokes,
     geometry: current.geometry,
-    denoise: current.denoise
+    lens: current.lens,
+    denoise: current.denoise,
+    pipeline: current.pipeline
   }
   return sanitize({ ...lookOf(look), ...keep })
 }
@@ -584,13 +747,29 @@ export function denoiseOf(rc: Recipe, base: Base): { luma: number; color: number
   return { luma: rc.denoise?.luma ?? base.denoise?.luma ?? 0, color: rc.denoise?.color ?? base.denoise?.color ?? 0 }
 }
 
+
 export const TONE_LUT_SIZE = 4096
+
+/** A RAW's headroom: the working image keeps values up to this many times white (two stops), see the 'SDW2' format. */
+export const HEADROOM = 4
+/** Whether the recipe has any edit (a stamp or a reason alone is not one). */
+export const hasEdits = (r: Recipe): boolean => Object.keys(r).some((k) => k !== 'reason' && k !== 'pipeline')
+/** The headroom to develop a photo at: RAW with a stamped recipe, or with no edits yet, gets HEADROOM; everything else 1. */
+export const headroomOf = (rc: Recipe, raw: boolean): number => (raw && (rc.pipeline === 2 || !hasEdits(rc)) ? HEADROOM : 1)
 
 /** Everything the per-pixel stage needs, precomputed once per recipe. The shader gets exactly these as uniforms. */
 export interface Prepared {
   /** ShotLab: noise reduction 0..1, luminance and colour (GPU only; see gl.ts FRAG_NR). */
   denoise: [number, number]
   gains: [number, number, number] // WB x exposure, linear
+  /** Highlight headroom of the image this is for (1 = none, else HEADROOM); the GPU takes it from the uploaded image instead. */
+  headroom: number
+  /** Wide-gamut image (working space 1): out-of-sRGB colours arrive as negative channels, applyPixel squeezes them for the stages and widens the result back; the output may leave 0..1 until gamutFit. The GPU takes it from the uploaded image. */
+  wide: boolean
+  /** Where the headroom shoulder starts (linear, after the gains): 0.8, lower as Highlights goes negative. */
+  hiKnee: number
+  /** The largest gain, so the shoulder can map headroom x gmax to white. */
+  gmax: number
   toneLut: Float32Array // TONE_LUT_SIZE entries, display -> display
   bands: Float32Array // 8 x [centre, h, s, l]
   bandCount: number
@@ -626,6 +805,10 @@ export interface Prepared {
   vignette: [number, number, number] // amount -1..1, midpoint 0..1, feather 0..1
   /** Any blur-based step (sharpen, clarity, local clarity or blur): needs the detail passes. */
   detail: boolean
+  /** Film grain: amount 0..1, size 0..1, roughness 0..1. */
+  grain: [number, number, number]
+  /** Lens corrections, each -1..1: distortion, vignetting, red/cyan fringe, blue/yellow fringe. */
+  lens: [number, number, number, number]
   glow: number // 0..1
   halation: number // 0..1
   fringe: number // 0..1
@@ -654,7 +837,7 @@ export const SHOW_MODES: Record<string, number> = {
   sharpen: 8, clarity: 9, glow: 10, vignette: 7, halation: 12, fringe: 13, flare: 14, sharpenMask: 20
 }
 
-export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
+export function prepare(rc: Recipe, base: Base = BASE_JPEG, headroom = 1, space = 0): Prepared {
   const [gr, gg, gb] = wbGains(rc.temp, rc.tint)
   const ev = Math.pow(2, (rc.exposure ?? 0) + base.ev)
   const baseLut = curveLut(base.curve), BL = baseLut.length - 1
@@ -692,7 +875,7 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
     ltex[i] = (l.adj?.texture ?? 0) / 100
     lhaze[i] = (l.adj?.dehaze ?? 0) / 100
   })
-  const rich = ls.flatMap((l, i) => (isRich(l) ? [{ i, p: prepare(areaRecipe(rc, l), base) }] : []))
+  const rich = ls.flatMap((l, i) => (isRich(l) ? [{ i, p: prepare(areaRecipe(rc, l), base, headroom, space) }] : []))
   const spots = new Float32Array(MAX_SPOTS * SPOT_STRIDE)
   const sp = (rc.spots ?? []).filter((x) => !x.off)
   sp.forEach((p, i) => spots.set([p.x, p.y, p.r, p.mode === 'fill' ? 1 : 0, p.sx, p.sy, p.e ?? 1, ((p.a ?? 0) * Math.PI) / 180, ...(p.g ?? [1, 1, 1]), 0], i * SPOT_STRIDE))
@@ -703,6 +886,10 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
   return {
     denoise: [dn.luma / 100, dn.color / 100],
     gains: [gr * ev, gg * ev, gb * ev],
+    headroom,
+    wide: space === 1,
+    hiKnee: HI_KNEE + HI_KNEE_PULL * Math.min(0, rc.highlights ?? 0) / 100,
+    gmax: Math.max(gr, gg, gb) * ev,
     toneLut,
     bands,
     bandCount,
@@ -727,6 +914,8 @@ export function prepare(rc: Recipe, base: Base = BASE_JPEG): Prepared {
     clarity: (rc.clarity ?? 0) / 100,
     vignette: v ? [v.amount / 100, (v.midpoint ?? 50) / 100, (v.feather ?? 50) / 100] : [0, 0.5, 0.5],
     detail,
+    grain: rc.grain ? [rc.grain.amount / 100, rc.grain.size / 100, rc.grain.roughness / 100] : [0, 0.5, 0.5],
+    lens: [(rc.lens?.dist ?? 0) / 100, (rc.lens?.vig ?? 0) / 100, (rc.lens?.caR ?? 0) / 100, (rc.lens?.caB ?? 0) / 100],
     glow: (rc.glow ?? 0) / 100,
     halation: (rc.halation ?? 0) / 100,
     fringe: (rc.fringe ?? 0) / 100,
@@ -777,7 +966,8 @@ function maskAt(m: MaskSet, layer: Uint8Array, nx: number, ny: number): number {
 function matchW(p: Prepared, i: number, c: ArrayLike<number>): number {
   const L = p.locals, o = i * LOCAL_STRIDE, s = L[o + 19]
   if (!(s > 0)) return 1
-  const dr = Math.sqrt(Math.max(0, c[0])) - L[o + 16], dg = Math.sqrt(Math.max(0, c[1])) - L[o + 17], db = Math.sqrt(Math.max(0, c[2])) - L[o + 18]
+  // (a headroom image's values above 1 count as white: the match colour is picked from the clamped sampler)
+  const dr = Math.sqrt(clamp01(c[0])) - L[o + 16], dg = Math.sqrt(clamp01(c[1])) - L[o + 17], db = Math.sqrt(clamp01(c[2])) - L[o + 18]
   return Math.exp(-(dr * dr + dg * dg + db * db) / (2 * s * s))
 }
 
@@ -1172,6 +1362,11 @@ export function fringeReach(p: Prepared, long: number): number {
   return p.fringe > 0 ? Math.ceil(p.fringe * 0.004 * long * 1.5) + 2 : 0
 }
 
+/** Source pixels the fringe correction reads beyond a tile: the channels move by up to LENS_CA * 0.5 of the width at the edge. */
+export function lensReach(p: Prepared, long: number): number {
+  return p.lens[2] || p.lens[3] ? Math.ceil(Math.max(Math.abs(p.lens[2]), Math.abs(p.lens[3])) * LENS_CA * 0.5 * long) + 2 : 0
+}
+
 /** Whether texture is on anywhere (the photo or an area): the final pass then needs the medium blur. */
 export const hasTexture = (p: Prepared): boolean => p.texture !== 0 || p.ltex.some((v) => v !== 0)
 /** Source pixels the medium blur (texture) reads beyond a tile (add to the tile apron). */
@@ -1179,11 +1374,42 @@ export function textureReach(p: Prepared, long: number): number {
   return hasTexture(p) ? Math.ceil(3 * SIGMA_MED * long) + 2 : 0
 }
 
+// ---------------------------------------------------------------- film grain (the shader mirrors these)
+
+/** Integer hash (PCG): the same bits in the shader (uint) and here (Math.imul, >>> 0). */
+export function pcg(v: number): number {
+  const s = (Math.imul(v, 747796405) + 2891336453) >>> 0
+  const w = Math.imul((s >>> ((s >>> 28) + 4)) ^ s, 277803737) >>> 0
+  return ((w >>> 22) ^ w) >>> 0
+}
+/** A grain cell's random value, -1..1, from its integer coordinates (24 bits, so it is exact in a float32 too). */
+export const cellNoise = (ix: number, iy: number): number => ((pcg((ix >>> 0) + pcg(iy >>> 0)) >>> 8) / 16777216) * 2 - 1
+/** Grain cell size as a share of the output's long edge: 2.5 px to 8 px at 2048, whatever the real output size. */
+export const grainCell = (size: number): number => 0.0012 + 0.0028 * size
+/** Smooth value noise at a position given in cell units. */
+function valueNoise(x: number, y: number): number {
+  const fx = Math.floor(x), fy = Math.floor(y)
+  const tx = smooth(0, 1, x - fx), ty = smooth(0, 1, y - fy)
+  const a = cellNoise(fx, fy), b = cellNoise(fx + 1, fy), c = cellNoise(fx, fy + 1), d = cellNoise(fx + 1, fy + 1)
+  return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty
+}
+/**
+ * Grain (-1..1ish, zero mean) at a whole-output position. `u`, `v` are in long-edge units (output pixels / the output's
+ * long edge, y down), so the pattern is the same at any output size and in every tile. Two octaves; roughness mixes the finer one.
+ */
+export function grainNoise(u: number, v: number, size: number, roughness: number): number {
+  const k = 1 / grainCell(size)
+  const w = 0.6 * roughness
+  return (valueNoise(u * k, v * k) * (1 - w) + valueNoise(u * k * 2 + 17.3, v * k * 2 + 5.1) * w) * 1.7
+}
+/** How strongly grain shows at a display-space luminance: full in the midtones, a third in deep shadows and highlights. */
+export const grainWeight = (y: number): number => 0.33 + 0.67 * (1 - (2 * y - 1) * (2 * y - 1))
+
 /** Detail (sharpen, clarity, local blur, glow, halation) from the blurred copies, then the flare and the vignette. `bs`/`bl`
  *  may be null without detail; `hl` is the large blur of only the highlights (above HALATION_HI), for halation.
  *  `aspect` = the final frame's width / height (for the flare). The fringe needs neighbouring pixels of the graded image,
  *  so it is the GPU's alone. */
-export function finishPixel(p: Prepared, nx: number, ny: number, d: Float32Array, bs: Float32Array | null, bl: Float32Array | null, m: Mods, aspect = 1, hl: Float32Array | null = null): void {
+export function finishPixel(p: Prepared, nx: number, ny: number, d: Float32Array, bs: Float32Array | null, bl: Float32Array | null, m: Mods, aspect = 1, hl: Float32Array | null = null, outLong = 0): void {
   let r = d[0], g = d[1], b = d[2]
   if (bs && bl) {
     const y = lum(r, g, b), mid = 1 - (2 * y - 1) * (2 * y - 1)
@@ -1235,9 +1461,20 @@ export function finishPixel(p: Prepared, nx: number, ny: number, d: Float32Array
       b += (1 - b) * va * e
     }
   }
-  d[0] = clamp01(r)
-  d[1] = clamp01(g)
-  d[2] = clamp01(b)
+  if (p.grain[0] > 0 && outLong > 0) {
+    // Film grain, last: in long-edge units from the whole output's position (`outLong` = its long edge in pixels).
+    const u = nx * (aspect >= 1 ? 1 : aspect), v = ny * (aspect >= 1 ? 1 / aspect : 1)
+    const gn = grainNoise(u, v, p.grain[1], p.grain[2]) * p.grain[0] * 0.12 * grainWeight(lum(r, g, b))
+    r += gn
+    g += gn
+    b += gn
+  }
+  if (p.wide) gamutFit(r, g, b, d)
+  else {
+    d[0] = clamp01(r)
+    d[1] = clamp01(g)
+    d[2] = clamp01(b)
+  }
 }
 
 /** Linear (after the shoulder, 0..1) -> toned display value, at 16-bit steps: linearToSrgb + the tone LUT in one lookup.
@@ -1251,6 +1488,68 @@ function linToTone(p: Prepared): Float32Array {
 }
 // soft shoulder above 0.8 so highlights roll off instead of clipping hard
 const shoulder = (v: number): number => (v <= 0 ? 0 : v < 0.8 ? v : 0.8 + 0.2 * (1 - Math.exp(-(v - 0.8) / 0.2)))
+
+// ---- Wide gamut (plan step 13): a RAW's working image is linear Rec.2020, the grade runs in sRGB terms
+/** Linear Rec.2020 -> linear sRGB (D65), row-major. Colours outside sRGB come out with negative channels; they are kept. */
+export const REC2020_TO_SRGB = [1.660491, -0.587641, -0.072850, -0.124550, 1.132900, -0.008349, -0.018151, -0.100579, 1.118730] as const
+/** Linear sRGB -> linear Rec.2020 (D65), row-major (the inverse of the above; the decoder bakes the same one into its matrix). */
+export const SRGB_TO_REC2020 = [0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595] as const
+/** Linear sRGB -> linear Display P3 (both D65), row-major. */
+export const P3_FROM_SRGB = [0.8224621, 0.177538, 0, 0.0331941, 0.9668058, 0, 0.0170827, 0.0723974, 0.9105199] as const
+/** The least chroma kept when squeezing a wide colour into sRGB (so widening back never divides by ~0 near black). */
+export const WIDE_KMIN = 0.2
+const mat = (m: readonly number[], r: number, g: number, b: number, o: Float32Array): void => {
+  o[0] = m[0]! * r + m[1]! * g + m[2]! * b
+  o[1] = m[3]! * r + m[4]! * g + m[5]! * b
+  o[2] = m[6]! * r + m[7]! * g + m[8]! * b
+}
+/** Linear Rec.2020 -> linear sRGB into `o`, unclipped. */
+export const rec2020ToSrgb = (r: number, g: number, b: number, o: Float32Array): void => mat(REC2020_TO_SRGB, r, g, b, o)
+/** Linear sRGB -> linear Rec.2020 into `o`. */
+export const srgbToRec2020 = (r: number, g: number, b: number, o: Float32Array): void => mat(SRGB_TO_REC2020, r, g, b, o)
+/** Linear sRGB -> linear Display P3 into `o`. */
+export const srgbToP3 = (r: number, g: number, b: number, o: Float32Array): void => mat(P3_FROM_SRGB, r, g, b, o)
+const sgn = (v: number): number => (v < 0 ? -1 : 1)
+/** sRGB transfer curve both ways, sign-preserving (a wide colour's negative channel keeps its sign). */
+export const encodeSigned = (v: number): number => sgn(v) * linearToSrgb(Math.abs(v))
+export const decodeSigned = (v: number): number => sgn(v) * srgbToLinear(Math.abs(v))
+/**
+ * Brings a display colour (encoded, maybe outside 0..1) into 0..1 by moving it straight toward its own grey until every
+ * channel fits: the hue and lightness stay, only the chroma that does not fit goes. A colour already inside is untouched.
+ * The shader's `outGamut` is the same. Returns the result in `o`.
+ */
+export function gamutFit(r: number, g: number, b: number, o: Float32Array | Float64Array, i = 0): void {
+  const y = clamp01(lum(r, g, b))
+  let t = 1
+  for (const c of [r, g, b]) {
+    if (c > 1) t = Math.min(t, (1 - y) / (c - y))
+    else if (c < 0) t = Math.min(t, y / (y - c))
+  }
+  o[i] = clamp01(y + (r - y) * t)
+  o[i + 1] = clamp01(y + (g - y) * t)
+  o[i + 2] = clamp01(y + (b - y) * t)
+}
+
+/** Where the headroom shoulder starts, and how far a full negative Highlights pulls it down (0.8 -> 0.4). */
+export const HI_KNEE = 0.8
+export const HI_KNEE_PULL = 0.4
+/**
+ * The shoulder for an image with headroom (values above 1): identity up to `knee`, then an extended-Reinhard roll-off that
+ * is monotonic, keeps the slope at the knee and lands exactly on 1 at `vmax` (the largest value the image can hold after
+ * the gains). Above `vmax` it is held at 1. The shader's `shH` is the same formula.
+ */
+export function headroomShoulder(v: number, knee: number, vmax: number): number {
+  if (v <= knee) return v < 0 ? 0 : v
+  const s = 1 - knee, lw = Math.max(1, (vmax - knee) / s), t = (v - knee) / s
+  return Math.min(1, knee + (s * (t + (t * t) / (lw * lw))) / (1 + t))
+}
+/**
+ * Values above white only exist where the decoder rebuilt clipped channels, and their colour is a guess (often a tint:
+ * a clipped window comes out pink). So above HI_NEUTRAL[0] the pixel is pulled toward its own luminance, fully by
+ * HI_NEUTRAL[1] (largest channel, working-image units): detail stays, the cast goes. Headroom images only, before the gains.
+ */
+export const HI_NEUTRAL: [number, number] = [1, 1.75]
+const shoulderOf = (p: Prepared, v: number): number => (p.headroom > 1 ? headroomShoulder(v, p.hiKnee, p.headroom * p.gmax) : shoulder(v))
 const hsl = new Float64Array(3)
 const rgb = new Float64Array(3)
 
@@ -1258,9 +1557,30 @@ const rgb = new Float64Array(3)
 export function applyPixel(p: Prepared, r: number, g: number, b: number, out: Float32Array, o: number, m?: Mods): void {
   const L = linToTone(p)
   const gm = m?.gain, satMul = m?.sat ?? 1
-  r = L[Math.round(shoulder(r * p.gains[0] * (gm ? gm[0] : 1)) * LIN_STEPS)]
-  g = L[Math.round(shoulder(g * p.gains[1] * (gm ? gm[1] : 1)) * LIN_STEPS)]
-  b = L[Math.round(shoulder(b * p.gains[2] * (gm ? gm[2] : 1)) * LIN_STEPS)]
+  // wide gamut: toward the same luminance until nothing is negative; kw is the chroma left (the shader's `kw`)
+  let kw = 1
+  if (p.wide) {
+    const mn = Math.min(r, g, b)
+    if (mn < 0) {
+      const n = Math.max(lum(r, g, b), 0)
+      kw = Math.max(n / (n - mn), WIDE_KMIN)
+      r = Math.max(n + (r - n) * kw, 0)
+      g = Math.max(n + (g - n) * kw, 0)
+      b = Math.max(n + (b - n) * kw, 0)
+    }
+  }
+  if (p.headroom > 1) {
+    const mx = Math.max(r, g, b)
+    if (mx > HI_NEUTRAL[0]) {
+      const k = smooth(HI_NEUTRAL[0], HI_NEUTRAL[1], mx), y = lum(r, g, b)
+      r += (y - r) * k
+      g += (y - g) * k
+      b += (y - b) * k
+    }
+  }
+  r = L[Math.round(shoulderOf(p, r * p.gains[0] * (gm ? gm[0] : 1)) * LIN_STEPS)]
+  g = L[Math.round(shoulderOf(p, g * p.gains[1] * (gm ? gm[1] : 1)) * LIN_STEPS)]
+  b = L[Math.round(shoulderOf(p, b * p.gains[2] * (gm ? gm[2] : 1)) * LIN_STEPS)]
   if (p.bandCount || p.vib || p.sat !== 1 || satMul !== 1) {
     rgbToHslInto(r, g, b, hsl)
     let h = hsl[0], s = hsl[1], l = hsl[2]
@@ -1306,9 +1626,18 @@ export function applyPixel(p: Prepared, r: number, g: number, b: number, out: Fl
     g += dl
     b += dl
   }
-  out[o] = clamp01(r + (wa ? wa[0] : 0))
-  out[o + 1] = clamp01(g + (wa ? wa[1] : 0))
-  out[o + 2] = clamp01(b + (wa ? wa[2] : 0))
+  r = clamp01(r + (wa ? wa[0] : 0))
+  g = clamp01(g + (wa ? wa[1] : 0))
+  b = clamp01(b + (wa ? wa[2] : 0))
+  if (kw < 1) {
+    const y = lum(r, g, b)
+    r = y + (r - y) / kw
+    g = y + (g - y) / kw
+    b = y + (b - y) / kw
+  }
+  out[o] = r
+  out[o + 1] = g
+  out[o + 2] = b
 }
 
 function rgbToHslInto(r: number, g: number, b: number, o: Float64Array): void {
@@ -1433,6 +1762,11 @@ export function summarize(rc: Recipe): string[] {
   if (wheels.length) out.push(`Colour grade: ${wheels.join(', ')}`)
   if (rc.curve) out.push('Tone curve')
   if (rc.vignette?.amount) out.push(`Vignette ${sg(rc.vignette.amount)}`)
+  if (rc.grain?.amount) out.push(`Grain ${sg(rc.grain.amount)}`)
+  const ln = rc.lens
+  if (ln?.dist) out.push(`Lens distortion ${sg(ln.dist)}`)
+  if (ln?.vig) out.push(`Lens vignetting ${sg(ln.vig)}`)
+  if (ln?.caR || ln?.caB) out.push('Lens fringe fix')
   if (rc.focus) out.push(`Tonal focus: ${rc.focus.range} (darken ${Math.round(rc.focus.darken)}, desaturate ${Math.round(rc.focus.desat)})`)
   const n = (k: number, one: string, many: string): void => { if (k) out.push(`${k} ${k === 1 ? one : many}`) }
   n(rc.local?.length ?? 0, 'radial adjustment', 'radial adjustments')
@@ -1456,7 +1790,7 @@ export function neutralFrom(rgb: [number, number, number]): { temp: number; tint
 
 /** The colour part of a recipe: what a 3D LUT can carry (no local tools, no neighbourhood effects). */
 export function colourOnly(rc: Recipe): Recipe {
-  const { local: _l, spots: _s, strokes: _k, vignette: _v, sharpen: _sh, clarity: _c, glow: _g, halation: _h, fringe: _f, flare: _fl, flareX: _fx, flareY: _fy, reason: _r, ...rest } = rc
+  const { local: _l, spots: _s, strokes: _k, lens: _ln, vignette: _v, grain: _gr, sharpen: _sh, clarity: _c, glow: _g, halation: _h, fringe: _f, flare: _fl, flareX: _fx, flareY: _fy, reason: _r, ...rest } = rc
   return rest
 }
 
@@ -1493,9 +1827,26 @@ export const selStep = (sens: number): number => 0.035 + (1 - sens / 100) * 0.25
  * them closes. Then each brushed path in order (adds lift the mask, erases cut it); softened by `feather`; inverted
  * last. 0..255, row-major g.w x g.h.
  */
-export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g: Grid): Uint8Array {
-  const { w, h, rgb } = g, n = w * h, long = Math.max(w, h)
-  const Y = new Float32Array(n), C = new Float32Array(n * 3)
+/** Per grid: each mask component's own field (what it draws alone) and each stroke's cells, so dragging one piece's handle
+ *  only recomputes that piece (areaMask merges the rest from here, byte for byte as if drawn in place). */
+const FIELDS = new WeakMap<Grid, Map<string, Float32Array>>()
+const STROKES = new WeakMap<Grid, Map<string, { j: Int32Array; k: Float32Array }>>()
+const OIDS = new WeakMap<object, number>()
+let oids = 0
+const oid = (o: object): number => OIDS.get(o) ?? (OIDS.set(o, ++oids), oids)
+function perGrid<V>(w: WeakMap<Grid, Map<string, V>>, g: Grid): Map<string, V> {
+  let c = w.get(g)
+  if (!c) w.set(g, (c = new Map()))
+  if (c.size >= 64) c.clear()
+  return c
+}
+
+/** The grid's luminance and chroma (gamma-encoded), once per grid. */
+const YC = new WeakMap<Grid, { Y: Float32Array; C: Float32Array }>()
+function lumChroma(g: Grid): { Y: Float32Array; C: Float32Array } {
+  let r = YC.get(g)
+  if (r) return r
+  const { w, h, rgb } = g, n = w * h, Y = new Float32Array(n), C = new Float32Array(n * 3)
   for (let j = 0; j < n; j++) {
     const r = Math.sqrt(Math.max(0, rgb[j * 3])), gr = Math.sqrt(Math.max(0, rgb[j * 3 + 1])), b = Math.sqrt(Math.max(0, rgb[j * 3 + 2]))
     const y = lum(r, gr, b)
@@ -1504,40 +1855,126 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
     C[j * 3 + 1] = gr - y
     C[j * 3 + 2] = b - y
   }
+  YC.set(g, (r = { Y, C }))
+  return r
+}
+
+export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g: Grid): Uint8Array {
+  // pieces switched off in the Layers sheet are skipped (they stay in the recipe). If the first piece is one of them, a
+  // later subtract / intersect has nothing to cut or keep until a piece that adds comes, so those are skipped too.
+  if (m.hide?.length || m.parts?.some((p) => p.off)) {
+    const parts = m.parts ?? [], k: AreaMask & { invert?: boolean; feather?: number } = { ...m, hide: undefined, parts: undefined }
+    const has = (c: MaskComponent): boolean => { const v = m[c]; return !!v && (!Array.isArray(v) || v.length > 0) }
+    const items: (MaskComponent | number)[] = []
+    for (const c of ['seg', 'obj', 'grad', 'rad', 'taps', 'paint', 'sky', 'lum', 'col'] as const) {
+      if (c === 'rad') parts.forEach((_, i) => items.push(i))
+      if (has(c)) items.push(c)
+    }
+    const off = (it: MaskComponent | number): boolean => (typeof it === 'number' ? !!parts[it].off : !!m.hide?.includes(it))
+    const opOf = (it: MaskComponent | number): MaskOp => (typeof it === 'number' ? parts[it].op : m.ops?.[it]) ?? (it === 'lum' || it === 'col' ? 'int' : 'add')
+    let lead = items.length > 0 && off(items[0])
+    const keepParts: AreaPart[] = []
+    for (const it of items) {
+      const drop = off(it) || (lead && opOf(it) !== 'add')
+      if (!off(it) && opOf(it) === 'add') lead = false
+      if (typeof it === 'number') { if (!drop) keepParts.push(parts[it]) } else if (drop) delete k[it]
+    }
+    if (m.hide?.includes('erase') && k.paint) k.paint = k.paint.filter((q) => !q.erase)
+    if (keepParts.length) k.parts = keepParts
+    m = k
+  }
+  const { w, h } = g, n = w * h, long = Math.max(w, h)
+  const { Y, C } = lumChroma(g)
   const step = (a: number, b: number): number => Math.abs(Y[a] - Y[b]) + Math.hypot(C[a * 3] - C[b * 3], C[a * 3 + 1] - C[b * 3 + 1], C[a * 3 + 2] - C[b * 3 + 2])
   const T = selStep(m.sens ?? 50)
   const v = new Float32Array(n)
+  const fields = perGrid(FIELDS, g), strokes = perGrid(STROKES, g)
+  const field = (key: string, make: (dst: Float32Array) => void): Float32Array => {
+    let f = fields.get(key)
+    if (!f) (make((f = new Float32Array(n))), fields.set(key, f))
+    return f
+  }
+  // How components join: the first one in the mask always adds (drawn straight into v, as before ops existed); a later
+  // one with an op is drawn into its own field and merged: sub takes it out of v, int keeps only the overlap.
+  const ops = m.ops ?? {}
+  let had = false
+  const begin = (op: MaskOp | undefined): Float32Array => {
+    const o = had && op && op !== 'add' ? op : undefined
+    had = true
+    return o ? new Float32Array(n) : v
+  }
+  const finish = (dst: Float32Array, op: MaskOp | undefined): void => {
+    if (dst === v) return
+    for (let j = 0; j < n; j++) v[j] = op === 'sub' ? v[j] * (1 - dst[j]) : v[j] * dst[j]
+  }
+  // a cached field joins the mask like `begin` + `finish` do for one drawn in place (a max into v, or taken out / kept)
+  const merge = (f: Float32Array, op: MaskOp | undefined): void => {
+    const o = had && op && op !== 'add' ? op : undefined
+    had = true
+    if (o === 'sub') for (let j = 0; j < n; j++) v[j] = v[j] * (1 - f[j])
+    else if (o === 'int') for (let j = 0; j < n; j++) v[j] = v[j] * f[j]
+    else for (let j = 0; j < n; j++) if (f[j] > v[j]) v[j] = f[j]
+  }
   // the segmenter's parts: every cell whose class is one of them (nearest pixel of the map; feather softens it after)
   const sm = m.seg?.length ? SEG.map : null
   if (sm && m.seg) {
-    const want = new Uint8Array(SEG_PARTS.length)
-    for (const c of m.seg) want[c] = 1
+    const seg = m.seg
+    merge(field(`seg:${SEG.ver}:${seg.join()}`, (dst) => {
+      const want = new Uint8Array(SEG_PARTS.length)
+      for (const c of seg) want[c] = 1
+      for (let y = 0; y < h; y++) {
+        const sy = Math.min(sm.h - 1, Math.floor(((y + 0.5) / h) * sm.h))
+        for (let x = 0; x < w; x++) if (want[sm.data[sy * sm.w + Math.min(sm.w - 1, Math.floor(((x + 0.5) / w) * sm.w))]]) dst[y * w + x] = 1
+      }
+    }), ops.seg)
+  }
+  // a tapped object: the model's map for these prompts, sampled bilinearly over the whole photo (so any grid size, export
+  // or zoom region reads it the same way). With no map yet (model not downloaded, other device) the component is skipped.
+  const om = m.obj ? OBJ.maps.get(objKey(m.obj)) : undefined
+  if (om) {
+    merge(field(`obj:${oid(om)}`, (dst) => {
     for (let y = 0; y < h; y++) {
-      const sy = Math.min(sm.h - 1, Math.floor(((y + 0.5) / h) * sm.h))
-      for (let x = 0; x < w; x++) if (want[sm.data[sy * sm.w + Math.min(sm.w - 1, Math.floor(((x + 0.5) / w) * sm.w))]]) v[y * w + x] = 1
+      const fy = Math.min(om.h - 1, Math.max(0, ((y + 0.5) / h) * om.h - 0.5)), y0 = Math.floor(fy), y1 = Math.min(om.h - 1, y0 + 1), ty = fy - y0
+      for (let x = 0; x < w; x++) {
+        const fx = Math.min(om.w - 1, Math.max(0, ((x + 0.5) / w) * om.w - 0.5)), x0 = Math.floor(fx), x1 = Math.min(om.w - 1, x0 + 1), tx = fx - x0
+        const a = om.data[y0 * om.w + x0] * (1 - tx) + om.data[y0 * om.w + x1] * tx, b = om.data[y1 * om.w + x0] * (1 - tx) + om.data[y1 * om.w + x1] * tx
+        const s = a * (1 - ty) + b * ty
+        dst[y * w + x] = Math.max(dst[y * w + x], Math.min(1, Math.max(0, (s - 128) / 12 + 0.5)))
+      }
     }
+    }), ops.obj)
   }
   // a gradient: full at its start line, none past its end (in the grid's own pixels, so the angle survives the aspect)
   if (m.grad) {
     const [x0, y0, x1, y1] = m.grad, ax = x0 * w, ay = y0 * h, dx = x1 * w - ax, dy = y1 * h - ay, L2 = dx * dx + dy * dy || 1
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) v[y * w + x] = Math.max(v[y * w + x], 1 - smooth(0, 1, ((x + 0.5 - ax) * dx + (y + 0.5 - ay) * dy) / L2))
+    merge(field(`grad:${m.grad.join()}`, (dst) => {
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) dst[y * w + x] = Math.max(dst[y * w + x], 1 - smooth(0, 1, ((x + 0.5 - ax) * dx + (y + 0.5 - ay) * dy) / L2))
+    }), ops.grad)
   }
   // a combined area's parts, each its own mask as it was (its edge feathered with this area's, below)
   for (const p of m.parts ?? []) {
-    const pm = areaMask({ ...p, feather: 0 }, g)
-    for (let j = 0; j < n; j++) if (pm[j] / 255 > v[j]) v[j] = pm[j] / 255
+    const pk = { ...p, feather: 0, op: undefined }
+    merge(field(`part:${JSON.stringify(pk)}`, (dst) => {
+      const pm = areaMask(pk, g)
+      for (let j = 0; j < n; j++) dst[j] = pm[j] / 255
+    }), p.op)
   }
   // a radial, drawn as radialMask draws one (an oval: r across, e times that along angle a)
   if (m.rad) {
+    const dst = begin(ops.rad)
     const { x: rx, y: ry, r, feather = 60, e = 1, a = 0 } = m.rad, R = Math.max(0.5, r * long), E = Math.max(1, e), f = feather / 100
     const ca = Math.cos((a * Math.PI) / 180), sa = Math.sin((a * Math.PI) / 180)
-    for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
+    // (only the oval's box can be above 0: outside it d > 1, so nothing is drawn there either way)
+    const hx = Math.hypot(R * E * ca, R * sa) + 1, hy = Math.hypot(R * E * sa, R * ca) + 1
+    const y0 = Math.max(0, Math.floor(ry * h - hy)), y1 = Math.min(h - 1, Math.ceil(ry * h + hy)), x0 = Math.max(0, Math.floor(rx * w - hx)), x1 = Math.min(w - 1, Math.ceil(rx * w + hx))
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
         const dx = x + 0.5 - rx * w, dy = y + 0.5 - ry * h, d = Math.hypot((dx * ca + dy * sa) / (R * E), (-dx * sa + dy * ca) / R)
         const k = f > 0 ? 1 - smooth(1 - f, 1, d) : d <= 1 ? 1 : 0
-        if (k > v[y * w + x]) v[y * w + x] = k
+        if (k > dst[y * w + x]) dst[y * w + x] = k
       }
+    finish(dst, ops.rad)
   }
   // brushing: a soft disc stamped along each path (about three stamps per radius), cells in the grid's own pixels. A smart
   // stroke (adding or erasing) keeps to colours like where it began (`smart`) and/or to what its path reaches without
@@ -1546,6 +1983,14 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
   const paint = (dst: Float32Array): void => {
     for (const pa of m.paint ?? []) {
       const R = Math.max(0.75, pa.r * long), hard = 1 - (pa.soft ?? 60) / 100, Tp = pa.sens === undefined ? T : selStep(pa.sens)
+      const sk = `${JSON.stringify(pa)}|${Tp}`, hit = strokes.get(sk)
+      if (hit) {
+        for (let t = 0; t < hit.j.length; t++) {
+          const j = hit.j[t], k = hit.k[t]
+          dst[j] = pa.erase ? Math.min(dst[j], 1 - k) : Math.max(dst[j], k)
+        }
+        continue
+      }
       const cell = (u: number, v: number): number => Math.min(h - 1, Math.max(0, Math.floor(v))) * w + Math.min(w - 1, Math.max(0, Math.floor(u)))
       const s0 = cell(pa.pts[0][0] * w, pa.pts[0][1] * h)
       const touched: number[] = [], centres: number[] = []
@@ -1581,18 +2026,22 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
           }
         }
       }
-      for (const j of touched) {
-        const k = pa.edges && !seen[j] ? 0 : cover[j]
+      const sj = Int32Array.from(touched), sv = new Float32Array(touched.length)
+      for (let t = 0; t < sj.length; t++) {
+        const j = sj[t], k = pa.edges && !seen[j] ? 0 : cover[j]
+        sv[t] = k
         dst[j] = pa.erase ? Math.min(dst[j], 1 - k) : Math.max(dst[j], k)
         cover[j] = 0
         seen[j] = 0
       }
+      strokes.set(sk, { j: sj, k: sv })
     }
   }
   if (m.taps?.length) {
     // `has`: what is in the mask before the taps (and, as each one floods, the taps before it); `tv`: the taps' own fill
-    const has = v.slice(), tv = new Float32Array(n)
-    paint(has)
+    // (a tap that subtracts / intersects floods over the photo alone: nothing in the mask stops it)
+    const td = begin(ops.taps), has = td === v ? v.slice() : new Float32Array(n), tv = new Float32Array(n)
+    if (td === v && !ops.paint) paint(has)
     const reach = new Uint8Array(n), queue = new Int32Array(n)
     for (const [tx, ty, ts] of m.taps) {
       // a tap can have its own sensitivity (set after placing it); else the area's
@@ -1634,9 +2083,38 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
     pass(tmp, has, true, 0, 1)
     pass(has, tmp, false, 1, 0)
     pass(tmp, has, false, 0, 1)
-    for (let j = 0; j < n; j++) v[j] = Math.max(v[j], tv[j], Math.min(has[j], near[j]))
+    for (let j = 0; j < n; j++) td[j] = Math.max(td[j], tv[j], Math.min(has[j], near[j]))
+    finish(td, ops.taps)
   }
-  paint(v)
+  // (a brushing layer with an op only holds its adds: an erase has nothing to cut in a fresh field)
+  if (m.paint?.length) {
+    const dst = begin(ops.paint)
+    paint(dst)
+    finish(dst, ops.paint)
+  }
+  // classical sky, then the range masks last (a range keeps only the overlap with the rest unless told to add)
+  if (m.sky) {
+    const sens = m.sky.sens
+    merge(field(`sky:${sens}`, (dst) => skyField(dst, Y, C, w, h, sens, step)), ops.sky)
+  }
+  if (m.lum) {
+    const { lo, hi, soft } = m.lum, wd = Math.max(0.001, soft * 0.5), op = ops.lum ?? (had ? 'int' : undefined)
+    merge(field(`lum:${lo},${hi},${soft}`, (dst) => {
+      for (let j = 0; j < n; j++) dst[j] = Math.max(dst[j], smooth(lo - wd, lo, Y[j]) * (1 - smooth(hi, hi + wd, Y[j])))
+    }), op)
+  }
+  if (m.col) {
+    const t = m.col.rgb, ty = lum(t[0], t[1], t[2]), tr = t[0] - ty, tg = t[1] - ty, tb = t[2] - ty
+    const R = 0.02 + m.col.range * 0.9, wd = 0.01 + m.col.soft * 0.3, op = ops.col ?? (had ? 'int' : undefined)
+    merge(field(`col:${t.join()},${m.col.range},${m.col.soft}`, (dst) => {
+      for (let j = 0; j < n; j++) {
+        // chroma distance (so shade of the same colour still counts), a little brightness so a grey target means a grey of
+        // that brightness; near-greys have almost no chroma, so they land together instead of flickering across the edge
+        const d = Math.hypot(C[j * 3] - tr, C[j * 3 + 1] - tg, C[j * 3 + 2] - tb) + 0.3 * Math.abs(Y[j] - ty)
+        dst[j] = Math.max(dst[j], 1 - smooth(R - wd * 0.2, R + wd, d))
+      }
+    }), op)
+  }
   // soften: a [1 2 1] pass each way for the cells' stair steps, then the feather: three box blurs each way, up to about 3%
   // of the long edge wide at 100 (squared, so low feathers stay crisp)
   const tmp = new Float32Array(n)
@@ -1654,17 +2132,55 @@ export function areaMask(m: AreaMask & { invert?: boolean; feather?: number }, g
   return out
 }
 
+/**
+ * Classical sky into `dst` (no model): seeds are bright, smooth cells in the top 40% of the photo that are blue-ish (or
+ * almost colourless and very bright, for overcast); they flood out across cells that change by less than a step and
+ * aren't textured, and the result fades out going down (nothing past the lower third of the photo is sky).
+ * Weak on purpose: it is good on clean skies, and loses ground to haze at the horizon, busy clouds, blue walls or water
+ * (the vertical fade keeps those mostly out), and it leaves tree and wire edges soft rather than cutting them.
+ */
+function skyField(dst: Float32Array, Y: Float32Array, C: Float32Array, w: number, h: number, sens: number, step: (a: number, b: number) => number): void {
+  const n = w * h, T = selStep(sens) * 0.6
+  // texture: the biggest change to the cell's right or lower neighbour (leaves, wires and buildings are high)
+  const tex = new Float32Array(n)
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const j = y * w + x
+      tex[j] = Math.max(x < w - 1 ? step(j, j + 1) : 0, y < h - 1 ? step(j, j + w) : 0)
+    }
+  const seen = new Uint8Array(n), queue = new Int32Array(n)
+  let tail = 0
+  for (let y = 0; y < Math.floor(h * 0.4); y++)
+    for (let x = 0; x < w; x++) {
+      const j = y * w + x, blue = C[j * 3 + 2] - C[j * 3] > 0.03, grey = Math.hypot(C[j * 3], C[j * 3 + 1], C[j * 3 + 2]) < 0.06 && Y[j] > 0.75
+      if (Y[j] > 0.45 && tex[j] < T * 0.4 && (blue || grey)) ((seen[j] = 1), (queue[tail++] = j))
+    }
+  for (let head = 0; head < tail; head++) {
+    const a = queue[head], x = a % w
+    dst[a] = 1
+    for (const b of [x > 0 ? a - 1 : -1, x < w - 1 ? a + 1 : -1, a - w, a + w]) {
+      if (b < 0 || b >= n || seen[b] || Y[b] < 0.25 || tex[b] > T * 0.8 || step(a, b) > T) continue
+      seen[b] = 1
+      queue[tail++] = b
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const k = 1 - smooth(0.5, 0.9, (y + 0.5) / h)
+    for (let x = 0; x < w; x++) dst[y * w + x] *= k
+  }
+}
+
 /** A running-sum box blur of radius r along each row (or each column), edges clamped: src -> dst, both w x h. */
 function boxBlur(src: Float32Array, dst: Float32Array, w: number, h: number, r: number, rows: boolean): void {
   const len = rows ? w : h, lines = rows ? h : w, d = 2 * r + 1
+  const st = rows ? 1 : w
   for (let l = 0; l < lines; l++) {
-    const idx = (i: number): number => (rows ? l * w + i : i * w + l)
-    const at = (i: number): number => src[idx(Math.min(len - 1, Math.max(0, i)))]
+    const b = rows ? l * w : l, last = len - 1
     let s = 0
-    for (let i = -r; i <= r; i++) s += at(i)
+    for (let i = -r; i <= r; i++) s += src[b + Math.min(last, Math.max(0, i)) * st]
     for (let i = 0; i < len; i++) {
-      dst[idx(i)] = s / d
-      s += at(i + r + 1) - at(i - r)
+      dst[b + i * st] = s / d
+      s += src[b + Math.min(last, i + r + 1) * st] - src[b + Math.max(0, i - r) * st]
     }
   }
 }

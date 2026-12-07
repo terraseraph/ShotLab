@@ -1,0 +1,49 @@
+/* Library filter: button + chips, popover (desktop) or bottom sheet (phone), albums. Scoped under .fl. */
+.fl { position: relative; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.fl button { font: inherit; color: inherit; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.fl-btn { height: 26px; padding: 0 10px; border-radius: 13px; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; background: var(--panel-2); color: var(--text-2); border: 1px solid var(--raised); white-space: nowrap; }
+.fl-btn svg { width: 14px; height: 14px; }
+.fl-btn:hover, .fl-btn.on { background: var(--panel-3); color: #fff; }
+.fl-btn.on { border-color: var(--accent-line); color: var(--accent); }
+.fl-btn b { font-weight: 600; font-size: 11px; background: var(--accent); color: var(--accent-ink); border-radius: 8px; padding: 0 5px; }
+.fl-chip { height: 26px; max-width: 220px; padding: 0 9px; border-radius: 13px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--accent-dim); color: var(--accent); border: 1px solid var(--accent-line); }
+.fl-chip span { margin-left: 4px; opacity: 0.8; }
+
+.fl-pop { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 40; width: 380px; max-width: calc(100vw - 24px); max-height: min(70vh, 560px); overflow-y: auto; padding: 12px 14px; border-radius: var(--radius-lg); background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 18px 50px rgb(0 0 0 / 0.6); }
+.sl-lib-tools .fl-pop { bottom: auto; top: calc(100% + 6px); }
+
+.fl-back { position: fixed; inset: 0; z-index: 60; background: rgb(0 0 0 / 0.55); display: flex; align-items: flex-end; justify-content: center; }
+.fl-sheet { width: 100%; max-width: 640px; max-height: 86vh; max-height: 86dvh; overflow-y: auto; overflow-x: hidden; padding: 8px 16px calc(14px + env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; background: var(--panel); border: 1px solid var(--line-2); border-bottom: 0; box-sizing: border-box; }
+.fl-grab { width: 40px; height: 4px; border-radius: 2px; background: var(--raised); margin: 4px auto 10px; }
+.fl .fl-done { width: 100%; min-height: 48px; margin-top: 10px; border-radius: 14px; background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 16px; }
+
+.fl-panel { display: flex; flex-direction: column; gap: 12px; font-size: 13px; color: var(--text-2); }
+.fl-row { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.fl-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); }
+.fl-seg { display: flex; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--line-2); overflow: hidden; }
+.fl-seg button { flex: 1 1 0; min-width: 0; min-height: 32px; padding: 0 4px; font-size: 12px; white-space: nowrap; color: var(--text-2); }
+.fl-seg button.on { background: var(--accent-dim); color: var(--accent); }
+.fl-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+.fl-opt { min-height: 30px; max-width: 100%; padding: 0 11px; border-radius: 15px; font-size: 12px; background: var(--panel-2); border: 1px solid var(--raised); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-opt.on { background: var(--accent-dim); color: var(--accent); border-color: var(--accent-line); }
+.fl-pair { display: flex; align-items: center; gap: 8px; }
+.fl-pair input, .fl-name { flex: 1 1 0; min-width: 0; min-height: 34px; padding: 0 8px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line-2); color: var(--text); font: inherit; font-size: 13px; color-scheme: dark; }
+.fl-albums { display: flex; flex-direction: column; gap: 6px; }
+.fl-album { display: flex; align-items: stretch; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--raised); min-height: 38px; }
+.fl-album.on { border-color: var(--accent-line); background: var(--accent-dim); }
+.fl-pick { flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 10px; text-align: left; }
+.fl-pick span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-album.on .fl-pick { color: var(--accent); }
+.fl-pick small, .fl-none { font-size: 11px; color: var(--faint); white-space: nowrap; }
+.fl-ic { flex: none; min-width: 36px; padding: 0 6px; color: var(--faint); font-size: 15px; }
+.fl-ic.warn { color: var(--reject-text); font-size: 12px; }
+.fl-album .fl-name { border: 0; background: transparent; }
+.fl-albums > .fl-opt { align-self: flex-start; }
+.fl-reset { align-self: flex-start; min-height: 32px; padding: 0 14px; border-radius: 9px; background: var(--panel-3); border: 1px solid var(--line-2); font-size: 12px; }
+.fl-reset:disabled { opacity: 0.4; }
+
+/* New-album name row (desktop strip bar and phone home) */
+.fl-newalbum { display: flex; align-items: center; gap: 8px; flex: 1 1 220px; min-width: 0; }
+.fl-newalbum .fl-name { min-height: 40px; }
+.fl-newalbum button { min-height: 40px; padding: 0 14px; border-radius: 10px; }
+.fl-newalbum button:disabled { opacity: 0.45; }

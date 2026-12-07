@@ -3,9 +3,10 @@ import { AnimatePresence, motion } from 'motion/react'
 import { api, isRemote, type AiState } from '../../api'
 import { Icon } from '../Icon'
 import { KEY_PAGES } from '../../lab/assist/llm'
+import { ObjectCard } from './ObjectSelect'
 
 /** One turn of the conversation: what was asked, what the AI did (Undo restores the recipe before it). */
-export interface Turn { id: number; ask: string; reply?: string; error?: string; undone?: boolean }
+export interface Turn { id: number; ask: string; reply?: string; error?: string; undone?: boolean; /** an object area was made with taps because the Object model isn't downloaded */ needsModel?: boolean }
 
 interface Props {
   ai: AiState | null
@@ -398,6 +399,9 @@ export const Assistant = forwardRef<AssistantHandle, Props>(function Assistant(p
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Describe it without the Object model: the one-time download offer (ObjectCard hides itself once it's on the device). */}
+      {last?.needsModel && !last.undone && hideLast !== last.id && !p.busy && <ObjectCard />}
 
       <AnimatePresence initial={false}>
         {pop === 'denoise' && p.denoise?.panel && (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BASE_JPEG, BASE_RAW, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, autoSource, colourOnly, curveLut, denoiseOf, gainsToTempTint, linearToSrgb, lookOf, prepare, render,
+  BASE_JPEG, BASE_RAW, HEADROOM, HI_KNEE, HI_KNEE_PULL, applyPixel, headroomOf, headroomShoulder, MAX_LOCAL, MAX_SPOTS, MAX_STROKES, autoSource, colourOnly, curveLut, denoiseOf, gainsToTempTint, linearToSrgb, lookOf, prepare, render, pcg, cellNoise, grainNoise, grainWeight, finishPixel, type Mods,
   sanitize, sanitizeGeometry, scaleLook, srgbToLinear, summarize, wbGains, withLook, type Recipe
 } from './grade'
 import { LOOKS, LOOK_GROUPS, withPop } from './looks'
@@ -275,5 +275,118 @@ describe('noise filter reach', () => {
     expect(nrReach([0.5, 0], 4000)).toBeLessThan(both)
     expect(nrReach([0, 0.5], 4000)).toBeLessThan(both)
     expect(nrReach([0.5, 0.5], 8000)).toBeGreaterThan(both)
+  })
+})
+
+describe('film grain', () => {
+  it('sanitize keeps it clamped with defaults, and drops it at amount 0', () => {
+    expect(sanitize({ grain: { amount: 140, size: -5 } }).grain).toEqual({ amount: 100, size: 0, roughness: 50 })
+    expect(sanitize({ grain: { amount: 0, size: 80 } }).grain).toBeUndefined()
+    expect('grain' in sanitize({})).toBe(false)
+  })
+  it('prepare carries it as 0..1', () => {
+    expect(prepare({ grain: { amount: 50, size: 20, roughness: 100 } }).grain).toEqual([0.5, 0.2, 1])
+    expect(prepare({}).grain[0]).toBe(0)
+  })
+  it('the hash is deterministic and spreads', () => {
+    expect(pcg(12345)).toBe(pcg(12345))
+    expect(cellNoise(3, 7)).toBe(cellNoise(3, 7))
+    const vals = new Set(Array.from({ length: 50 }, (_, i) => cellNoise(i, 2)))
+    expect(vals.size).toBe(50)
+    for (const v of vals) expect(Math.abs(v)).toBeLessThanOrEqual(1)
+  })
+  it('the pattern is the same at twice the output size (long-edge units)', () => {
+    // pixel (x, y) of a 2048 px output and pixel (2x, 2y) of a 4096 px one are the same place
+    for (const [x, y] of [[100, 40], [733, 512], [2000, 1500]]) {
+      const small = grainNoise(x / 2048, y / 2048, 0.5, 0.5), big = grainNoise((2 * x) / 4096, (2 * y) / 4096, 0.5, 0.5)
+      expect(big).toBeCloseTo(small, 9)
+    }
+  })
+  it('does not depend on the tile: a whole-output coordinate gives one value, and finishPixel matches grainNoise', () => {
+    const p = prepare({ grain: { amount: 100, size: 50, roughness: 50 } })
+    // the same whole-output position reached as the corner of one tile or the middle of another
+    const nx = 0.4321, ny = 0.7, long = 3000
+    const px = (): Float32Array => { const d = Float32Array.from([0.5, 0.5, 0.5]); finishPixel(p, nx, ny, d, null, null, { clarity: 0, blur: 0 } as Mods, 1.5, null, long); return d }
+    const a = px(), b = px()
+    expect(Array.from(a)).toEqual(Array.from(b))
+    const want = 0.5 + grainNoise(nx, ny / 1.5, 0.5, 0.5) * 0.12 * grainWeight(0.5)
+    expect(a[0]).toBeCloseTo(want, 5)
+    expect(a[0]).toBeCloseTo(a[2], 9) // monochrome
+  })
+  it('weighs midtones above deep shadows and highlights', () => {
+    expect(grainWeight(0.5)).toBeGreaterThan(grainWeight(0.02) * 2.5)
+    expect(grainWeight(0.5)).toBeGreaterThan(grainWeight(0.98) * 2.5)
+  })
+})
+
+describe('highlight headroom (RAW, pipeline 2)', () => {
+  const lut = (lin: number, rc: Recipe, headroom: number): number => {
+    const o = new Float32Array(3)
+    const p = prepare(rc, BASE_RAW, headroom)
+    applyPixel(p, lin, lin, lin, o, 0)
+    return o[1]
+  }
+  it('the shoulder is the identity up to its knee, monotonic, and lands on 1 at the largest value', () => {
+    let last = -1
+    for (let v = 0; v <= 0.8; v += 0.05) expect(headroomShoulder(v, 0.8, 8)).toBeCloseTo(v, 12)
+    for (let v = 0; v <= 12; v += 0.1) {
+      const s = headroomShoulder(v, 0.8, 8)
+      expect(s).toBeGreaterThanOrEqual(last)
+      expect(s).toBeLessThanOrEqual(1)
+      last = s
+    }
+    expect(headroomShoulder(8, 0.8, 8)).toBeCloseTo(1, 12)
+    expect(headroomShoulder(20, 0.8, 8)).toBe(1)
+  })
+  it('a negative Highlights lowers the knee and pulls more of the range in', () => {
+    expect(prepare({}, BASE_RAW, 4).hiKnee).toBeCloseTo(HI_KNEE, 12)
+    expect(prepare({ highlights: 40 }, BASE_RAW, 4).hiKnee).toBeCloseTo(HI_KNEE, 12) // positive: unchanged
+    const k = prepare({ highlights: -100 }, BASE_RAW, 4).hiKnee
+    expect(k).toBeCloseTo(HI_KNEE - HI_KNEE_PULL, 12)
+    // value 1.0 in the working image (clipped white) x 2 EV base gain: below the max, it sits lower with the pulled knee
+    expect(headroomShoulder(2, k, 8)).toBeLessThan(headroomShoulder(2, HI_KNEE, 8))
+  })
+  it('the CPU twin: headroom 4 holds detail above white that headroom 1 flattens, and Highlights -100 darkens it more', () => {
+    // 1.5 and 4 are "above white" in the working image
+    const a = lut(0.25, {}, 4), b = lut(0.75, {}, 4), c = lut(1.5, {}, 4), d = lut(4, {}, 4)
+    expect(a).toBeLessThan(b)
+    expect(b).toBeLessThan(c)
+    expect(c).toBeLessThan(d)
+    expect(d).toBeCloseTo(1, 2) // the headroom maximum is white
+    expect(lut(1.5, { highlights: -100 }, 4)).toBeLessThan(c)
+  })
+  it('without headroom the output is exactly the old path (JPEGs and old RAW edits)', () => {
+    for (const rc of [{}, { highlights: -100 }, { exposure: 1, contrast: 20 }] as Recipe[]) {
+      for (const v of [0, 0.05, 0.3, 0.7, 1]) {
+        const p1 = prepare(rc, BASE_RAW), p2 = prepare(rc, BASE_RAW, 1)
+        const o1 = new Float32Array(3), o2 = new Float32Array(3)
+        applyPixel(p1, v, v, v, o1, 0)
+        applyPixel(p2, v, v, v, o2, 0)
+        expect(Array.from(o1)).toEqual(Array.from(o2))
+      }
+    }
+  })
+  it('rebuilt colour above white (a pink clipped window) comes out neutral; colour below white is untouched', () => {
+    const o = new Float32Array(3), p = prepare({}, BASE_RAW, 4)
+    applyPixel(p, 2.83, 0.74, 1.34, o, 0)
+    expect(Math.max(...o) - Math.min(...o)).toBeLessThan(0.03)
+    const q = new Float32Array(3)
+    applyPixel(p, 0.5, 0.3, 0.1, q, 0)
+    expect(q[0] - q[2]).toBeGreaterThan(0.2) // below white: still colourful
+  })
+  it('headroomOf: RAW gets 4 when stamped or unedited, old edits and JPEGs get 1', () => {
+    expect(headroomOf({}, true)).toBe(HEADROOM)
+    expect(headroomOf({ pipeline: 2 }, true)).toBe(HEADROOM)
+    expect(headroomOf({ pipeline: 2, exposure: 1 }, true)).toBe(HEADROOM)
+    expect(headroomOf({ exposure: 1 }, true)).toBe(1)
+    expect(headroomOf({}, false)).toBe(1)
+    expect(headroomOf({ pipeline: 2, exposure: 1 }, false)).toBe(1)
+  })
+  it('pipeline survives sanitize but never a look, a preset or withLook onto an unstamped photo', () => {
+    expect(sanitize({ pipeline: 2, exposure: 1 }).pipeline).toBe(2)
+    expect(sanitize({ pipeline: 1 }).pipeline).toBeUndefined()
+    expect(lookOf({ pipeline: 2, contrast: 10 })).toEqual({ contrast: 10 })
+    expect(withLook({ exposure: 1 }, { pipeline: 2, contrast: 10 }).pipeline).toBeUndefined()
+    expect(withLook({ exposure: 1, pipeline: 2 }, { contrast: 10 }).pipeline).toBe(2)
   })
 })

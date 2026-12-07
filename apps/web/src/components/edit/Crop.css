@@ -32,3 +32,12 @@
 .cr-sw { left: 0; top: 100%; cursor: nesw-resize; }
 .cr-w { left: 0; top: 50%; cursor: ew-resize; }
 @media (pointer: coarse) { .cr-h { width: 34px; height: 34px; margin: -17px 0 0 -17px; } .cr-h::after { inset: 11px; } }
+
+/* perspective: a fine alignment grid over the frame while one of its sliders is held */
+.cr-grid { position: absolute; pointer-events: none; opacity: 0; transition: opacity 0.12s; background-image: linear-gradient(rgb(255 255 255 / 0.4) 1px, transparent 1px), linear-gradient(90deg, rgb(255 255 255 / 0.4) 1px, transparent 1px); background-size: 12.5% 12.5%; }
+body:has(.cr-persp input:active) .cr-grid { opacity: 1; }
+.cr-persp.compact { display: flex; flex-direction: column; gap: 8px; }
+.cr-asp:disabled { opacity: 0.4; }
+
+/* Desktop panel: the sheet body has no side padding, so slider values hit the edge and were clipped */
+.ed:not(.mobile) .ed-sheet-b > .cr-panel { padding: 0 14px; }

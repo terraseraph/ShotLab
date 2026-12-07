@@ -1,10 +1,10 @@
-import { encodePixels, type EncodeJob, type Encoder } from './encode'
+import { encodePixels, type EncodeJob, type Encoded } from './encode'
 import type { EncodeRequest, EncodeResponse } from './encode-worker'
 
 /** One shared encode worker (batch exports reuse it); the pixel buffer is transferred, not copied. Falls back to the page. */
 let worker: Worker | null = null
 let nextId = 1
-const pending = new Map<number, { resolve: (r: { blob: Blob; encoder: Encoder }) => void; reject: (e: Error) => void }>()
+const pending = new Map<number, { resolve: (r: Encoded) => void; reject: (e: Error) => void }>()
 
 function spawn(): Worker {
   const w = new Worker(new URL('./encode-worker.ts', import.meta.url), { type: 'module', name: 'shotlab-encode' })
@@ -22,7 +22,7 @@ function spawn(): Worker {
   return w
 }
 
-export function encodeInWorker(job: EncodeJob): Promise<{ blob: Blob; encoder: Encoder }> {
+export function encodeInWorker(job: EncodeJob): Promise<Encoded> {
   if (typeof Worker === 'undefined') return encodePixels(job)
   try {
     worker ??= spawn()
@@ -33,6 +33,6 @@ export function encodeInWorker(job: EncodeJob): Promise<{ blob: Blob; encoder: E
   return new Promise((resolve, reject) => {
     const id = nextId++
     pending.set(id, { resolve, reject })
-    w.postMessage({ ...job, id } satisfies EncodeRequest, [job.px.buffer])
+    w.postMessage({ ...job, id } satisfies EncodeRequest, job.hdr ? [job.px.buffer, job.hdr.gain.buffer] : [job.px.buffer])
   })
 }

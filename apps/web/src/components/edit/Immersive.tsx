@@ -42,6 +42,7 @@ const TRACKS: Record<string, string[]> = {
   glow: ['#3a3a3a', '#fff1cf'],
   halation: ['#3a2a26', '#ff6a3d'],
   fringe: ['#4a5cff', '#d8d8d8', '#ff4a6a'],
+  grain: ['#6a6a6a', '#d0d0d0'],
   flare: ['#2e2a22', '#ffd27a'],
   contrast: ['#7a7a7a', '#f0f0f0']
 }
@@ -69,6 +70,9 @@ const DESCRIBE: Record<string, string> = {
   halation: 'Film look: a red-orange glow around bright highlights',
   fringe: 'Red and blue edges toward the corners, like an old lens',
   vignette: 'Darker (or lighter) corners',
+  grain: 'Film grain: fine speckle that looks the same at any size',
+  grainSize: 'How coarse the grain is',
+  grainRough: 'Smooth and soft, or gritty',
   midpoint: 'How far in the vignette reaches',
   feather: 'How soft the edge is',
   rfeather: 'How soft the radial in the mask is',
@@ -87,7 +91,17 @@ const DESCRIBE: Record<string, string> = {
   bstr: 'How strong each stroke is',
   bsoft: 'How soft the brush edge is',
   strength: 'How strong the stroke is',
-  soft: 'How soft the stroke edge is'
+  soft: 'How soft the stroke edge is',
+  straighten: 'Turn the photo to level the horizon',
+  pv: 'Fix lines that lean in or out (tall buildings)',
+  ph: 'Fix lines that lean left or right',
+  prot: 'Turn the photo, as part of the perspective fix',
+  pasp: 'Stretch it wider or taller',
+  psc: 'Zoom the corrected photo in or out',
+  ldist: 'Straighten bowed lines: barrel or pincushion',
+  lvig: 'Darker or lighter corners from the lens',
+  lcaR: 'Red and cyan edges round bright details',
+  lcaB: 'Blue and yellow edges round bright details'
 }
 
 const fmtDefault = (v: number): string => (v > 0 ? `+${Math.round(v)}` : `${Math.round(v)}`)
@@ -106,7 +120,7 @@ const Svg = ({ d, size = 20 }: { d: string; size?: number }) => (
 /** A tool in the strip that does something instead of holding a value (the white balance picker, a drawer). */
 export interface StripTool { key: string; label: string; on?: boolean; dot?: boolean; run: () => void }
 
-export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, quietStart, tools = [] }: {
+export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, quietStart, tools = [], head }: {
   params: DialParam[]
   sel: string
   /** Settings switched off (tapped again: they come back to this value). */
@@ -121,6 +135,8 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
   quietStart?: boolean
   /** Tools after the settings, named the same way. */
   tools?: StripTool[]
+  /** Above the settings (Crop: the Crop | Perspective | Lens switch). */
+  head?: ReactNode
 }) {
   // Names show for a moment whenever the group changes, then fold to icons (the chosen one keeps its name).
   const [flash, setFlash] = useState(!quietStart)
@@ -184,6 +200,7 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
       style={{ ['--nmw' as string]: `${nmw}px`, top, maxHeight: Math.max(120, bottom - top) }}
       onPointerDown={(e) => e.stopPropagation()}
     >
+      {head}
       {params.map((p, i) => {
         const changed = p.value !== (p.reset ?? 0)
         return (
@@ -549,7 +566,7 @@ function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, area, bar, holdDesc = false, swiping = false }: {
+export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, area, onNew, bar, holdDesc = false, swiping = false }: {
   group: ImGroupId
   onGroup: (g: ImGroupId | 'more') => void
   /** The chosen setting (slider groups). */
@@ -569,6 +586,8 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
   /** Editing an area: the groups that don't apply give their room to one button for the area itself (its shape and
    *  actions, or a new area); the rest keep their places. */
   area?: { label: string; on: boolean; isNew: boolean; onClick: () => void }
+  /** Editing an area: the empty gap between the groups and the area's button becomes "+ New area". */
+  onNew?: () => void
   /** A swipe on the photo is changing the value (the corner slider's readout follows the knob meanwhile). */
   swiping?: boolean
   /** Swiping up / down through the settings: the one-liner stays up (and follows), and goes half a second after. */
@@ -660,11 +679,23 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
             g.id === AREA_HIDES[AREA_HIDES.length - 1] ? (
               <span key="area" className="imb-gw area">
                 <span className="sep" aria-hidden />
-                <button className={`imb-area ${area.on ? 'on' : ''}`} onClick={area.onClick} aria-pressed={area.on} aria-label={area.isNew ? 'New area' : `${area.label}: its shape and actions`}>
-                  {area.on && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
-                  <Svg d={area.isNew ? 'M12 5v14M5 12h14' : 'M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4'} />
-                  <span className="t">{area.isNew ? 'New' : area.label}</span>
-                </button>
+                {!area.isNew && (
+                  <button className={`imb-area ${area.on ? 'on' : ''}`} onClick={area.onClick} aria-pressed={area.on} aria-label={`${area.label}: its shape and actions`}>
+                    {area.on && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
+                    <Svg d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" />
+                    <span className="t">{area.label}</span>
+                  </button>
+                )}
+              </span>
+            ) : g.id === AREA_HIDES[1] ? (
+              // the gap: a round amber + with its label
+              <span key={g.id} className="imb-gw newgap">
+                {onNew && (
+                  <button className="imb-new" onClick={onNew} aria-label="New area">
+                    <i><Svg d="M12 5v14M5 12h14" size={18} /></i>
+                    <span className="t">New area</span>
+                  </button>
+                )}
               </span>
             ) : (
               <span key={g.id} className="imb-gw" aria-hidden />

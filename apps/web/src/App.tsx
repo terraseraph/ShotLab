@@ -7,8 +7,9 @@ import { RecentView } from './Recent'
 import { FullscreenButton } from './Fullscreen'
 import { Viewer } from './Viewer'
 import { desktop } from './desktop'
-import { maybeEntry, register, setFlag, shotOf } from './lab/library'
+import { maybeEntry, register, setMarks, shotOf, watchMarks } from './lab/library'
 import * as recents from './lab/recents'
+import { marksKey } from './lab/marks'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 import { Home } from './Home'
 import { ShotDropDialog } from './ShotDropDialog'
@@ -74,7 +75,7 @@ async function rememberPhoto(source: PhotoSource, photo: PhotoEntry): Promise<vo
       try {
         const b = await source.read(photo)
         const thumb = await photoImage(source, photo).then((i) => (i ? recents.smallThumb(i) : undefined)).catch(() => undefined)
-        await recents.addCopy(new File([b], photo.name, { type: b.type, lastModified: photo.modified }), thumb)
+        await recents.addCopy(new File([b], photo.name, { type: b.type, lastModified: photo.modified }), thumb, marksKey(source, photo))
       } catch {
         /* not kept */
       }
@@ -83,7 +84,7 @@ async function rememberPhoto(source: PhotoSource, photo: PhotoEntry): Promise<vo
   }
   if (!where) return
   const thumb = await photoImage(source, photo).then((b) => (b ? recents.smallThumb(b) : undefined)).catch(() => undefined)
-  await recents.addPhoto({ name: photo.name, thumb, ...where })
+  await recents.addPhoto({ name: photo.name, thumb, mkey: marksKey(source, photo), ...where })
 }
 
 /** ShotLab: one photo at a time, so picking many doesn't decode them all at once. */
@@ -433,11 +434,15 @@ export function App() {
   }, [show])
 
   const patch = useCallback((ids: number[], p: ShotPatch) => {
-    if (p.flag !== undefined) setFlag(ids, p.flag)
+    if (p.flag !== undefined || p.rating !== undefined) setMarks(ids, p)
     setShots((s) => s.map((x) => shotOf(x.id) ?? x))
   }, [])
 
+  // saved ratings / flags load after the first paint
+  useEffect(() => watchMarks(() => setShots((s) => s.map((x) => shotOf(x.id) ?? x))), [])
+
   const onEdited = useCallback((id: number, on: boolean) => {
+    labLibrary.markEdited(id, on)
     setEdited((s) => {
       if (s.has(id) === on) return s
       const n = new Set(s)
@@ -666,7 +671,7 @@ export function App() {
       <InstallPrompt />
       <UpdatePrompt />
 
-      <div className="toasts" aria-live="polite">
+      <div className={`toasts ${mobile ? 'mobile' : ''}`} aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.tone === 'error' ? 'error' : ''}`}>
             {t.text}

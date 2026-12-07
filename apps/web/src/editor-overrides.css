@@ -27,6 +27,11 @@
 .ad-progress span { position: relative; font-size: 11px; line-height: 18px; padding: 0 8px; color: var(--text-2); }
 .ad-credit { margin: 0; font-size: 11px; color: var(--faintest); }
 .ad-credit a { color: var(--faint); }
+/* Clear AI cache: a small text button, plus its inline Yes / No. */
+.ad-clear-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ad-clear { background: none; border: 0; padding: 0; font-size: 11.5px; color: var(--faint); text-decoration: underline; cursor: pointer; }
+.ad-clear:hover { color: var(--text-2); }
+.ad-clear:disabled { opacity: 0.4; cursor: default; text-decoration: none; }
 
 /* Phones: the editor's top bar wraps instead of pushing Reset all / Done off screen. */
 .ed.mobile .ed-top { flex-wrap: wrap; row-gap: 6px; }
@@ -56,3 +61,26 @@
 .ab-pop-denoise .ad-box.compact { margin: 0; border: 0; background: none; padding: 12px; gap: 8px; }
 .ad-box.compact .ad-ask p { font-size: 11.5px; }
 .ad-box.compact .ad-credit { font-size: 10.5px; margin: 0; }
+
+/* Export options (components/edit/ExportOptions.tsx) */
+.xo { display: grid; gap: 8px; }
+.xo-sec { display: grid; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.xo-h { margin: 0; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint); font-weight: 600; }
+.xo-seg { display: flex; flex-wrap: wrap; }
+.xo-seg > button { height: 26px; padding: 0 9px; font-size: 12px; flex: 1 1 auto; }
+.xo-seg > button.on { background: var(--panel-3); color: #fff; }
+.xo-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.xo-lab { flex: none; min-width: 64px; font-size: 12px; color: var(--muted); }
+.xo-range { flex: 1; min-width: 0; accent-color: var(--accent); }
+.xo-val { flex: none; width: 36px; text-align: right; font: 12px var(--mono); color: var(--muted); }
+.xo-num, .xo-text { height: 28px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 6px; padding: 0 8px; color: var(--text); font-size: 12px; min-width: 0; }
+.xo-num { width: 80px; }
+.xo-text { width: 100%; box-sizing: border-box; }
+.xo-note { margin: 0; font-size: 11.5px; color: var(--faint); line-height: 1.45; }
+.xo-check { display: flex; align-items: center; gap: 8px; font-size: 12px; cursor: pointer; }
+.xo-check input { accent-color: var(--accent); }
+.xo-scroll { max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; padding-right: 2px; }
+.imd:has(.xo-phone) { max-height: 60vh; }
+.imd-panel .xo-seg > button { height: 34px; font-size: 13px; }
+.imd-panel .xo-text, .imd-panel .xo-num { height: 36px; font-size: 16px; }
+.xo-seg.ed-export-fmt { display: flex; }

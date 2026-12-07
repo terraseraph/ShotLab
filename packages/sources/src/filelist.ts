@@ -110,8 +110,9 @@ export class FileListFolderSource implements PhotoSource {
     // kept in IndexedDB by the app, since the source is read-only
   }
 
-  async saveCopy(_photo: PhotoEntry, fileName: string, data: Blob): Promise<void> {
+  async saveCopy(_photo: PhotoEntry, fileName: string, data: Blob): Promise<void | 'downloaded'> {
     download(data, fileName)
+    return 'downloaded'
   }
 
   close(): void {

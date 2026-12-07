@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
-import { HSL_BANDS, HSL_CENTERS, type HslBand, type Recipe, type Wheel } from '@shared/grade'
+import { HSL_BANDS, HSL_CENTERS, type HslBand, type Lens, type Recipe, type Wheel } from '@shared/grade'
+import { refitForLens } from '@shotlab/grade/geometry'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
 import type { DialParam } from './Dial'
@@ -19,6 +20,8 @@ interface Props {
   setHsl: (b: HslBand, ch: 'h' | 's' | 'l', v: number) => void
   setWheel: (w: (typeof WHEELS)[number], p: Partial<Wheel>) => void
   sel: Sel
+  /** The working image's size: a distortion change refits the crop (see refitForLens). */
+  size?: [number, number]
   /** Select a local tool and open the Local sheet on it. */
   onLocal: (s: NonNullable<Sel>) => void
   /** Save a preset (Looks > My looks): the whole edit, or only the look. */
@@ -111,7 +114,19 @@ export function EditsPanel(p: Props) {
 
   const detail: ReactNode[] = []
   for (const x of p.params.detail) {
-    if (x.key === 'midpoint' || x.key === 'feather') continue
+    if (x.key === 'midpoint' || x.key === 'feather' || x.key === 'grainSize' || x.key === 'grainRough') continue
+    if (x.key === 'grain') {
+      if (!r.grain) continue
+      const [gs, gr] = ['grainSize', 'grainRough'].map((k) => p.params.detail.find((d) => d.key === k)!)
+      detail.push(
+        <Row key="grain" title="Grain" onRemove={drop((n) => delete n.grain)}>
+          <Slider label="Amount" value={x.value} min={0} max={100} onChange={x.onChange} />
+          <Slider label="Size" value={gs.value} min={0} max={100} reset={50} onChange={gs.onChange} />
+          <Slider label="Roughness" value={gr.value} min={0} max={100} reset={50} onChange={gr.onChange} />
+        </Row>
+      )
+      continue
+    }
     if (x.key === 'vignette') {
       if (!vig) continue
       const [mid, fea] = ['midpoint', 'feather'].map((k) => p.params.detail.find((d) => d.key === k)!)
@@ -134,6 +149,27 @@ export function EditsPanel(p: Props) {
     )
   }
   if (detail.length) groups.push({ title: 'Detail & effects', rows: detail })
+
+  // Manual lens corrections: one row per correction that is set.
+  const lens: ReactNode[] = []
+  const setLens = (k: keyof Lens, v: number | undefined): void =>
+    p.update((c) => {
+      const l: Lens = { ...(c.lens ?? {}) }
+      if (v) l[k] = v
+      else delete l[k]
+      const n = { ...c }
+      if (Object.keys(l).length) n.lens = l
+      else delete n.lens
+      if (p.size && (n.geometry || l.dist)) {
+        const g = refitForLens(n.geometry, p.size[0], p.size[1], n.lens)
+        if (g) n.geometry = g
+        else delete n.geometry
+      }
+      return n
+    })
+  for (const [k, label] of [['dist', 'Lens distortion'], ['vig', 'Lens vignetting'], ['caR', 'Red/Cyan fringe fix'], ['caB', 'Blue/Yellow fringe fix']] as const)
+    if (r.lens?.[k]) lens.push(<Row key={`lens-${k}`} removeLabel={label} onRemove={() => setLens(k, undefined)}><Slider label={label} value={r.lens[k]!} min={-100} max={100} onChange={(v) => setLens(k, Math.round(v))} /></Row>)
+  if (lens.length) groups.push({ title: 'Lens', rows: lens })
 
   // Local tools: shown, hidden, or removed here; clicking one opens it in the Local sheet.
   const local: ReactNode[] = []

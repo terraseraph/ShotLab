@@ -44,3 +44,23 @@ describe('encodeTiff', () => {
     expect([...new Uint16Array(buf.slice(off))]).toEqual([1, 28496, 65535, 257, 0, 47839])
   })
 })
+
+describe('grey TIFF', () => {
+  it('writes one BlackIsZero sample per pixel', async () => {
+    const buf = await encodeTiff(2, 1, new Uint8ClampedArray(PX), { gray: true }).arrayBuffer()
+    const dv = new DataView(buf)
+    const tags = new Map<number, number>()
+    for (let i = 0, n = dv.getUint16(8, true); i < n; i++) tags.set(dv.getUint16(10 + i * 12, true), dv.getUint32(10 + i * 12 + 8, true))
+    expect(tags.get(262)).toBe(1)
+    expect(tags.get(277)).toBe(1)
+    expect(tags.get(258)).toBe(8)
+    expect(tags.get(279)).toBe(2)
+    expect([...new Uint8Array(buf, tags.get(273)!, 2)]).toEqual([10, 40])
+  })
+  it('16-bit grey takes the red value of each pixel', async () => {
+    const buf = await encodeTiff(2, 1, new Uint16Array([1000, 0, 0, 2000, 5, 5]), { gray: true }).arrayBuffer()
+    const dv = new DataView(buf)
+    const at = buf.byteLength - 4
+    expect([dv.getUint16(at, true), dv.getUint16(at + 2, true)]).toEqual([1000, 2000])
+  })
+})

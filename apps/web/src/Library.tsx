@@ -6,6 +6,10 @@ import * as recents from './lab/recents'
 import type { RecentFolder, RecentPhoto } from './lab/recents'
 import { useCamera } from './lab/camera'
 import { AddMenu } from './AddMenu'
+import { FilterButton } from './components/filter/Filter'
+import { matches, useCriteria, type Filterable } from './lab/filters'
+import { useAlbums } from './lab/albums'
+import { keyOf } from './lab/library'
 import { cameraName, exposureText } from './lab/exif'
 
 /**
@@ -70,6 +74,8 @@ export function Library(p: Props) {
       return next
     })
   const [filter, setFilter] = useState<Filter>('all')
+  const [crit] = useCriteria() // the filter popover's criteria (shared with the editor strip)
+  const albumList = useAlbums()
   const [query, setQuery] = useState('')
   const [sel, setSel] = useState<Set<number>>(new Set())
   const [focus, setFocus] = useState<number | null>(null)
@@ -101,6 +107,7 @@ export function Library(p: Props) {
     return c
   }, [items])
 
+  const present = useMemo(() => new Set(p.shots.flatMap((s) => keyOf(s.id) ?? [])), [p.shots])
   const q = query.trim().toLowerCase()
   const shown: Item[] = useMemo(() => {
     const keep = (it: Item): boolean => {
@@ -120,8 +127,10 @@ export function Library(p: Props) {
       const v = by === 'modified' ? (a.photo.modified ?? 0) - (b.photo.modified ?? 0) : by === 'size' ? (a.photo.size ?? 0) - (b.photo.size ?? 0) : by === 'kind' ? collator.compare(kindLabel(a.photo), kindLabel(b.photo)) : 0
       return (v || collator.compare(a.photo.name, b.photo.name)) * (prefs.desc ? -1 : 1)
     }
-    return items.filter(keep).sort(cmp)
-  }, [items, filter, q, prefs.sort, prefs.desc])
+    const albumKeys = crit.album ? new Set(albumList.find((a) => a.id === crit.album)?.keys) : null
+    const ctx = { edited: (s: Filterable) => p.edited.has(s.id), keyOf: (s: Filterable) => keyOf(s.id), albumKeys }
+    return items.filter((it) => keep(it) && matches(it.shot, crit, ctx)).sort(cmp)
+  }, [items, filter, q, prefs.sort, prefs.desc, crit, albumList, p.edited])
   const folders = useMemo(() => (filter === 'all' ? p.listing.folders.filter((f) => !q || f.name.toLowerCase().includes(q)) : []), [p.listing.folders, filter, q])
 
   const focused = focus !== null ? items.find((it) => it.shot.id === focus) ?? null : null
@@ -318,6 +327,7 @@ export function Library(p: Props) {
                 </button>
               ))}
           </div>
+          <FilterButton items={p.shots} present={present} sheet={p.mobile} />
           {!p.mobile && right}
         </div>
 

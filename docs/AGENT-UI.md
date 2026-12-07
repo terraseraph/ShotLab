@@ -38,6 +38,7 @@ The selectors in §1 and §7, the rail order in §6 and the gesture recipes in �
 
 ```js
 // npm run dev  →  http://localhost:5180  (strict port; `vite preview` is 5181)
+// If 5180 is taken, run another server: `npx vite --port N --strictPort --bypass-lock` and use that port instead.
 const { chromium, devices } = require('playwright')
 const browser = await chromium.launch()
 
@@ -105,7 +106,7 @@ the in-app Back controls below.
   - Full screen `[aria-label="Full screen"]`.
   - On the phone home screen, a ☰ button `[aria-label="Sources and recents"]` that opens the sources drawer.
 - Messages:
-  - Toasts: `.toasts .toast` (`.toast.error` for errors). Info lasts 3.5 s, errors 6 s.
+  - Toasts: `.toasts .toast` (`.toast.error` for errors). Info lasts 3.5 s, errors 6 s. On a phone `.toasts.mobile` sits at 42% of the screen height (over the middle of the photo, never on the tool rows or sheets); on desktop at the bottom.
   - Errors: banner `.sl-error[role=alert]` with a "Dismiss" button.
   - "Opening…" pill `.sl-opening[role=status]`: shows while a source lists.
 
@@ -150,15 +151,28 @@ inputs.
   - ShotDrop live: a dialog with "Address" (default `localhost:8787`), "PIN" and "Connect"; needs a running ShotDrop.
   - FTP/SFTP: Electron app only.
 - **Recents:** picked files go into recents in IndexedDB. After a reload, reopen one from Home:
-  - Phone: `button.ph-photo[aria-label="Open <name>"]`.
+  - Phone: `button.ph-gcell[aria-label="Open <name>"]`.
   - Desktop: `.sl-card-recent`.
 
 ## 5. Home, library and viewer
 
 ### Phone home (`home/PhoneHome.tsx`)
 - **Heading:** "Empty light table" when there are no recents; "Pick up where you left off" when there are.
-- **Recents:** photos are `button.ph-photo[aria-label="Open <name>"]`, folders are `.ph-folders > button`, and
+- **Recents:** photos are `button.ph-gcell[aria-label="Open <name>"]`, folders are `.ph-folders > button`, and
   "Clear recents" is `button.ph-clear`.
+- **Gallery (phone home):** tabs `.ph-tabs [role=tab]` (Photos / Albums). Photos tab: `.ph-tools` row with the Sort `select[aria-label="Sort photos"]`
+  (recent / captured / rating), the Filter button and `button.ph-sel` (Select mode: tap cells to tick, then `select[aria-label="Add selection to album"]`;
+  "New album…" swaps the select for `[data-filter=new-album]`: `input[aria-label="Album name"]`, "Save", "Cancel"; Enter saves, Esc cancels). Grid `.ph-grid[data-ph=grid]` of square `button.ph-gcell` with `i.ph-flag.pick|rej`,
+  `i.ph-ed` (edited), `i.ph-stars` ("★3"). Footer `.ph-foot`: Clear recents and `[data-ph=storage]` ("N MB of 1.0 GB kept", only when copies exist).
+  Albums tab: `[data-ph=albums]` holding the album list (see Filter below). Ratings and edited badges are read from IndexedDB, so rate in the editor (digit keys),
+  then reload to see them on the grid.
+- **Filter (`components/filter/Filter.tsx`, shared by the editor strip, the library tools row and the phone gallery):** `[data-filter=button]` ("Filter", with a count)
+  opens `[data-filter=panel]`: a popover on desktop, a bottom sheet (`.fl-sheet`, close with `.fl-done`) on phones. Inside: `.fl-seg` radio groups (Rating, Flag, Edits),
+  `.fl-opt` chips for Camera and Lens (only values read so far), ISO and Date inputs (`aria-label` "ISO from", "Date from"...), `[data-filter=albums]`
+  (`.fl-album` rows: `.fl-pick` filters by it, `.fl-ic` rename / delete (delete asks "Delete?"), `[data-filter=new-album]` creates one) and `.fl-reset`.
+  Active criteria show as `button.fl-chip[data-filter=chip]` (click removes). The filter is one global state, so it stays when moving between screens.
+  The editor strip's Filter button is `.sb [data-filter=button]` (the library behind it has its own copy in the DOM, so scope the selector). With photos ticked in the strip:
+  `select.sb-album` (Add to album…, New album… swaps it for the same `[data-filter=new-album]` row: name field + Save + Cancel) and, while an album filter is on, "Remove from album".
 - **Bottom dock `.ph-dock`:**
   - `button.ph-add`, "Add photos / From your gallery": opens the media input.
   - `button.ph-files[aria-label="Files, includes RAW"]`: opens the files picker.
@@ -168,7 +182,7 @@ inputs.
   about 0.5–1.2 s.
 - **"Add photos"** clicks a real file input, so Playwright's `filechooser` event works. **"Files"** uses
   `showOpenFilePicker` in Chromium, which can't be scripted: call `setInputFiles` on `input[accept*=".nef"]` instead.
-- After Back from the editor, the photo shows as a recent tile `button.ph-photo[aria-label="Open <name>"]`.
+- After Back from the editor, the photo shows as a recent tile `button.ph-gcell[aria-label="Open <name>"]`.
 
 ### Desktop home (`Home.tsx`, or `Recent.tsx` once there are recents)
 - **Buttons:**
@@ -289,11 +303,19 @@ The layout is a three-column grid: tool rail | photo | tool sheet (340 px), with
   - "Compare" (key Y).
   - "Outlines" (Areas/Retouch only).
   - Minimap `.ed-minimap[aria-label="Zoom navigator"]`: shows when zoomed in. Click or drag it to move the view.
+  - **Full-detail zoom.** The live preview is a 2048 px working image (3072 px on desktops). Once the zoom shows more screen pixels than that
+    (and the photo is bigger than the working image), the visible part is developed from the full-size file ~150 ms after the zoom or
+    pan stops (~300 ms after the last edit), so zoomed views show full-resolution pixels after a short delay. It is a
+    canvas inside `.edit-zoom`: `.edit-detail[data-detail="ready"]` is a div wrapping a canvas (it only exists while ready; wait for it in tests,
+    `pointer-events: none`, under the overlays). Any zoom, pan, photo or edit change removes it at once. Not shown for Before,
+    split compare, "show what this affects", clipping stripes, a hovered look, or the Crop / picker views. Region size is
+    capped (2048 px on touch devices, 4096 on desktop, and the viewport in device pixels). A photo needs to be larger than
+    2048 px on its long edge: `docs/media/*.jpg` are not, so make a bigger JPEG to test.
 - **AI bar** under the photo: `input[aria-label="Ask AI"]`. See §11.
 - **Filmstrip** `.filmstrip button.thumb[title=<name>]`, current one `[aria-current]`:
   - Click: switch photo.
   - Ctrl+click or Shift+click: tick photos for batch work.
-  - The StripBar above it filters All / Picks / Edited / Not edited.
+  - The StripBar above it filters All / Picks / Edited / Not edited / ★1+ / ★3+ / ★5. Each filmstrip thumb has a 5-star row (shown on hover, selected, or once rated; click the current star to clear). On phones the stars and Reject are in the editor's More menu.
 - **Canvas:** `canvas.edit-gl[aria-label="<name>, edited preview"]`.
 
 ## 7. Editor on a phone (new immersive editor, the default)
@@ -322,7 +344,7 @@ At **390×844**, from top to bottom:
 | Undo / Redo | `[aria-label="Undo"]`, `[aria-label="Redo"]` |
 | Compare | `button.im-cmp[aria-label="Hold to see the original"]`: shows the original only while pressed (pointerdown/up) |
 | AI Denoise | `button.ed-dn` (RAW only; its aria-label describes the state). See §11 |
-| Export | `.ed-export-go` ("Export JPEG"), plus `.ed-export-more[aria-label="Share and export options"]` |
+| Export | `.ed-export-go` ("Export JPEG"); `.ed-export-more[aria-label="Share and export options"]` (the menu button), then the menu item "Batch apply / export…" (`role=menuitem`) opens the `ImDrawer` "Export" (format and quality, then `button.imd-link.xo-more` "More options" `[aria-expanded]` which reveals size, metadata, sharpen, name and watermark in `.xo-scroll`) |
 | More | `.im-more[aria-label="More"]` opens `.im-more-menu[role=menu]`; close with the scrim `.im-more-scrim` |
 
 **Closing the ⋯ menu:** the scrim covers the whole screen and the menu sits on top of its centre. A plain
@@ -347,9 +369,11 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 
 **Scope switch** `.im-scope[aria-label="What the edits apply to"]`:
 - `[aria-label="Edit the whole photo"]` ("Photo").
-- `[aria-label="Edit areas"]` ("Areas"). Once an area is chosen, this button reads "Area: <name> (tap for all areas)".
+- `[aria-label="Edit areas"]` ("Areas"). Once an area is chosen, this button reads "Area: <name> (tap to edit its mask)" and ONE tap on it goes straight into that area's mask (Done returns to its sliders). Beside it a small `button.more` `[aria-label="More for <name>"]` (⋯) opens the Areas sheet with that area's ⋯ actions already open (Edit mask, Outside, Rename, Duplicate, Delete; Hide is the eye). With no area chosen the button still opens the Areas list.
 
 **Setting strip** `.ims`:
+- Starts 12 px below the top of the photo area; in area mode (`areaMode`) it starts 48 px down, right under the layers summary pill.
+- Only the round icon of a pill takes touches (`.ims-i .ic`); the name that opens beside it for ~1.5 s after a tap does not, so a swipe that starts over it still changes the value. The Range settings have their own icons: From `rlo`, To `rhi`, Smooth `rsoft` (Range, for colour, `rrange`).
 - Pills `button.ims-i[aria-label="<Label> <value>"][aria-pressed]`, for example `"Exposure +0"`.
 - **Tap a pill** to select that setting.
 - **Tap the selected pill again** to switch the setting off or on. Its value is kept.
@@ -360,8 +384,9 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 - Light, Colour, Detail and Effects change the strip and the slider. The default is Light with Exposure selected.
 - Looks, Auto and Edits open drawers.
 - Retouch and Crop show their tools above the bar (§10).
-- In area mode, Effects/Retouch/Crop/Auto become one button: `[aria-label="<name>: its shape and actions"]`, or
-  `[aria-label="New area"]` when no area is selected.
+- In area mode, Effects/Retouch/Crop/Auto leave a gap. Its middle holds `button.imb-new` `[aria-label="New area"]` (a round
+  amber + over "New area"; hidden at the area limit) which opens the New area sheet; the last place holds
+  `[aria-label="<name>: its shape and actions"]` for the selected area (empty when none is selected).
 
 **Setting a value exactly (the reliable way on a phone)**
 1. Tap the readout: `[aria-label="<Label> <value>: tap to type"]`.
@@ -389,7 +414,8 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 
 **Photo gestures:** touch only, see §15.
 - One finger sideways changes the value; up/down picks the setting.
-- Two fingers pinch and pan.
+- Two fingers pinch and pan. The new phone editor lets the photo go past its edges: at any zoom it can be panned out by 35% of the stage width / height (`OVERPAN`), with rubber-band resistance while the fingers are down and a spring back when they lift; zoom runs from 0.55 (below fit) to 8. The classic editor and desktop keep the photo inside its frame (no pan at fit, pan only within the zoomed image).
+- Crop mode has its own pan rules: on the photo the one-finger swipe is the strip's value (a frame move needs a ~300 ms hold on the frame, handles move at once), two fingers still pinch and pan, double-tap Fit / 100% is off, and the corner handles move the crop at once.
 - Tap dims or undims the controls; in area mode a tap selects the area under the finger.
 - Double-tap zooms.
 - There is no swipe to the next photo. Leave with Back.
@@ -440,6 +466,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 | | Noise 0…100, Colour noise 0…100 | reset is the photo's default (RAW colour noise: 25) |
 | Effects | Glow, Halation, Fringe | 0…100 |
 | | Vignette | ±100; while it's not 0: Midpoint 0…100 (reset 50), Feather 0…100 (reset 50) |
+| | Grain | Amount 0…100 (0 removes it); while it's above 0: Size 0…100 (reset 50), Roughness 0…100 (reset 50). Same look at any export size |
 | | Tonal focus | Off / Shadows / Midtones / Highlights, then "Darken the rest" (reset 60) and "Desaturate the rest" (reset 80) |
 
 - **Where these sit:**
@@ -484,14 +511,31 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - Delete a saved look with `[aria-label="Delete <name>"]`.
 
 ### Crop (`Crop.tsx`)
-- **Desktop panel:**
+- **Desktop panel:** (content padded 14px each side so slider values fit; no horizontal scroll)
   - Aspect chips `button.chip`: Free, Original, 1:1, 4:5, 5:4, 2:3, 3:2, 9:16, 16:9.
   - "Straighten" −45…45° (step 0.1).
   - "⟲ Left", "⟳ Right", "⇋ Flip H", "⇵ Flip V".
-- **Phone panel:**
-  - `[aria-label="Rotate left"|"Rotate right"|"Flip left to right"|"Flip top to bottom"]`.
-  - Chips `.cr-asp`.
-  - Straighten slider.
+  - **Perspective** `.cr-persp`: sliders Vertical, Horizontal (−100…100), Rotate (−45…45°, step 0.1), Aspect
+    (−100…100), Scale (50…150 %, double-click resets to 100). Below them `button.tb` "Constrain crop"
+    (`aria-pressed`, on by default: the crop is refitted inside the warped photo after each change, and at once when you
+    turn it back on) and "Reset"
+    (enabled once any value is set). Holding a perspective slider shows a fine grid `.cr-grid` over the frame.
+  - **Lens** `.cr-persp[data-lens]` (below Perspective, same grid while a slider is held): sliders Distortion,
+    Vignetting, Red/Cyan fringe, Blue/Yellow fringe (each −100…100, double-click resets to 0) and `button.tb` "Reset".
+    Positive Distortion corrects barrel (the frame crops in); negative corrects pincushion and the crop is refitted.
+- **Phone panel (new editor):** the Crop group uses the same setting strip, corner dial / arc slider and photo swipes as Light etc.
+  - The switch `.cr-gseg [role=tab]` "Crop" | "Perspective" | "Lens" is in the **top bar** (`.ed-top-actions`), centred between the back / undo cluster and Export (a dot marks a group with edits). While it is there Redo, Compare and AI Denoise are hidden (`.ed.im-crseg`) so it fits at 360 px. The strip (`.ims`) starts at the top of the photo and shows only that group's chips:
+    Crop: Straighten (±45°, step 0.1). Perspective: Vertical, Horizontal, Aspect (±100), Rotate (±45°, step 0.1), Scale (50…150, reset 100),
+    then the tool chip "Constrain crop" (`aria-pressed`). Lens: Distortion, Corners (= Recipe vignetting), Red/Cyan fringe, Blue/Yellow fringe (±100).
+  - Param keys: `straighten`, `pv ph prot pasp psc`, `ldist lvig lcaR lcaB` (defined by `cropParams()` in Crop.tsx as ordinary DialParams).
+    Tapping the chosen chip again resets it. Swipe sideways on the photo = value, up/down = setting, fine mode and ticks as elsewhere.
+    The alignment grid `.cr-grid.on` shows while a Perspective value is dragged.
+  - Bottom row (`CropRow`, above the dial): `[aria-label="Rotate left"|"Rotate right"|"Flip left to right"|"Flip top to bottom"]` then aspect chips `.cr-asp`, one scrolling row. The old Straighten | Perspective | Lens tabs and slider row are gone here.
+  - **Gestures on the photo:** a drag that starts on a crop handle `.cr-h` resizes at once. A sideways/vertical swipe anywhere else (shade or
+    inside the frame) changes the value / setting. To move the frame, press and hold still on it for 0.3 s (a buzz, the frame gets `.held`), then drag.
+  - Classic phone editor keeps the compact `CropPanel` (tabs + slider).
+- **Recipe:** `geometry.persp = {v, h, rot, asp, sc}` (absent = none) and `geometry.constrain === false` when off.
+  `lens = {dist, vig, caR, caB}` (each −100…100, absent = none). Edits panel: a "Lens" group with one removable row per set value.
 - **On the photo:**
   - Drag `.cr-frame` to move it.
   - Drag a handle `.cr-h.cr-{nw,n,ne,e,se,s,sw,w}` to resize. Hold Shift to keep the aspect; a locked aspect always
@@ -540,12 +584,12 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - Desktop: rail "Areas" (Alt+5).
   - New phone editor: tap the `[aria-label="Edit areas"]` pill.
     - No areas yet: the "New area" drawer opens.
-    - One area: it is selected.
-    - More than one: the "Areas" list opens.
+    - One area: it is selected (then tap the pill, "Area: <name>", to edit its mask).
+    - More than one: the "Areas" list opens; a tap on a row (`[aria-label="Edit <name>"]`) goes straight into that area's mask.
   - The classic phone editor has no Areas.
 - **Area list:** `.ap-row`, each with:
   - `[aria-label="Edit <name>"]`.
-  - `[aria-label="More for <name>"]` → Edit mask, Rename (`input[aria-label="Area name"]`), Duplicate, Delete.
+  - `[aria-label="More for <name>"]` → Edit mask, Outside (`aria-pressed`), Rename (`input[aria-label="Area name"]`), Duplicate, Delete.
   - `[aria-label="Hide <name>"|"Show <name>"]`.
   - `button.ap-new` "New area".
   - `button.ap-combine` "Combine areas…" (two or more areas; desktop Areas panel too): rows become
@@ -554,26 +598,107 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     ("mask only"). `button.ap-go` "Combine N" (needs 2) merges them into one "Combined" area, one undo step; "Cancel"
     leaves. Each area goes in as a part of the new mask, exactly as it was (a plain radial as its circle, an Outside
     area still outside, its own taps and brushing). "Edit mask" on it adds taps, brushing (Erase cuts every part), a
-    radial, a gradient or subject parts on top; the parts' own radials and gradients have no handles any more.
-- **New area** (`button.ap-tile` by its bold text):
-  - **"Select by tap"**, "Smart brush": start mask mode (Tap, or Brush with Smart on).
-  - "Radial": placed in the centre.
-  - "Gradient": drag across the photo, from full strength to none. A plain tap gives a default gradient.
-  - "Select subject": disabled until the on-device model loads. It then offers Person, Skin, Body skin, Face, Hair,
-    Clothes and Background.
+    radial, a gradient or subject parts on top; the parts' own radials and gradients have no handles any more, unless a part is only one radial or gradient (a plain radial that was combined, or one made by adding another): that one is listed and edited as "Radial N" / "Gradient N" (see "More than one radial or gradient" below). A part
+    joins by Add unless set otherwise (see "Combine modes" below).
+- **New area** (the sheet opens at half height and never scrolls at 360 x 740): `p.na-say` (one line: the touched tile's bold
+  name and what it does) above a 3 x 3 grid `.na-grid` of `button.ap-tile[role=radio]` (coloured icon bubble + short name):
+  Tap, Object, Parts, Sky, Smart brush, Brush, Radial, Gradient, Range. Tap is selected at first. A tap on another tile
+  selects it (the line changes); one more tap on the selected tile, or `button.na-go` ("Start <name>"), makes the area.
+  - **Tap**, **Smart brush**, **Brush**: mask mode with that tool (Smart brush = Brush with Smart on).
+  - **Radial**: placed in the centre as a plain radial area; "Edit mask" (or one tap on the area) turns it into a mask with that radial, where more can be added. **Gradient**: drag across the photo (a tap gives a default gradient).
+  - **Parts**: makes an empty area ("Subject N") and opens the Parts tool (see below). Cancel removes the area.
+  - **Object**: mask mode with the Object tool (see "Select object" below).
+  - **Sky**: a classical sky selection from the photo itself (no model).
+  - **Range**: makes the area ("Range N") with a luminance range and opens the Range controls, whose Luminance / Colour
+    tabs pick the kind (Colour: tap the photo to pick the colour). Cancel removes the area.
+  - **Select object**: the Object tool (its own button in the tool row, not a mode of Tap). The SlimSAM model (14 MB, Apache-2.0, from Hugging Face, SHA-checked) loads by
+    itself on first use, with **no consent prompt**; the hint pill shows "Getting the object model… N%" meanwhile
+    (AI Denoise keeps its own prompt). The context line has the one switch `.mt-seg.pm[aria-label="The next piece"]` "+ Add" | "− Take away". A tap = inside point shown as a green + marker
+    (`.ob-pt.in`), with Take away on an Object piece that adds (or Alt/Shift-click) = a red − marker that leaves that bit out (`.ob-pt.out`); both white-bordered. A box shows only
+    while it is being dragged (drag = box). A `.mh-think` pill "Finding its outline…" shows while the model runs. The hint
+    coaches: "Tap the thing you want", "Got it. Tap a missed bit to add it", "Too much? Switch to − Take away and tap it". The mask
+    shows in the chosen overlay colour when the model's answer is in: the model runs on the device (SlimSAM), so expect about 1 to 5 s on a phone (a fraction of a second on a fast desktop), not 0.2 s. Until then the tapped point pulses a ring and the hint pill's `.mh-think` reads "Finding its outline…". Kind name "Object".
+    An object area opened where the model isn't downloaded fetches it the same way (a one-line status under the tools).
+- **Mask overlay colour** (phone and desktop): the round swatch `button.mh-sw` ("Mask colour: <name>") in the hint pill cycles
+  Red, Green, Blue, B&W (the mask as white on black, photo hidden). Remembered in localStorage `shotlab.edit.maskColour`
+  (0 to 3). Drawn by the final pass (uShow.z, show mode 11); there is no CPU twin for the overlay.
 - **Mask mode** (one area's mask; every way of adding to it, and Erase to take out):
   - Opening it: a new "Select by tap" / "Smart brush" area starts in it; for any existing area (a radial, gradient or
     subject too) use "Edit mask" (the area's ⋯ menu in the list, or `button.mt-act` "Edit mask" on its Shape row). A
     plain radial becomes a mask holding that radial; Cancel, or undoing back past it, makes it a plain radial again.
-  - Tools: `button.mt-tool.mt-stack` (icon over label, one row that fits a 360px screen; desktop: a 3 x 2 grid)
-    "Brush", "Erase", "Tap", "Radial", "Gradient", "Subject". A sparkle on the icon marks the tools that follow the
-    photo: Tap always, Brush and Erase while Smart (their `aria-label` then reads "Brush (smart)" / "Erase (smart)").
-    - Erase, Radial, Gradient and Subject are disabled until the area exists (the first tap or stroke makes it).
-      Subject is also disabled until the on-device model is ready.
-    - Brush and Erase add one line of mode chips `.imb-rt-sub button.mt-mode` (desktop `.ar-modes`): "Smart", and
-      with it on, "Colour" (keep to colours like where the stroke starts) and "Edges" (don't cross an edge from the
-      stroke's path), each `aria-pressed`. Turning both off turns Smart off. Brush and Erase each remember their own.
-      There is no separate Smart tool any more; older smart strokes are Brush + Smart + Colour.
+  - **Layers summary** `.mtop` (phone: the top of the photo; a status readout, not a tool): one pill
+    `button.mtop-name` `[aria-label="<name>: N layers, open the layers list"]` ("no layers yet" before the first piece), reading
+    "● Object 1 · 4 layers" (overlay colour dot, area name, count) followed by one small coloured badge per layer in `.mtop-ops b`
+    (+ green, − red, ∩ blue; a hidden layer's badge is dimmed). No tool icons or names. A tap opens the Layers sheet (full list
+    with eye / op / delete). When a piece is added the pill pulses (`.mtop-name.pulse`, about 2 s) and the toast names it.
+    An Object piece is not counted (and has no toast) until the model's mask has arrived: meanwhile a white ring `.ob-pt.wait .ob-ring`
+    pulses on the tapped point and the `.mh-think` pill reads "Finding its outline…".
+    Desktop (`.ar-mask .mtop`, no Layers sheet): the name pill (not a button) and the old sideways row
+    `.mtop-chips[role=list][aria-label="Pieces of this area"]` with one `button.mpc[role=listitem]` per piece (op badge `.op`, icon, short name,
+    `[aria-label="<Piece>: adds|takes away|only where both"]`, `.mpc.new` for about 2 s); a tap opens that piece's tool. Order of pieces: Parts,
+    Object, Gradient, Radial, Tap, Brush, Erase, Sky, Brightness, Colour, not the order made.
+    - The area's whole combined mask (all visible pieces) stays in the overlay colour whichever tool is lit.
+    - **Toast** when a piece is added: `+ Added "Chair": Area 1 now has 2 pieces`, `− Took "Tap" out of Area 1`,
+      `− Took a bit out of Area 1` (Erase strokes), `∩ Kept only "Colour" in Area 1`. Not shown for more taps or strokes in a
+      piece that exists, or when Undo / Redo brings one back.
+  - **Hint pill** `.mh.row` (phone: no longer on the photo; it sits in the context row `.imb-rt-sub`, to the right of the + Add | − Take away
+    switch, at the end of the row. Its text may wrap to two lines; the colour swatch and ⓘ always stay. When Hand has a marker selected the row
+    holds one more button, so the pill wraps onto its own line under the switch row at 360 px. Desktop: `.mh.inline` above the tools): tool icon + "<b>Tool</b> what it does" on
+    one line (ellipsis if long), changing with the tool (Brush or Smart with Take away on reads "Erase"), then the colour swatch `.mh-sw`
+    and `button.mh-i` ⓘ (`[aria-label="What the marks mean"]` is the button's label) which opens an `ImDrawer` `[role=dialog][aria-label="Marking an area"]` (its title is "Marking an area"; there is no element labelled "What the marks mean" in the sheet) (tool, + add / − take away /
+    ∩ only where both, Sensitivity, Feather). The old tooltip-style help and `title` hints are gone.
+    - The legend has a line for Radial and Gradient: "tap (Radial) or drag (Gradient) on empty photo for another one, drag handles to shape it". The Radial hint reads "tap empty photo for a new circle, drag handles to shape it", Gradient "drag on empty photo for a new fade, drag handles to shape it".
+    - The legend has one line per tool, starting with **Hand** (moves the photo, grab a marker to move, flip or delete it; never adds).
+    - Closing the ⓘ legend and the Layers sheets (both `ImDrawer`s): tap the scrim above the sheet (e.g. `{x:20,y:40}` on a phone) or the
+      drag handle. While a sheet is open the Photo/Areas pill is hidden.
+  - **Tool row** `.mtools-w`: the label `p.mt-addlab` "Add a piece with" over `.mtools` (one row, scrolls sideways on a narrow screen;
+    desktop: a 4 x 2 grid), `button.mt-tool.mt-stack` icon over label, by `aria-label`: "Hand: move the photo or grab a marker" (first; hand icon, neutral grey), "Object", "Tap", "Brush", "Smart", "Radial",
+    "Gradient", "Parts", "Range". Object is its own tool (pink cube). There is no Erase button: Erase is Brush / Smart with
+    Take away on. A sparkle marks the tools that follow the photo (Tap, Smart). Smart = Brush with Smart on (`aria-pressed` follows it).
+    - **Hand** (`button[aria-label^="Hand"]`, `adding === 'mhand'`) never adds to the mask. One finger on the empty photo **pans it** (like two
+      fingers: the same over-pan and spring-back, and the chrome ghosts `.ed.im-ghost` while it drags); pinch zoom and double-tap still work.
+      A finger that starts on a marker of the current area grabs and selects it: tap seeds (`.rt-taps .tp`), object points (`.ob-pt`, selected
+      one `.ob-pt.sel`), smart-stroke sparkles (`.sk`, select only), the radial's handles (`.rt-radial.picked`) and the gradient's handles
+      (`.rt-grad.picked`). Seeds, object points, radial and gradient handles move by dragging. A quick tap on empty photo lets go
+      (deselects). The hint reads "Hand drag to move the photo, or grab a marker", and with a pick e.g. "Hand Tap point 2 of Tap layer".
+      The context row then has `.mt-seg.pm[aria-label="The selected marker"]` (+ Add | − Take away: flips an object point, a smart stroke, or
+      the marker's piece; disabled for the first piece, which always adds, and with no pick) and `button[aria-label="Delete the selected marker"]`
+      (trash icon). Mouse on desktop: dragging empty photo pans.
+    - In Tap, Object, Brush and Smart (and the other tools) the existing markers are not touchable: a touch on the photo, even right on a seed, always
+      adds. Only the Radial / Gradient tools keep their own handles live. (The old drag, tap-to-pick and long-press-to-delete of tap dots is Hand now.)
+    - Radial, Gradient, Parts and Range are disabled until the area exists (the first tap, stroke or Object tap makes it).
+    - **More than one radial or gradient** (mask mode): with **Radial** lit, a tap on empty photo (or on a circle's body without dragging) adds a NEW
+      circle there (size 20%, feather 60), which becomes the picked one (its handles and "Radial size" / "Radial feather" sliders); drag any circle's
+      handles to shape it. With **Gradient** lit, a drag that starts on empty photo lays a new gradient (a tap gives a default length); drag a gradient's
+      handles to move it. The first radial / gradient is the recipe's `mask.rad` / `mask.grad`; later ones are parts
+      (`mask.parts[n] = { rad }` or `{ grad }`, each with its own `op` / `off`), and a legacy `rad` moves into the parts when a second piece is added
+      (its op and hide go with it). Old recipes with one radial / gradient are unchanged. Each is its own layer: "Radial 1", "Radial 2" … and
+      "Gradient 1" … (numbered once there are two or more), counted by the layers pill, with its own eye / + − ∩ / delete in the Layers sheet and its own
+      toast `+ Added "Radial 2": Area 1 now has 2 pieces` (a piece takes the + Add | − Take away switch's op). Tapping a layer row (or a chip) lights the tool and picks that
+      circle or gradient. Hand grabs, moves, flips (+/−) and deletes any of them (`[aria-label="Delete the selected marker"]`). At most 8 parts per area.
+    - One **context line** under the tools (`.imb-rt-sub`): the switch `.mt-seg.pm[role=group][aria-label="The next piece"]` with
+      `button.mt-mode` "+ Add" and "− Take away" (`aria-pressed`; Take away is disabled until the area exists). It decides the op
+      of the next piece, tap or stroke: with − on, Brush / Smart strokes are Erase strokes, a new Tap, Object, Radial, Gradient,
+      Parts, Sky or Range piece is made subtracting (a tap or stroke in a piece that already exists joins it as before), and an Object
+      tap in an Object piece that adds marks what to leave out. Tap is one piece, so a Tap piece that adds can't take away (a toast says
+      so: use Brush, or set the Tap piece to − in Layers). Smart: "Colour" and "Edges" chips; Parts: `[aria-label="Back to the mask
+      tools"]` "Tools" first. The Colour | Object switch, the "+ Add | − Leave out" switch and the "N pieces" button are gone.
+  - **Layers sheet** (`ImDrawer` titled "Layers", replaces the "Pieces of this area" sheet; the legend's tap-to-close rules apply):
+    opened by `button.mtop-name`, or from the Edits drawer's `button.imd-link` `[aria-label="Layers: every area and its pieces"]`.
+    Body `.lyr`: one `section.lyr-a[aria-label="Layers of <area>"]` per area (the selected one `.cur`, a hidden one `.off`):
+    - Header `.lyr-h`: `button.lyr-main` `[aria-label="Select <area>"]` (`aria-pressed`; overlay colour dot, name, one-line summary such
+      as "Exposure +0.4 · Temp +12" or "No adjustments yet") which selects the area and closes the sheet (and ends mask mode),
+      eye `[aria-label="Hide <area>"|"Show <area>"]` (hides the whole area's effect), `[aria-label="More for <area>"]` (⋯) →
+      Rename (`input[aria-label="Area name"]`), Duplicate, Delete.
+    - Under it one `.lyr-p` per piece: `button.lyr-main` `[aria-label="Edit <Piece> in <area>"]` (swatch with a small op badge, name,
+      subtitle such as "2 taps") which opens that piece's tool on that area's mask; eye `[aria-label="Hide <Piece> in <area>"|"Show ..."]`
+      (`aria-pressed`; hidden pieces are skipped in the mask, the overlay and the export, and kept in the recipe); the segmented
+      `[role=radiogroup][aria-label="<area>, <Piece>: how it combines"]` with `[role=radio][aria-label="<Piece> in <area>: add|subtract|intersect"]`
+      (+, −, ∩; disabled on the first piece, which always adds, and on Erase, which always takes away); delete
+      `[aria-label="Delete <Piece> from <area>"]`.
+    - `button.ap-new` "New area" opens the New area sheet.
+    - Recipe: a hidden component is listed in `mask.hide` (`"seg"|"obj"|...|"erase"`), a hidden part of a combined area has `off: true`;
+      both optional and sanitized. If the first piece is hidden, a later subtracting or intersecting piece is skipped until one that adds.
   - Bar:
     - Phone: the MaskBar `.imb-maskbar`, which replaces the group bar: "Cancel",
       `[aria-label="Undo the last mask step"]`, `[aria-label="Redo the mask step"]`, **"Done"**.
@@ -583,12 +708,12 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     - Each tap adds a seed; the first tap creates the area.
     - A tap beside red that's already in the mask (brushed, a subject part, a radial, earlier taps) fills up to it and
       stops there; the seam between them closes. A tap on existing red fills out as before.
-    - Drag a seed dot to move it. **Long-press a dot for 550 ms to delete it.** Tap a dot (no drag) to pick it: it
-      turns white, and "Sensitivity" is its own.
+    - Each new seed is picked ("Sensitivity" is its own). To move, pick or delete a seed use the **Hand** tool (a touch with Tap on a seed adds a
+      new one). A picked seed turns white.
     - Settings: "Sensitivity" and "Feather".
   - Brush / Erase: drag to paint. Settings, in this order: "Brush size", "Sensitivity" (Smart only), "Feather",
     "Softness". A smart stroke (Brush or Erase) gets a sparkle `.rt-strokes .sk` where it began (white for erase);
-    tap it to pick that stroke (its path shows dashed) and set its own Sensitivity. A smart Erase takes out only what's
+    pick it with Hand (its path shows dashed) and set its own Sensitivity. A smart Erase takes out only what's
     like where it starts and / or inside its edges.
   - **Sensitivity is per tap and per smart stroke.** Each new tap or smart stroke takes the strip's current value and
     is picked as soon as it's made, so moving the slider adjusts it straight away; pick an older one to change it. A
@@ -598,9 +723,30 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     feather", then the mask's.
   - Gradient: drag across the photo (it may start just off the photo): full where you start, none where you let go. A
     new drag replaces the mask's gradient; `g0`, `gmid`, `g1` reshape it.
-  - Subject: the row becomes `[aria-label="Back to the mask tools"]` "Tools" plus part chips (Person, Skin, Body skin,
-    Face, Hair, Clothes, Background, `aria-pressed` when in). A chip adds its parts, or takes them out when they're all
-    in (Person then Face takes the face out).
+  - **Parts** (`button.mt-tool` "Parts"): the tool row becomes `.mparts[aria-label="Parts to include"]`, round icon buttons
+    `button.part` (`aria-pressed`, and `aria-label` = the part name, e.g. `button[aria-label="Hair"]`; a colour each: Person amber, Face peach, Hair purple, Skin tan, Body skin, Clothes blue,
+    Background teal, Sky light blue, "Object…" pink, which opens the Object tool). A selected part fills with its colour. The
+    people parts are disabled until the on-device model is ready; Sky is always enabled (found from the photo's colours). A
+    button adds its parts, or takes them out when they're all in. The context line has `[aria-label="Back to the mask tools"]`
+    "Tools" and the + Add | − Take away switch. The photo shows the normal overlay colour (parts are not tinted separately).
+  - **Combine modes** (every piece of the mask has one: Subject, Gradient, each Part of a combined area, Radial, Tap,
+    Brush, Sky, Luminance, Colour; the first piece always adds):
+    - Desktop: `.ar-comb` (two or more pieces) has one `[role=radiogroup][aria-label="<Piece>: how it combines"]` per
+      piece, `[role=radio]` "Add" / "Subtract" / "Intersect" (`aria-checked`; disabled on the first piece).
+    - Phone: the Layers sheet above (its segmented control per piece), not a chip row. Nothing is added to the tool row.
+    - The first piece's − is disabled ("the first piece always adds"), and further taps join the same Tap piece, so subtracting
+      needs a second piece (e.g. a Brush stroke, then set that piece to −).
+    - Add = union; Subtract takes the piece out of what's there so far; Intersect keeps only the overlap. Pieces are
+      applied in this order: Parts (subject), Gradient, Parts, Radial, Taps, Brush, Sky, Luminance, Colour. A subtracting or
+      intersecting Tap group floods over the photo on its own (nothing already in the mask stops it). Erase strokes
+      still cut as before (an erase on a Brush that subtracts or intersects does nothing).
+  - **Range** (the "Range" tool, disabled until the area exists): replaces the
+    tool row on phone, a `.ar-range` row on desktop, with `Luminance` and `Colour` tabs (`aria-pressed`), a "Remove"
+    button (`[aria-label="Remove the luminance|colour range"]`) and the strip's sliders:
+    - Luminance: "From", "To", "Smooth" (0 to 100 of the photo's brightness, a gamma-like scale).
+    - Colour: tap the photo to pick the colour (the eyedropper; the tab shows a swatch), then "Range" and "Smooth".
+    - A range defaults to Intersect when the mask has other pieces, Add when it is alone; its combine chip changes
+      that. Phone: `[aria-label="Back to the mask tools"]` "Tools" returns.
   - "Feather" softens the whole mask's edge (0 crisp, 100 about 3% of the long edge), any time after the fact.
   - Photo swipes are off in mask mode.
 - **A selected area:**
@@ -613,9 +759,12 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - The other areas show only as their small dot `.rt-pick` (tap one to switch to it), never their rings or handles.
     With no area picked, radials show their rings.
 - **Handles on the photo:**
-  - Radial: the centre pin moves it, `inner` sets feather, `stretch` sets the oval and angle, `edge` sets size.
+  - Radial (each radial of a mask has its own set: `.rt-radial`, the picked one `.rt-radial.picked`, each gradient `.rt-grad`): the centre pin moves it, `inner` sets feather, `stretch` sets the oval and angle, `edge` sets size. On a phone each is a
+    small coloured `.hd.rh` handle with a tiny icon (Move orange, Feather purple, Stretch & turn blue, Size yellow) with a generous
+    invisible touch target; while touched it springs up to about 52 px (`.big`) with its name above the thumb, then back
+    (no animation under prefers-reduced-motion). Desktop keeps the plain round handles.
   - Gradient: `g0`, `gmid`, `g1`.
-  - A masked area's radial and gradient show their handles while it's picked and no tool is on (or their own tool).
+  - A masked area's radials and gradients (all of them) show their handles while it's picked and no tool is on (or their own tool, or Hand).
   - Two fingers while holding a radial: pinch to resize, twist to rotate.
 
 ## 11. AI assistant and AI denoise
@@ -637,6 +786,15 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - "Auto edit" and "Quick fix" work without AI.
   - "Suggest for this photo".
   - Chips: picked chips combine into one request.
+- **Describe it** (object areas from words; `lab/assist/object.ts`):
+  - Ask for a thing by name: "select the red chair", "brighten the man's face" (with a pin, or a request that starts with
+    select / mask / isolate / cut out and no pin). The model returns a box plus 1-3 positive and 0-3 negative points
+    (0..1 of the whole uncropped photo, the same coordinates as pins and taps). Boxes under 2% or over 98% of the photo,
+    or with no positive point, are dropped.
+  - With the Object model on the device the area is `mask.obj` (box + points) and its mask shows for 5 seconds with the
+    area selected, so it can be fixed with taps. Without it the area uses plain taps on the positive points, and a
+    the object model is fetched automatically (a one-line status under the reply, no consent card).
+  - Nothing usable: the reply says "Couldn't find 'the thing on the left': tap it instead." and no area is made.
 - **Keys:**
   - With no key saved, the box is read-only ("Click/Tap to add your AI key"); clicking it opens settings.
   - Settings: `select[aria-label="Provider"]` (anthropic / openai / nous), `input[aria-label="API key"]`, then "Save".
@@ -694,6 +852,13 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - Export sheet (desktop rail "Export"; phone "Export" drawer):
     - Preview `img[alt="Export preview"]`.
     - `[aria-label="Export format"]` JPEG / TIFF, and `[aria-label="TIFF bit depth"]` 8/16-bit.
+    - `[aria-label="Colour space"]`: JPEG offers sRGB (default) / Display P3 / Adobe RGB / Grayscale; PNG the first three; TIFF
+      all of them plus ProPhoto at 16-bit only; WebP and AVIF have no choice. A non-sRGB space always embeds its profile (the
+      "Embed sRGB profile" checkbox becomes a note). Grayscale writes one channel.
+    - JPEG only: checkbox `input[aria-label="HDR (gain map)"]` (Ultra HDR file). Disabled unless the photo is a RAW with highlight
+      headroom and the space isn't Grayscale. `window.__shotlab.lab.render.lastRender.hdr` says whether the last export wrote a map.
+    - Under Size: `p[data-export="out-size"]` shows the file's pixel size and megapixels ("4000 × 2667 px · ~11 MP"), from the
+      crop and the Resize mode and value (never larger than the original). On the phone it sits in "More options".
     - "Save as…", "Export".
     - Tiled render options.
 - **Batch** (in the Export sheet, toggle "Batch" `.bk-toggle`):
@@ -777,6 +942,7 @@ Keys are ignored while typing in an input, textarea or select.
 |---|---|
 | ← → | previous / next photo in the filmstrip (desktop) |
 | P / X / U | pick / reject / unflag |
+| 0 - 5 | star rating of the open photo (0 clears; saved across sessions) |
 | `\` (hold) | show the original |
 | Y | side-by-side compare |
 | Z | Fit ↔ 200% |
@@ -811,7 +977,7 @@ Keys are ignored while typing in an input, textarea or select.
 |---|---|
 | One finger, sideways | changes the selected setting. It counts as a swipe after 10 px; about 1.5 photo widths cover the full range. Drift more than 70 px up or down while sliding for **fine mode** (×0.2, "FINE" badge) |
 | One finger, up/down | picks the previous or next setting, one per 34 px |
-| Two fingers | pinch zoom (0.55×–8×) and pan. A second finger cancels any one-finger action |
+| Two fingers | pinch zoom (0.55×–8×) and pan. A second finger cancels any one-finger action. The photo can be panned past its edges by up to 35% of the stage in each direction at any zoom (Fit included); beyond that it resists like rubber and, when the fingers lift, springs back (0.32 s) to the allowed range. While two fingers are down the whole chrome (top bar, strip, dial, scope switch, hint pill, bar, minimap) is fully transparent and untouchable (`.ed.im-ghost`); it fades back 200 ms after the lift (not for value swipes: the dial stays). One finger never pans on a touch screen, so there is no one-finger ghosting |
 | Tap | fires after a 320 ms wait. Dims or undims the controls; in area mode, selects the area under the finger |
 | Double-tap | two taps within 350 ms and 40 px: Fit ↔ zoom (at least 2× or 100%) at that point |
 | Long-press on the photo | nothing (the context menu is suppressed). Use the hold-to-compare button |

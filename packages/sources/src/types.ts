@@ -73,8 +73,14 @@ export interface PhotoSource {
   readSidecar(photo: PhotoEntry): Promise<Sidecar | null>
   writeSidecar(photo: PhotoEntry, sidecar: Sidecar): Promise<void>
 
+  /** The photo's `<name>.xmp` sidecar text, or null if there is none. Only sources with a writable folder have these. */
+  readXmp?(photo: PhotoEntry): Promise<string | null>
+  /** Create or replace the photo's `.xmp` sidecar. Rejects when the folder can't be written (no permission). */
+  writeXmp?(photo: PhotoEntry, text: string): Promise<void>
+
   /** Save an exported copy into <dir>/Edited/ (or download it when the source is read-only). */
-  saveCopy(photo: PhotoEntry, fileName: string, data: Blob): Promise<void>
+  /** Resolves 'downloaded' when the browser got the file instead of a folder write. */
+  saveCopy(photo: PhotoEntry, fileName: string, data: Blob): Promise<void | 'downloaded'>
 
   /** Release object URLs, tokens held in memory, etc. */
   close?(): void

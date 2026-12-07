@@ -110,6 +110,71 @@ export async function putCached(key: string, file: Blob, img: Linear16): Promise
   }
 }
 
+// Plain byte blobs under a name the caller chose (Select object's image embeddings): same folder, index, size cap and
+// least-recently-used eviction as the Denoise results, so cacheSize / clearAiCache cover them too.
+export async function getBytes(name: string): Promise<Uint8Array | null> {
+  try {
+    const d = await dir()
+    if (!d) return null
+    return await serial(async () => {
+      const index = await readIndex(d)
+      const e = index[name]
+      if (!e) return null
+      try {
+        const buf = new Uint8Array(await (await (await d.getFileHandle(name)).getFile()).arrayBuffer())
+        if (buf.byteLength !== e.size) throw new Error('size')
+        index[name] = { ...e, used: Date.now() }
+        await writeIndex(d, index).catch(() => undefined)
+        return buf
+      } catch {
+        delete index[name]
+        await drop(d, name)
+        await writeIndex(d, index).catch(() => undefined)
+        return null
+      }
+    })
+  } catch {
+    return null
+  }
+}
+
+export async function putBytes(name: string, bytes: Uint8Array): Promise<void> {
+  try {
+    const d = await dir()
+    if (!d) return
+    await serial(async () => {
+      const index = await readIndex(d)
+      const victims = evictFor(index, bytes.byteLength, await cap())
+      if (!victims) return
+      for (const v of victims) (delete index[v], await drop(d, v))
+      try {
+        const w = await (await d.getFileHandle(name, { create: true })).createWritable()
+        await w.write(bytes as Uint8Array<ArrayBuffer>)
+        await w.close()
+        index[name] = { size: bytes.byteLength, used: Date.now(), w: 0, h: 0 }
+      } catch {
+        await drop(d, name)
+      }
+      await writeIndex(d, index).catch(() => undefined)
+    })
+  } catch {
+    /* not cached */
+  }
+}
+
+/** Bytes the cached AI results take up on disk (0 if there's no OPFS or nothing is cached). */
+export async function cacheSize(): Promise<number> {
+  try {
+    const d = await dir()
+    if (!d) return 0
+    let total = 0
+    for await (const h of d.values()) if (h.kind === 'file') total += (await (h as FileSystemFileHandle).getFile()).size
+    return total
+  } catch {
+    return 0
+  }
+}
+
 /** Forget every cached AI result. */
 export async function clearAiCache(): Promise<void> {
   try {

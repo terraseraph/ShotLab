@@ -7,7 +7,7 @@ import { sha256hex } from '../sha256'
 import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
 import { MODEL } from './model'
 
-export type AiRequest = { id: number; op: 'status' } | { id: number; op: 'download' } | { id: number; op: 'run'; key: string; file: Blob }
+export type AiRequest = { id: number; op: 'status' } | { id: number; op: 'download' } | { id: number; op: 'run'; key: string; file: Blob; headroom?: boolean }
 
 export type AiMessage =
   | { id: number; kind: 'progress'; done: number; total: number; stage: 'download' | 'denoise' }
@@ -75,12 +75,12 @@ function getSession(id: number): Promise<{ s: ort.InferenceSession; backend: str
     const webgpu = !!(navigator as Navigator & { gpu?: unknown }).gpu
     if (webgpu) {
       try {
-        return { s: await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all' }), backend: 'webgpu' }
+        return { s: await ort.InferenceSession.create(bytes, { executionProviders: ['webgpu'], graphOptimizationLevel: 'all', logSeverityLevel: 3 }), backend: 'webgpu' }
       } catch {
         /* no usable adapter: fall back to the CPU */
       }
     }
-    return { s: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }), backend: 'wasm' }
+    return { s: await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all', logSeverityLevel: 3 }), backend: 'wasm' }
   })()
   session.catch(() => (session = null))
   return session
@@ -96,6 +96,8 @@ interface Raw {
   ai_scratch(): number
   ai_put(tx: number, ty: number): number
   ai_finish(): number
+  set_headroom(on: number): void
+  set_space(space: number): void
   out_ptr(): number
   out_len(): number
   out_w(): number
@@ -113,7 +115,7 @@ const check = (x: Raw, code: number): void => {
 
 const TILE = 512, CORE = 384, OVERLAP = 64
 
-async function run(id: number, file: Blob): Promise<void> {
+async function run(id: number, file: Blob, headroom: boolean): Promise<void> {
   const t0 = performance.now()
   const { s, backend } = await getSession(id)
   const x = await loadRaw()
@@ -140,6 +142,8 @@ async function run(id: number, file: Blob): Promise<void> {
         post({ id, kind: 'progress', stage: 'denoise', done: ++done, total })
       }
     }
+    x.set_space(headroom ? 1 : 0) // headroom and Rec.2020 go together (decode.spaceOf)
+    x.set_headroom(headroom ? 1 : 0) // the result is written as value / 4 (no highlight rebuild on this path)
     check(x, x.ai_finish())
     const width = x.out_w(), height = x.out_h()
     const data = new Uint8Array(x.memory.buffer, x.out_ptr(), x.out_len()).slice().buffer
@@ -162,7 +166,7 @@ self.onmessage = async (e: MessageEvent<AiRequest>) => {
       await model(r.id)
       post({ id: r.id, kind: 'done' })
     } else {
-      await run(r.id, r.file)
+      await run(r.id, r.file, !!r.headroom)
     }
   } catch (err) {
     post({ id: r.id, kind: 'error', error: (err as Error).message || String(err) })

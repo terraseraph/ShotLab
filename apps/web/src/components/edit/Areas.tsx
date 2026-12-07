@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'motion/react'
-import { SEG, edgeMask, gridOf, maskUsesSeg, prepare, radialMask, type Base, type Radial, type Recipe, type Sampler } from '@shared/grade'
+import { SEG, edgeMask, gridOf, hasShape, maskUsesSeg, partShape, prepare, radialMask, type AreaMask, type Base, type MaskComponent, type MaskOp, type Radial, type Recipe, type Sampler } from '@shared/grade'
 import { GradeGL, shrinkWorking, type Working } from '../../grade/gl'
 import { Icon } from '../Icon'
 import { LOOKS, LOOK_GROUPS } from '@shared/looks'
 import { HScroll } from './HScroll'
 import { Slider } from './Slider'
+import { PART_UI, TOOL } from './MaskUi'
 
 // ShotLab: Areas in the new phone editor: what kind each is, its name, a small picture of its mask, and the sheet that
 // lists them and starts new ones.
 
-export type AreaKind = 'Radial' | 'Selection' | 'Brush' | 'Gradient' | 'Subject' | 'Combined'
+export type AreaKind = 'Radial' | 'Selection' | 'Brush' | 'Gradient' | 'Subject' | 'Combined' | 'Sky' | 'Range' | 'Object'
 export const areaKind = (l: Radial): AreaKind => {
   const m = l.mask
-  return !m ? 'Radial' : m.parts?.length ? 'Combined' : m.grad ? 'Gradient' : m.seg?.length ? 'Subject' : m.taps?.length ? 'Selection' : m.paint?.length || !m.rad ? 'Brush' : 'Radial'
+  return !m ? 'Radial' : m.parts?.length && !m.parts.every((p) => partShape(p)) ? 'Combined' : hasShape(m, 'grad') ? 'Gradient' : m.seg?.length ? 'Subject' : m.obj && !m.taps?.length && !m.paint?.length ? 'Object' : m.sky && !m.taps?.length && !m.paint?.length ? 'Sky' : (m.lum || m.col) && !m.taps?.length && !m.paint?.length && !hasShape(m, 'rad') ? 'Range' : m.taps?.length ? 'Selection' : m.paint?.length || !hasShape(m, 'rad') ? 'Brush' : 'Radial'
 }
 /** "Brush 2": the next free number for that kind. */
 export const nextAreaName = (kind: AreaKind, locals: Radial[]): string => `${kind} ${locals.filter((l) => areaKind(l) === kind).length + 1}`
@@ -61,7 +62,10 @@ const KIND_ICON: Record<AreaKind, string> = {
   Brush: 'M18 3l3 3-9 9-3-3zM9 15c-3 0-5 2-5 6 3 0 6-1 6-4',
   Gradient: 'M4 4h16v16H4zM4 9h16M4 14h16',
   Subject: 'M12 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM6 21v-2a6 6 0 0 1 12 0v2',
-  Combined: 'M9 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM15 10a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z'
+  Combined: 'M9 4a5 5 0 1 0 0 10 5 5 0 0 0 0-10ZM15 10a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',
+  Sky: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  Range: 'M4 12h16M8 7v10M16 7v10',
+  Object: 'M5 5h4M15 5h4M5 19h4M15 19h4M5 9v6M19 9v6M10 12h4'
 }
 const Svg = ({ d, size = 16 }: { d: string; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -69,14 +73,18 @@ const Svg = ({ d, size = 16 }: { d: string; size?: number }) => (
   </svg>
 )
 
-/** How a new area is made: tap select first, the segmenter last. */
-export type NewArea = 'subject' | 'smart' | 'select' | 'radial' | 'gradient'
-const NEW: { id: NewArea; kind: AreaKind; title: string; text: string }[] = [
-  { id: 'select', kind: 'Selection', title: 'Select by tap', text: 'Tap something and it fills out to its edges (the background, all the skin).' },
-  { id: 'smart', kind: 'Brush', title: 'Smart brush', text: 'Paint roughly: it keeps to what you start on (an arm, the spine).' },
-  { id: 'radial', kind: 'Radial', title: 'Radial', text: 'A soft circle you move and resize.' },
-  { id: 'gradient', kind: 'Gradient', title: 'Gradient', text: 'A straight fade across the photo (a sky, a floor).' },
-  { id: 'subject', kind: 'Subject', title: 'Select subject', text: 'Pick a part: the person, skin, hair, clothes or the background.' }
+/** How a new area is made: the nine tiles of the New area sheet, in the order they are shown. */
+export type NewArea = 'subject' | 'smart' | 'brush' | 'select' | 'radial' | 'gradient' | 'sky' | 'object' | 'lum' | 'col'
+const NEW: { id: NewArea; title: string; text: string; c: string; d: string }[] = [
+  { id: 'select', title: 'Tap', text: 'touch something and it fills out to its edges', c: TOOL.select.c, d: TOOL.select.d },
+  { id: 'object', title: 'Object', text: 'AI outlines the thing you tap', c: TOOL.object.c, d: TOOL.object.d },
+  { id: 'subject', title: 'Parts', text: 'person, face, skin, hair, clothes, background', c: TOOL.mseg.c, d: TOOL.mseg.d },
+  { id: 'sky', title: 'Sky', text: 'finds a clear sky at the top', c: PART_UI.sky.c, d: PART_UI.sky.d },
+  { id: 'smart', title: 'Smart brush', text: 'paint roughly, it keeps to one colour', c: TOOL.smart.c, d: TOOL.smart.d },
+  { id: 'brush', title: 'Brush', text: 'paint the area exactly by hand', c: TOOL.paint.c, d: TOOL.paint.d },
+  { id: 'radial', title: 'Radial', text: 'a soft circle or oval you move and resize', c: TOOL.mrad.c, d: TOOL.mrad.d },
+  { id: 'gradient', title: 'Gradient', text: 'a straight fade (a sky, a floor)', c: TOOL.mgrad.c, d: TOOL.mgrad.d },
+  { id: 'lum', title: 'Range', text: 'every dark, light or one-colour part', c: TOOL.mrange.c, d: TOOL.mrange.d }
 ]
 
 /** The parts Select subject offers (SEG_GROUPS names). */
@@ -101,57 +109,55 @@ export function AreaPicker(o: {
   onToggle: (i: number) => void
   onRename: (i: number, name: string) => void
   onEditMask: (i: number) => void
+  /** Flips the area to its Outside (everything but it). */
+  onInvert?: (i: number) => void
+  /** The row whose ⋯ actions start open. */
+  menuAt?: number | null
   onDuplicate: (i: number) => void
   onDelete: (i: number) => void
-  onNew: (how: NewArea, parts?: string) => void
+  onNew: (how: NewArea) => void
   /** Merges these areas (in the order picked) into one: the first keeps its adjustments, the masks are unioned. */
   onCombine: (picked: number[]) => void
   /** The subject segmenter: still loading, ready, or not available on this device / connection. */
   subject: 'loading' | 'ready' | 'failed'
 }) {
-  const [view, setView] = useState<'list' | 'new' | 'parts'>(o.newOnly ? 'new' : 'list')
+  const [view, setView] = useState<'list' | 'new'>(o.newOnly ? 'new' : 'list')
   const [renaming, setRenaming] = useState<number | null>(null)
+  // the tile touched in the New area sheet: a second tap on it (or Start) makes the area
+  const [pick, setPick] = useState<NewArea>('select')
   // the row whose actions are open (⋯)
-  const [menu, setMenu] = useState<number | null>(null)
+  const [menu, setMenu] = useState<number | null>(o.menuAt ?? null)
   // Combine: the areas ticked so far, in the order they were ticked (null: not combining)
   const [combining, setCombining] = useState<number[] | null>(null)
-  if (view === 'parts')
+  if (view === 'new' || o.newOnly) {
+    const cur = NEW.find((n) => n.id === pick)!
+    const go = (n: NewArea): void => o.onNew(n)
     return (
-      <div className="ap">
-        <button className="ap-back" onClick={() => setView('new')}>
-          <Icon name="prev" size={13} /> New area
-        </button>
-        <p className="ap-lead">Which part? Found by an AI model on this device.</p>
-        <div className="ap-parts">
-          {SEG_PART_CHOICES.map((p) => (
-            <button key={p.id} className="ap-part" onClick={() => o.onNew('subject', p.id)}>
-              <b>{p.title}</b>
-              <span>{p.text}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-    )
-  if (view === 'new' || o.newOnly)
-    return (
-      <div className="ap">
+      <div className="ap na">
         {!o.newOnly && (
           <button className="ap-back" onClick={() => setView('list')}>
             <Icon name="prev" size={13} /> Areas
           </button>
         )}
-        <p className="ap-lead">How do you want to mark the area?</p>
-        <div className="ap-tiles">
+        <p className="na-say" role="status" key={pick}>
+          <b>{cur.title}</b> · {pick === 'subject' && o.subject === 'loading' ? 'getting the AI model ready for the people parts…' : cur.text}
+        </p>
+        <div className="na-grid" role="radiogroup" aria-label="How to mark the area">
           {NEW.map((n, k) => (
-            <motion.button key={n.id} className="ap-tile" disabled={n.id === 'subject' && o.subject !== 'ready'} onClick={() => (n.id === 'subject' ? setView('parts') : o.onNew(n.id))} initial={{ opacity: 0, transform: 'translateY(8px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ delay: k * 0.04, duration: 0.2 }}>
-              <span className="ic"><Svg d={KIND_ICON[n.kind]} size={20} /></span>
-              <b>{n.title}</b>
-              <span>{n.id === 'subject' && o.subject === 'loading' ? 'Getting the AI model ready…' : n.id === 'subject' && o.subject === 'failed' ? "Couldn't load the AI model (offline?)." : n.text}</span>
+            <motion.button key={n.id} className={`ap-tile ${pick === n.id ? 'on' : ''}`} role="radio" aria-checked={pick === n.id} onClick={() => (pick === n.id ? go(n.id) : setPick(n.id))} initial={{ opacity: 0, transform: 'translateY(8px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ delay: k * 0.03, duration: 0.2 }}>
+              <span className="bub" style={{ background: `color-mix(in srgb, ${n.c} 17%, transparent)`, color: n.c }}>
+                <Svg d={n.d} size={22} />
+              </span>
+              {n.title}
             </motion.button>
           ))}
         </div>
+        <button className="na-go" onClick={() => go(pick)}>
+          Start {cur.title.toLowerCase()}
+        </button>
       </div>
     )
+  }
   if (combining) {
     const first = combining[0]
     return (
@@ -227,6 +233,7 @@ export function AreaPicker(o: {
             {menu === i && (
               <motion.div className="ap-acts" initial={{ opacity: 0, transform: 'translateY(-4px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.16 }}>
                 <button onClick={() => (setMenu(null), o.onEditMask(i))}>Edit mask</button>
+                {o.onInvert && <button aria-pressed={!!l.invert} className={l.invert ? 'on' : ''} onClick={() => (setMenu(null), o.onInvert!(i))}>Outside</button>}
                 <button onClick={() => (setMenu(null), setRenaming(i))}>Rename</button>
                 <button disabled={o.full} onClick={() => (setMenu(null), o.onDuplicate(i))}>Duplicate</button>
                 <button className="bad" onClick={() => (setMenu(null), o.onDelete(i))}>Delete</button>
@@ -275,18 +282,68 @@ export const MaskTitle = ({ name, away }: { name: string; away?: boolean }) => (
 )
 
 /** The mask's tools in one row, and (sub) the active tool's modes in one more. */
-export const MaskTools = ({ children, sub }: { children: ReactNode; sub?: ReactNode }) => (
+export const MaskTools = ({ children, sub, card }: { children: ReactNode; sub?: ReactNode; card?: ReactNode }) => (
   <div className="imb-rt">
     <div className="imb-rt-row">{children}</div>
     {sub && <div className="imb-rt-row imb-rt-sub">{sub}</div>}
+    {card}
   </div>
 )
+
+/** One piece of a mask that can join the rest: a component (Tap, Radial...) or one part of a combined area. */
+export interface MaskRow { id: string; label: string; op: MaskOp; first: boolean; at: MaskComponent | number }
+const COMP_LABEL: Record<MaskComponent, string> = { seg: 'Parts', obj: 'Object', grad: 'Gradient', rad: 'Radial', taps: 'Tap', paint: 'Brush', sky: 'Sky', lum: 'Luminance', col: 'Colour' }
+export const isRange = (k: MaskComponent | number): boolean => k === 'lum' || k === 'col'
+/** The mask's pieces in the order they're drawn (what the first, then each later one, does to what's there). */
+export function maskRows(m: AreaMask | undefined): MaskRow[] {
+  if (!m) return []
+  const rows: Omit<MaskRow, 'op' | 'first'>[] = []
+  const comp = (k: MaskComponent): void => { if (m[k] && (k === 'sky' || k === 'obj' || k === 'lum' || k === 'col' || k === 'grad' || k === 'rad' || (m[k] as unknown[]).length)) rows.push({ id: k, label: COMP_LABEL[k], at: k }) }
+  comp('seg'); comp('obj'); comp('grad')
+  m.parts?.forEach((p, i) => { const sh = partShape(p); rows.push({ id: `p${i}`, label: sh ? COMP_LABEL[sh] : `Part ${i + 1}`, at: i }) })
+  comp('rad'); comp('taps'); comp('paint'); comp('sky'); comp('lum'); comp('col')
+  // more than one radial (or gradient): number them in draw order
+  for (const w of ['Radial', 'Gradient']) { const k = rows.filter((r) => r.label === w); if (k.length > 1) k.forEach((r, n) => (r.label = `${w} ${n + 1}`)) }
+  return rows.map((r, n) => ({ ...r, first: n === 0, op: n === 0 ? 'add' : typeof r.at === 'number' ? m.parts?.[r.at]?.op ?? 'add' : m.ops?.[r.at] ?? (isRange(r.at) ? 'int' : 'add') }))
+}
+/** The mask with one piece's op changed (add is the absence of one, except for ranges, which default to intersect). */
+export function setRowOp(m: AreaMask, r: MaskRow, op: MaskOp): AreaMask {
+  if (typeof r.at === 'number') return { ...m, parts: m.parts?.map((p, i) => { if (i !== r.at) return p; const { op: _o, ...rest } = p; return op === 'add' ? rest : { ...rest, op } }) }
+  const ops = { ...m.ops, [r.at]: op }
+  if (op === 'add' && !isRange(r.at)) delete ops[r.at]
+  const { ops: _o, ...rest } = m
+  return Object.keys(ops).length ? { ...rest, ops } : rest
+}
+export const OP_GLYPH: Record<MaskOp, string> = { add: '+', sub: '−', int: '∩' }
+export const OP_NAME: Record<MaskOp, string> = { add: 'Add', sub: 'Subtract', int: 'Intersect' }
+export const nextOp = (o: MaskOp): MaskOp => (o === 'add' ? 'sub' : o === 'sub' ? 'int' : 'add')
+
+/** Desktop: a segmented Add / Subtract / Intersect for each piece of the mask (the first always adds). */
+export function MaskCombine({ rows, onOp }: { rows: MaskRow[]; onOp: (r: MaskRow, op: MaskOp) => void }) {
+  if (rows.length < 2) return null
+  return (
+    <div className="ar-comb" role="group" aria-label="How each part of the mask combines">
+      {rows.map((r) => (
+        <div key={r.id} className="ar-comb-r">
+          <span>{r.label}</span>
+          <div className="seg" role="radiogroup" aria-label={`${r.label}: how it combines`}>
+            {(['add', 'sub', 'int'] as const).map((o) => (
+              <button key={o} role="radio" aria-checked={r.op === o} className={r.op === o ? 'on' : ''} disabled={r.first} onClick={() => onOp(r, o)} title={r.first ? 'The first part always adds' : OP_NAME[o]}>
+                {OP_NAME[o]}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
 
 /** The part of the photo an area covers (0..1, x0 y0 x1 y1), with room around it: where its look previews crop to. */
 function areaBox(l: Radial, W: number, H: number): [number, number, number, number] {
   const long = Math.max(W, H), m = l.mask
   let x0: number, y0: number, x1: number, y1: number
-  if (m?.grad || m?.seg?.length || m?.parts?.length) [x0, y0, x1, y1] = [0, 0, 1, 1]
+  if (m?.grad || m?.seg?.length || m?.obj || m?.parts?.length || m?.sky || m?.lum || m?.col) [x0, y0, x1, y1] = [0, 0, 1, 1]
   else if (m) {
     const rr = m.rad ? m.rad.r * (m.rad.e ?? 1) : 0
     const pts: [number, number][] = [...(m.taps ?? []).map(([x, y]): [number, number] => [x, y]), ...(m.paint ?? []).flatMap((p) => p.pts), ...(m.rad ? [[m.rad.x - rr, m.rad.y - rr], [m.rad.x + rr, m.rad.y + rr]] as [number, number][] : [])]

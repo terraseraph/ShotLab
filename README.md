@@ -180,6 +180,10 @@ Cloud sign-in needs client IDs: copy `.env.example` to `apps/web/.env.local`. Se
   Paper: Benoit Brummer and Christophe De Vleeschouwer, *Joint Denoising, Demosaicing, and Compression*
   ([arXiv:2501.08924](https://arxiv.org/abs/2501.08924)). Converted to ONNX (weights unchanged) and mirrored by RAWmakase;
   downloaded on first use, not bundled. Its tiling and assembly follow RAWmakase's denoiser.
+- Select object uses **SlimSAM** by Zigeng Chen et al. (NUS), a pruned Segment Anything model, licensed under
+  [Apache-2.0](https://github.com/czg1225/SlimSAM/blob/master/LICENSE) ([arXiv:2312.05284](https://arxiv.org/abs/2312.05284)).
+  ONNX export by Xenova ([Hugging Face](https://huggingface.co/Xenova/slimsam-77-uniform)); downloaded on first use,
+  not bundled.
 - Inference: [ONNX Runtime Web](https://onnxruntime.ai) (MIT).
 - HEIC: [libheif](https://github.com/strukturag/libheif) via [libheif-js](https://github.com/catdad-experiments/libheif-js)
   (LGPL-3.0), loaded as a separate file only when a HEIC is opened.

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Shot } from '@shared/types'
-import { api, type GradeJob } from '../../api'
+import { api, exportWhere, type GradeJob } from '../../api'
 import { Icon } from '../Icon'
+import type { ExportFormat } from '../../lab/export-options'
 
 type Scope = 'chosen' | 'set' | 'session' | 'picks'
 
@@ -24,7 +25,7 @@ const isPhoto = (s: Shot): boolean => s.files.some((f) => f.kind === 'raw' || f.
  * Batch: apply this photo's edit to others (matched exposure and white balance, or the look alone), and export many.
  * Jobs run on the server one photo at a time; this polls their progress.
  */
-export function Bulk({ shot, sessionShots, chosen = [], format, toast, flush, onApplied }: { shot: Shot; sessionShots: Shot[]; chosen?: Shot[]; format: 'jpeg' | 'tiff'; toast: (t: string, tone?: 'error' | 'info') => void; flush: () => Promise<void>; onApplied: () => void }) {
+export function Bulk({ shot, sessionShots, chosen = [], format, toast, flush, onApplied }: { shot: Shot; sessionShots: Shot[]; chosen?: Shot[]; format: ExportFormat; toast: (t: string, tone?: 'error' | 'info') => void; flush: () => Promise<void>; onApplied: () => void }) {
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<Scope>('set')
   const [mode, setMode] = useState<'match' | 'look'>('match')
@@ -53,7 +54,7 @@ export function Bulk({ shot, sessionShots, chosen = [], format, toast, flush, on
   const follow = (j: GradeJob): void => {
     setJob(j)
     if (j.status !== 'running') {
-      const what = j.kind === 'apply' ? `Applied to ${j.done - j.failed} photo${j.done - j.failed === 1 ? '' : 's'}` : `Exported ${j.done - j.failed} photo${j.done - j.failed === 1 ? '' : 's'} to Edited`
+      const what = j.kind === 'apply' ? `Applied to ${j.done - j.failed} photo${j.done - j.failed === 1 ? '' : 's'}` : `Exported ${j.done - j.failed} photo${j.done - j.failed === 1 ? '' : 's'}${exportWhere()}`
       toast(j.failed ? `${what}; ${j.failed} failed: ${j.errors[0] ?? ''}` : what, j.failed ? 'error' : 'info')
       if (j.kind === 'apply') onApplied()
       return

@@ -3,3 +3,4 @@
 // ShotLab additions: geometry (crop, straighten, rotate, flip) in geometry.ts and the final shader pass.
 export * from './grade'
 export * from './geometry'
+export * from './colourspaces'

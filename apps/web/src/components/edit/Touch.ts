@@ -22,7 +22,11 @@ interface Opts {
   enabled: boolean
   zoom: Z
   setZoom: (z: Z) => void
-  clampZoom: (z: Z) => Z
+  /** `soft`: while fingers are down, past the allowed range it resists like rubber; without it, the hard range. */
+  clampZoom: (z: Z, soft?: boolean) => Z
+  /** Two fingers just lifted (the view may spring back); two fingers just landed. */
+  onRelease?: () => void
+  onGrab?: () => void
   stage: () => HTMLElement | null
   /** Double-tap may toggle the zoom (not while placing something or in Crop). */
   canDoubleTap: () => boolean
@@ -31,12 +35,15 @@ interface Opts {
   swipe: () => SwipeSpec | null
   /** A single tap on the photo (not part of a double-tap). */
   onTap?: (cx: number, cy: number) => void
+  /** The Hand tool is lit: one finger on the empty photo pans it (like two fingers do). */
+  handPan?: () => boolean
 }
 
 type G =
   | { k: 'tap'; x: number; y: number; t: number; moved: boolean; swipe: SwipeSpec | null }
   | { k: 'val'; x: number; y: number; key: string; base: number; lastX: number; acc: number; fine: boolean }
   | { k: 'sel'; x: number; y: number; idx: number; keys: string[] }
+  | { k: 'pan'; x: number; y: number; z0: Z }
   | { k: 'pinch'; d0: number; z0: Z; cx0: number; cy0: number }
   | { k: 'none' }
 
@@ -49,6 +56,12 @@ export function useTouchGestures(opts: Opts) {
   const tapTimer = useRef(0)
   /** The thumb list: where the swipe started (stage-independent client px), the row under the start, the chosen key. */
   const [hud, setHud] = useState<SwipeHud | null>(null)
+  /** Two fingers are zooming / panning: the editor's chrome ghosts out (not for value swipes). */
+  const [ghost, setGhost] = useState(false)
+  const endPinch = (): void => {
+    setGhost(false)
+    o.current.onRelease?.()
+  }
   const hudRef = useRef<SwipeHud | null>(null)
   const show = (h: SwipeHud): void => {
     const c = hudRef.current
@@ -79,6 +92,8 @@ export function useTouchGestures(opts: Opts) {
       const c = centre()
       g.current = { k: 'pinch', d0: c.d, z0: o.current.zoom, cx0: c.x - (r ? r.left + r.width / 2 : 0), cy0: c.y - (r ? r.top + r.height / 2 : 0) }
       fade()
+      setGhost(true)
+      o.current.onGrab?.()
       return true
     }
     g.current = { k: 'tap', x: e.clientX, y: e.clientY, t: performance.now(), moved: false, swipe: o.current.swipe() }
@@ -100,7 +115,11 @@ export function useTouchGestures(opts: Opts) {
       // (clampZoom has the last word: the new phone editor goes below fit)
       const s1 = Math.min(8, Math.max(0.5, (s.z0.s * c.d) / s.d0)), k = s1 / s.z0.s
       // The image point that was under the fingers' centre stays under it.
-      o.current.setZoom(o.current.clampZoom({ s: s1, x: px - (s.cx0 - s.z0.x) * k, y: py - (s.cy0 - s.z0.y) * k }))
+      o.current.setZoom(o.current.clampZoom({ s: s1, x: px - (s.cx0 - s.z0.x) * k, y: py - (s.cy0 - s.z0.y) * k }, true))
+      return true
+    }
+    if (s.k === 'pan') {
+      o.current.setZoom(o.current.clampZoom({ ...s.z0, x: s.z0.x + e.clientX - s.x, y: s.z0.y + e.clientY - s.y }, true))
       return true
     }
     if (s.k === 'tap') {
@@ -117,6 +136,12 @@ export function useTouchGestures(opts: Opts) {
             g.current = { k: 'sel', x: s.x, y: s.y, idx: Math.max(0, keys.indexOf(sp.sel)), keys }
           }
           return move(e)
+        }
+        if (o.current.handPan?.()) {
+          g.current = { k: 'pan', x: s.x, y: s.y, z0: o.current.zoom }
+          setGhost(true)
+          o.current.onGrab?.()
+          return true
         }
       }
       return false
@@ -159,8 +184,15 @@ export function useTouchGestures(opts: Opts) {
     pts.current.delete(e.pointerId)
     const s = g.current
     if (pts.current.size === 0) g.current = null
-    else if (s?.k === 'pinch') g.current = { k: 'none' }
+    else if (s?.k === 'pinch') {
+      g.current = { k: 'none' }
+      endPinch()
+    }
     if (!s) return false
+    if (s.k === 'pan') {
+      endPinch()
+      return true
+    }
     if (s.k === 'pinch' || s.k === 'none') return true
     if (s.k === 'val' || s.k === 'sel') {
       fade()
@@ -186,7 +218,9 @@ export function useTouchGestures(opts: Opts) {
 
   const cancel = (e: React.PointerEvent): void => {
     pts.current.delete(e.pointerId)
+    const was = g.current?.k === 'pinch' || g.current?.k === 'pan'
     if (pts.current.size === 0) g.current = null
+    if (was) endPinch()
     fade()
   }
 
@@ -196,5 +230,5 @@ export function useTouchGestures(opts: Opts) {
     setHud(h)
   }
 
-  return { hud, down, move, up, cancel, force }
+  return { hud, ghost, down, move, up, cancel, force }
 }

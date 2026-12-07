@@ -118,8 +118,9 @@ export class ShotDropSource implements PhotoSource {
   }
   async writeSidecar(): Promise<void> {}
 
-  async saveCopy(_photo: PhotoEntry, fileName: string, data: Blob): Promise<void> {
+  async saveCopy(_photo: PhotoEntry, fileName: string, data: Blob): Promise<void | 'downloaded'> {
     download(data, fileName)
+    return 'downloaded'
   }
 
   /** Call `onChange` when frames arrive, change or go. Polls /api/changes; returns the unsubscribe. */

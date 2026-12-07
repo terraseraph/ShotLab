@@ -75,8 +75,9 @@ export class PickedFilesSource implements PhotoSource {
     this.sidecars.set(photo.id, sidecar)
   }
 
-  async saveCopy(_photo: PhotoEntry, fileName: string, data: Blob): Promise<void> {
+  async saveCopy(_photo: PhotoEntry, fileName: string, data: Blob): Promise<void | 'downloaded'> {
     download(data, fileName)
+    return 'downloaded'
   }
 
   close(): void {

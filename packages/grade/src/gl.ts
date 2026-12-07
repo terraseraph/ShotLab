@@ -5,7 +5,8 @@
 //         [detail only] D -> small blur Bs (full size); D -> quarter size -> large blur Bl
 //         final: detail (sharpen, clarity, local blur) + vignette -> canvas
 import type { GeoView } from './geometry'
-import { DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_MED, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, SEG, edgeMask, maskUsesSeg, gridOf, hasTexture, radialMask, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
+import { ADOBE_FROM_SRGB, PROPHOTO_FROM_SRGB, ADOBE_GAMMA, GRAY_GAMMA, HDR_MAX_BOOST } from './colourspaces'
+import { LENS_CA, WIDE_KMIN, P3_FROM_SRGB, REC2020_TO_SRGB, LENS_DIST, LENS_VIG, DB_EV, DB_STACK, FILL_SAMPLES, FLARE_GHOSTS, HALATION, HALATION_HI, HI_NEUTRAL, LOCAL_STRIDE, MAX_LOCAL, MAX_SPOTS, SIGMA_LARGE, SIGMA_MED, SIGMA_SMALL, SPOT_STRIDE, TONE_LUT_SIZE, SEG, edgeMask, maskUsesSeg, gridOf, hasTexture, radialMask, strokeSvgs, type Grid, type Prepared, type Sampler, type Stroke } from './grade'
 
 // Source image rows are top-first; flip once when reading it so every framebuffer after is upright GL-style.
 const VERT_FLIP = `#version 300 es
@@ -23,9 +24,16 @@ const LV = LOCAL_STRIDE / 4
 /** Texture unit of the stop-at-edges masks (the passes bind their inputs from unit 0 up: the final pass uses 0-5, the grade pass also 1-3). */
 const EDGE_UNIT = 7
 
+/** A row-major 3x3 as the 9 numbers GLSL's mat3() wants (column by column). */
+const colMajor = (m: readonly number[]): number[] => [m[0]!, m[3]!, m[6]!, m[1]!, m[4]!, m[7]!, m[2]!, m[5]!, m[8]!]
+
 const COMMON = `
 float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 uniform vec2 uSize;
+// Manual lens corrections (Recipe.lens / Prepared.lens, each -1..1): distortion, vignetting, red/cyan, blue/yellow fringe.
+uniform vec4 uLens;
+// 0 at the photo's centre, 1 at the corners, true pixel units (lensR2 in grade.ts); n is a whole-photo position 0..1.
+float lensR2(vec2 n) { vec2 d = (n - 0.5) * uSize; return dot(d, d) / (dot(uSize, uSize) * 0.25); }
 uniform vec4 uLocals[${L4}];
 uniform int uLocalCount;
 // Stop-at-edges masks over the whole photo, one layer per local (edgeMask in grade.ts; GradeGL builds them).
@@ -48,7 +56,7 @@ float localW(int i, vec2 p, vec3 src) {
   if (k <= 0.0) return 0.0;
   vec4 m = uLocals[i * ${LV} + 4];
   if (m.w > 0.0) {
-    vec3 d = sqrt(max(src, 0.0)) - m.rgb;
+    vec3 d = sqrt(clamp(src, 0.0, 1.0)) - m.rgb; // (a headroom image's values above 1 count as white)
     k *= exp(-dot(d, d) / (2.0 * m.w * m.w));
   }
   if (uLocals[i * ${LV} + 5].w > 0.5) k *= textureLod(uEdge, vec3(p / uSize, float(i)), 0.0).r;
@@ -63,6 +71,14 @@ out vec4 outColor;
 uniform sampler2D uImg;
 uniform highp sampler2D uTone;
 uniform vec3 uGains;
+// Highlight headroom (headroomShoulder in grade.ts): x = knee, y = the largest value the image can hold after the gains; y = 0 = none
+uniform vec2 uShHi;
+// Wide-gamut image (Working.space 1): colours outside sRGB come in as negative channels. 1 = squeeze them to the sRGB edge
+// for the stages (so every look behaves as tuned), then put the lost chroma back (widen in grade.ts).
+uniform int uWide;
+// HDR export (gain map): 1 = the alpha channel carries how much the highlight shoulder dimmed each pixel (largest channel, 1..HDR_MAX_BOOST)
+uniform int uHdr;
+float hdrG = 1.0;
 uniform vec4 uBands[8];
 uniform int uBandCount;
 uniform float uVib;
@@ -88,7 +104,14 @@ uniform int uBlendI;
 ${COMMON}
 
 float toSrgb(float v) { return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1.0 / 2.4) - 0.055; }
-float sh(float v) { return v < 0.8 ? v : 0.8 + 0.2 * (1.0 - exp(-(v - 0.8) / 0.2)); }
+float sh(float v) {
+  if (uShHi.y > 0.0) {
+    if (v <= uShHi.x) return v;
+    float s = 1.0 - uShHi.x, lw = max(1.0, (uShHi.y - uShHi.x) / s), t = (v - uShHi.x) / s;
+    return min(1.0, uShHi.x + s * (t + t * t / (lw * lw)) / (1.0 + t));
+  }
+  return v < 0.8 ? v : 0.8 + 0.2 * (1.0 - exp(-(v - 0.8) / 0.2));
+}
 float T(float x) { return texelFetch(uTone, ivec2(int(floor(clamp(x, 0.0, 1.0) * ${TONE_LUT_SIZE - 1}.0 + 0.5)), 0), 0).r; }
 float hueDist(float a, float b) { float d = mod(abs(a - b), 360.0); return d > 180.0 ? 360.0 - d : d; }
 
@@ -126,7 +149,13 @@ float localTone(float x, vec3 t) {
 }
 
 vec3 grade(vec3 c, vec3 gm, float satMul) {
+  // headroom: colour rebuilt above white goes neutral (HI_NEUTRAL in grade.ts)
+  if (uShHi.y > 0.0) c = mix(c, vec3(lum(c)), smoothstep(${HI_NEUTRAL[0].toFixed(2)}, ${HI_NEUTRAL[1].toFixed(2)}, max(c.r, max(c.g, c.b))));
   c *= uGains * gm;
+  if (uHdr == 1 && uShHi.y > 0.0) {
+    float vm = max(c.r, max(c.g, c.b));
+    hdrG = vm > 1e-4 ? clamp(vm / max(sh(vm), 1e-4), 1.0, ${HDR_MAX_BOOST.toFixed(1)}) : 1.0;
+  }
   c = vec3(T(toSrgb(sh(max(c.r, 0.0)))), T(toSrgb(sh(max(c.g, 0.0)))), T(toSrgb(sh(max(c.b, 0.0)))));
   if (uShow.x >= 17.0) {
     // white balance shows on the near-neutral tones; vibrance on the muted colours (less on skin, as it does); saturation on all colour
@@ -178,7 +207,12 @@ vec3 grade(vec3 c, vec3 gm, float satMul) {
 void main() {
   vec2 n = uTile.xy + vUv * uTile.zw; // whole-photo position (ShotLab tiles; = vUv otherwise)
   vec2 p = n * uSize; // image pixels, y down
-  vec3 c = texture(uImg, vUv).rgb;
+  vec3 c;
+  if (uLens.z != 0.0 || uLens.w != 0.0) {
+    // lateral CA fix (lensChannelPos in grade.ts): red and blue read the source scaled about the centre, green stays put
+    vec2 cn = n - 0.5;
+    c = vec3(texture(uImg, (0.5 + cn * (1.0 + uLens.z * ${LENS_CA}) - uTile.xy) / uTile.zw).r, texture(uImg, vUv).g, texture(uImg, (0.5 + cn * (1.0 - uLens.w * ${LENS_CA}) - uTile.xy) / uTile.zw).b);
+  } else c = texture(uImg, vUv).rgb;
   vec3 src = c; // before spot fixes: the match reads this, as the final pass does
   // spot fixes (spotPixel in grade.ts): first spot that covers this pixel
   float longE = max(uSize.x, uSize.y);
@@ -213,6 +247,11 @@ void main() {
     c = mix(c, src, 1.0 - smoothstep(a.w > 0.5 ? 0.75 : 0.6, 1.0, d));
     break;
   }
+  // lens vignetting correction (lensGain in grade.ts): a gain in linear light, from the whole photo's position
+  if (uLens.y != 0.0) {
+    float r2 = lensR2(n), lt2 = r2 + 0.5 * r2 * r2;
+    c *= uLens.y >= 0.0 ? 1.0 + ${LENS_VIG} * uLens.y * lt2 : 1.0 / (1.0 + ${LENS_VIG} * -uLens.y * lt2);
+  }
   // radials (localMods in grade.ts): exposure, temperature, saturation, colour wash, tone
   vec3 gm = vec3(1.0);
   vec3 wash = vec3(0.0);
@@ -235,6 +274,16 @@ void main() {
     vec2 db = texture(uDB, n).rg;
     gm *= exp2(${(DB_EV * DB_STACK).toFixed(2)} * (db.r - db.g));
   }
+  float kw = 1.0;
+  if (uWide == 1) {
+    float mn = min(c.r, min(c.g, c.b));
+    if (mn < 0.0) {
+      // toward the same luminance until the lowest channel is 0 (kw = what is left of the chroma; floor keeps 1 / kw sane)
+      float n = max(lum(c), 0.0);
+      kw = max(n / (n - mn), ${WIDE_KMIN.toFixed(2)});
+      c = max(n + (c - n) * kw, 0.0);
+    }
+  }
   vec3 o = grade(c, gm, satMul);
   if (lt != vec3(0.0)) {
     // local tone on the luminance, added to every channel so the colour stays put (applyPixel)
@@ -242,9 +291,10 @@ void main() {
     o += localTone(l, lt) - l;
   }
   o = clamp(o + wash, 0.0, 1.0);
+  if (kw < 1.0) { float y = lum(o); o = y + (o - y) / kw; } // wide gamut: the chroma squeezed out above comes back (may leave 0..1)
   if ((uShow.x > 0.0 && uShow.x < 7.0) || uShow.x >= 15.0) o = mix(vec3(lum(o) * 0.22), o, clamp(showW, 0.0, 1.0));
   if (uBlendI >= 0) o = mix(texelFetch(uBase, ivec2(gl_FragCoord.xy), 0).rgb, o, clamp(localW(uBlendI, p, src), 0.0, 1.0));
-  outColor = vec4(o, 1.0);
+  outColor = vec4(o, uHdr == 1 ? hdrG : 1.0);
 }`
 
 const FRAG_BLUR = `#version 300 es
@@ -349,6 +399,9 @@ uniform sampler2D uBm; // the medium blur (texture)
 uniform float uTexture;
 uniform float uSMask; // sharpen masking 0..1
 uniform float uGradPx; // how far apart (pixels) the edge test samples, scaled with the photo so export matches preview
+uniform int uWide; // 1 = wide-gamut image: the output is gamut-fitted instead of clipped per channel
+uniform int uSpace; // output colour space: 0 sRGB, 1 Display P3 (the canvas, or an export), 2 Adobe RGB, 3 ProPhoto RGB, 4 Gray Gamma 2.2
+uniform int uHdr; // 1 = pass the grade's gain (D's alpha) through in alpha
 uniform int uClip; // the preview's clipping warning: blown highlights zebra-striped, crushed shadows blue stripes
 uniform float uDehaze;
 uniform float uLTex[${MAX_LOCAL}];
@@ -362,6 +415,7 @@ uniform float uHal;
 uniform float uFringe;
 uniform vec3 uFlare; // amount, light x, y in the final frame
 uniform vec3 uVig;
+uniform vec3 uGrain; // film grain: amount, size, roughness (0..1)
 // 7 vignette, 8 sharpen, 9 clarity, 10 glow, 12 halation, 13 fringe, 14 flare (see FRAG_GRADE); 11 paints local y's
 // weight red over the photo.
 uniform vec4 uShow;
@@ -381,8 +435,29 @@ uniform mat3 uVigMap;
 // The whole output's size in pixels (the flare's aspect).
 uniform vec2 uOutPx;
 ${COMMON}
-vec2 srcPos(vec2 o) { return uGeoOn == 1 ? (uGeo * vec3(o, 1.0)).xy : o; }
+// Projective map: divide by z (it is exactly 1 for a plain turn / straighten / crop, so those are unchanged).
+vec2 pj(mat3 m, vec2 p) { vec3 q = m * vec3(p, 1.0); return q.xy / q.z; }
+// Lens distortion (lensMap in geometry.ts): the last step of the chain, a radial move of the source position.
+vec2 lensPos(vec2 p) { return uLens.x == 0.0 ? p : 0.5 + (p - 0.5) * (1.0 - uLens.x * ${LENS_DIST} * lensR2(p)); }
+vec2 srcPos(vec2 o) { return uGeoOn == 1 ? lensPos(pj(uGeo, o)) : o; }
 vec2 dUv(vec2 img) { vec2 tl = (img - uTile.xy) / uTile.zw; return vec2(tl.x, 1.0 - tl.y); }
+// Film grain (grainNoise in grade.ts): an integer PCG hash of whole-output cell coordinates, smooth value noise, two octaves.
+uint pcg(uint v) {
+  uint s = v * 747796405u + 2891336453u;
+  uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+  return (w >> 22u) ^ w;
+}
+float cellNoise(ivec2 i) { return float(pcg(uint(i.x) + pcg(uint(i.y))) >> 8u) / 16777216.0 * 2.0 - 1.0; }
+float valueNoise(vec2 p) {
+  vec2 f = floor(p), t = smoothstep(0.0, 1.0, p - f);
+  ivec2 i = ivec2(f);
+  return mix(mix(cellNoise(i), cellNoise(i + ivec2(1, 0)), t.x), mix(cellNoise(i + ivec2(0, 1)), cellNoise(i + ivec2(1, 1)), t.x), t.y);
+}
+// u: output position in long-edge units (output pixels / the output's long edge), so every size and tile agrees.
+float grainNoise(vec2 u, float size, float rough) {
+  float k = 1.0 / (0.0012 + 0.0028 * size), w = 0.6 * rough;
+  return (valueNoise(u * k) * (1.0 - w) + valueNoise(u * k * 2.0 + vec2(17.3, 5.1)) * w) * 1.7;
+}
 // Lens flare light at final-frame position v (flareLight in grade.ts).
 float ghost(vec2 v, vec2 lp, float aspect, float t, float rad) {
   return 0.14 * (1.0 - smoothstep(rad * 0.7, rad, length((v - (lp + (0.5 - lp) * t)) * vec2(aspect, 1.0))));
@@ -396,6 +471,28 @@ vec3 flareLight(vec2 v, float aspect, vec2 lp) {
 ${FLARE_GHOSTS.map(([t, r, c]) => `  f += vec3(${c.map((v) => v.toFixed(3)).join(', ')}) * ghost(v, lp, aspect, ${t.toFixed(3)}, ${r.toFixed(3)});`).join('\n')}
   return f;
 }
+vec3 srgbDec(vec3 v) { return sign(v) * mix(abs(v) / 12.92, pow((abs(v) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), abs(v))); }
+vec3 srgbEnc(vec3 v) { return sign(v) * mix(abs(v) * 12.92, 1.055 * pow(abs(v), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), abs(v))); }
+// Brings a display colour (sRGB encoded, may be outside 0..1) into 0..1 by moving it toward its own grey (gamutFit in grade.ts);
+// colours already inside are untouched. On the P3 canvas the same, after converting to P3 primaries.
+vec3 outGamut(vec3 c) {
+  if (uSpace > 0) {
+    // linear sRGB (signed: wide colours may be negative) -> the space's primaries -> its transfer curve
+    vec3 l = srgbDec(c);
+    if (uSpace == 1) c = srgbEnc(mat3(${colMajor(P3_FROM_SRGB).map((v) => v.toFixed(7)).join(', ')}) * l);
+    else if (uSpace == 2) { l = mat3(${colMajor(ADOBE_FROM_SRGB).map((v) => v.toFixed(7)).join(', ')}) * l; c = sign(l) * pow(abs(l), vec3(${(1 / ADOBE_GAMMA).toFixed(8)})); }
+    else if (uSpace == 3) {
+      l = mat3(${colMajor(PROPHOTO_FROM_SRGB).map((v) => v.toFixed(7)).join(', ')}) * l;
+      c = sign(l) * mix(pow(abs(l), vec3(${(1 / 1.8).toFixed(8)})), abs(l) * 16.0, step(abs(l), vec3(${(1 / 512).toFixed(9)})));
+    } else c = vec3(pow(clamp(lum(l), 0.0, 1.0), ${(1 / GRAY_GAMMA).toFixed(8)})); // luminance first, then the grey curve
+  }
+  if (uWide == 0) return clamp(c, 0.0, 1.0);
+  float y = clamp(lum(c), 0.0, 1.0), t = 1.0;
+  vec3 hi = max(c - y, 1e-9), lo = max(y - c, 1e-9);
+  if (max(c.r, max(c.g, c.b)) > 1.0) t = min(t, min(c.r > 1.0 ? (1.0 - y) / hi.r : 1.0, min(c.g > 1.0 ? (1.0 - y) / hi.g : 1.0, c.b > 1.0 ? (1.0 - y) / hi.b : 1.0)));
+  if (min(c.r, min(c.g, c.b)) < 0.0) t = min(t, min(c.r < 0.0 ? y / lo.r : 1.0, min(c.g < 0.0 ? y / lo.g : 1.0, c.b < 0.0 ? y / lo.b : 1.0)));
+  return clamp(y + (c - y) * t, 0.0, 1.0);
+}
 void main() {
   vec2 o = uOutTile.xy + vec2(vUv.x, 1.0 - vUv.y) * uOutTile.zw; // output coordinates, y down
   vec2 img = srcPos(o); // source image coordinates, y down
@@ -405,7 +502,7 @@ void main() {
   vec3 src = texture(uSrc, (img - uTile.xy) / uTile.zw).rgb;
   float showW = 0.0;
   // ShotLab: the final (cropped) frame's position, and its map back to the canvas, for the post-crop effects
-  vec2 vo = uVigOn == 1 ? (uVigMap * vec3(o, 1.0)).xy : o;
+  vec2 vo = uVigOn == 1 ? pj(uVigMap, o) : o;
   mat3 toCanvas = uVigOn == 1 ? inverse(uVigMap) : mat3(1.0);
   // Fringe: red sampled nearer the frame's centre, blue farther out, by a share of the distance growing with its square.
   // Taken from the graded image and added after the detail steps, so sharpening doesn't double it.
@@ -413,7 +510,7 @@ void main() {
   vec2 fd = vec2(0.0);
   if (uFringe > 0.0) {
     vec2 dv = (vo - 0.5) * uFringe * 0.008 * fr;
-    fd = vec2(texture(uD, dUv(srcPos((toCanvas * vec3(vo - dv, 1.0)).xy))).r - c.r, texture(uD, dUv(srcPos((toCanvas * vec3(vo + dv, 1.0)).xy))).b - c.b);
+    fd = vec2(texture(uD, dUv(srcPos(pj(toCanvas, vo - dv)))).r - c.r, texture(uD, dUv(srcPos(pj(toCanvas, vo + dv)))).b - c.b);
   }
   if (uShow.x == 13.0) showW = fr;
   if (uDetail == 1) {
@@ -484,7 +581,12 @@ void main() {
     if (uShow.x == 7.0) showW = e;
     if (uVig.x != 0.0) c = uVig.x < 0.0 ? c * (1.0 + uVig.x * e) : c + (1.0 - c) * uVig.x * e;
   }
-  c = clamp(c, 0.0, 1.0);
+  if (uGrain.x > 0.0) {
+    // Film grain last (after tone, colour and the other effects), from the whole output's position, mostly in the midtones.
+    float y = lum(c);
+    c += grainNoise(o * uOutPx / max(uOutPx.x, uOutPx.y), uGrain.y, uGrain.z) * uGrain.x * 0.12 * (0.33 + 0.67 * (1.0 - (2.0 * y - 1.0) * (2.0 * y - 1.0)));
+  }
+  c = outGamut(c);
   if (uShow.x >= 7.0 && uShow.x < 15.0 && uShow.x != 11.0) c = mix(vec3(lum(c) * 0.22), c, showW);
   // sharpen masking's view: where sharpening goes, white on black (as Lightroom's)
   if (uShow.x == 20.0) c = vec3(showW);
@@ -498,9 +600,12 @@ void main() {
     // one local's final weight in red, the rest untouched (while it's moved or resized)
     int li = int(uShow.y + 0.5);
     float k = li >= 0 && li < uLocalCount ? localW(li, img * uSize, src) : 0.0;
-    c = mix(c, vec3(0.80, 0.09, 0.15), 0.62 * k);
+    // uShow.z picks the overlay: 0 red, 1 green, 2 blue, 3 black and white (the mask alone, the photo hidden)
+    int mc = int(uShow.z + 0.5);
+    if (mc == 3) c = vec3(k);
+    else c = mix(c, mc == 1 ? vec3(0.10, 0.74, 0.30) : mc == 2 ? vec3(0.16, 0.36, 0.92) : vec3(0.80, 0.09, 0.15), 0.62 * k);
   }
-  outColor = vec4(c, 1.0);
+  outColor = vec4(c, uHdr == 1 ? texture(uD, uv).a : 1.0);
 }`
 
 /** Half-float bits for a 0..1+ value (no NaN/inf handling needed for image data). */
@@ -516,19 +621,46 @@ function toHalf(v: number): number {
   return sign | (e << 10) | (m >> 13)
 }
 
-export interface Working { width: number; height: number; raw: boolean; half: Uint16Array }
+/** `half` holds linear values already multiplied by `headroom` (1 = nothing above white; a RAW's is 4). */
+export interface Working {
+  width: number
+  height: number
+  raw: boolean
+  /** Always linear sRGB, signed: a wide-gamut (space 1) image is converted on parse, keeping the negatives that mean 'outside sRGB'. */
+  half: Uint16Array
+  headroom: number
+  /** What the file held (0 = sRGB, 1 = Rec.2020): 1 tells the grade the half floats may be negative (outside sRGB). */
+  space?: number
+}
 
-/** Parses the server's working image ('SDW1' + w, h, source + u16 linear RGB) into half floats for the GPU. */
+/**
+ * Parses a working image into half floats for the GPU. 'SDW1': u32 w, h, raw, then u16 linear RGB (headroom 1).
+ * 'SDW2': u32 w, h, raw, f32 headroom, u32 space (0 = linear sRGB, 1 = linear Rec.2020), then the u16 data; the half floats
+ * are value x headroom (a power of two, so the scale is exact). Space 1 is converted to linear sRGB here (unclipped).
+ */
 export function parseWorking(buf: ArrayBuffer): Working {
   const dv = new DataView(buf)
-  if (String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3)) !== 'SDW1') throw new Error('Bad working image')
+  const tag = String.fromCharCode(dv.getUint8(0), dv.getUint8(1), dv.getUint8(2), dv.getUint8(3))
+  if (tag !== 'SDW1' && tag !== 'SDW2') throw new Error('Bad working image')
   const width = dv.getUint32(4, true), height = dv.getUint32(8, true), raw = dv.getUint32(12, true) === 1
-  const src = new Uint16Array(buf, 16, width * height * 3)
+  const v2 = tag === 'SDW2'
+  const headroom = v2 ? dv.getFloat32(16, true) : 1, space = v2 ? dv.getUint32(20, true) : 0
+  const src = new Uint16Array(buf, v2 ? 24 : 16, width * height * 3)
   const lut = new Uint16Array(65536)
-  for (let i = 0; i < 65536; i++) lut[i] = toHalf(i / 65535)
+  for (let i = 0; i < 65536; i++) lut[i] = toHalf((i / 65535) * headroom)
   const half = new Uint16Array(src.length)
-  for (let i = 0; i < src.length; i++) half[i] = lut[src[i]]
-  return { width, height, raw, half }
+  if (space === 1) {
+    // Rec.2020 -> linear sRGB, not clipped (negative = outside sRGB), once here so the GPU stages stay in sRGB terms
+    const f = new Float32Array(65536), M = REC2020_TO_SRGB, k = headroom / 65535
+    for (let i = 0; i < 65536; i++) f[i] = i * k
+    for (let i = 0; i < src.length; i += 3) {
+      const r = f[src[i]!]!, g = f[src[i + 1]!]!, b = f[src[i + 2]!]!
+      half[i] = toHalf(M[0]! * r + M[1]! * g + M[2]! * b)
+      half[i + 1] = toHalf(M[3]! * r + M[4]! * g + M[5]! * b)
+      half[i + 2] = toHalf(M[6]! * r + M[7]! * g + M[8]! * b)
+    }
+  } else for (let i = 0; i < src.length; i++) half[i] = lut[src[i]]
+  return { width, height, raw, half, headroom, space }
 }
 
 /** A smaller copy (nearest sample), for the looks gallery's thumbnails. */
@@ -545,7 +677,7 @@ export function shrinkWorking(w: Working, edge: number): Working {
       half[di + 2] = w.half[si + 2]
     }
   }
-  return { width, height, raw: w.raw, half }
+  return { width, height, raw: w.raw, half, headroom: w.headroom, space: w.space }
 }
 
 interface Target { tex: WebGLTexture; fb: WebGLFramebuffer; w: number; h: number }
@@ -563,6 +695,16 @@ export class GradeGL {
   private dbOn = false
   private targets: (Record<'d' | 'bsTmp' | 'bs' | 'q' | 'blTmp' | 'bl' | 'hl', Target> & { d2?: Target; mq?: Target; mTmp?: Target; bm?: Target }) | null = null
   private size = { w: 0, h: 0 }
+  /** Headroom of the uploaded image (Working.headroom): above 1 the grade uses the headroom shoulder. */
+  private headroom = 1
+  /** The uploaded image is wide gamut (Working.space 1): the grade squeezes / widens chroma and the passes keep float targets. */
+  private wide = false
+  /** Output Display P3 (set by enableP3 for the editor canvas, or directly for a P3 export); false = sRGB. */
+  p3 = false
+  /** Output colour space of an export (OUT_SPACE_ID: 0 sRGB, 1 P3, 2 Adobe RGB, 3 ProPhoto, 4 gray); the P3 canvas overrides it. */
+  outSpace = 0
+  /** Gain-map export: the grade also records how much its highlight shoulder dimmed each pixel (read with readHdr; needs `deep`). */
+  hdr = false
   private qDiv = 4
   // ShotLab tiles (see setTile / captureWholeBlur): null / whole-photo defaults draw exactly as before.
   private whole: { w: number; h: number } | null = null
@@ -577,6 +719,8 @@ export class GradeGL {
   /** "Show what this affects" mode for the preview (see uShow and SHOW_MODES): [mode, hue], or [11, i] to paint the
    *  weight of local i (its index among the visible locals: recipe.local without the `off` ones). */
   show: [number, number] = [0, 0]
+  /** The area mask overlay's colour in show mode 11: 0 red, 1 green, 2 blue, 3 black and white (the mask alone). */
+  maskColour = 0
   /** The preview's clipping warning (blown highlights red, crushed shadows blue); never set for an export. */
   clip = false
   // Stop at edges: masks cut from the last whole-photo image (setImage outside tiles), one texture layer per local,
@@ -705,6 +849,14 @@ export class GradeGL {
     return m.get(name)!
   }
 
+  /** Display P3 canvas, where the screen can show it and the browser lets WebGL pick the colour space. Returns whether it is on. */
+  enableP3(): boolean {
+    const gl = this.gl as WebGL2RenderingContext & { drawingBufferColorSpace?: string }
+    if (!('drawingBufferColorSpace' in gl) || typeof matchMedia === 'undefined' || !matchMedia('(color-gamut: p3)').matches) return false
+    gl.drawingBufferColorSpace = 'display-p3'
+    return (this.p3 = true)
+  }
+
   private target(w: number, h: number, float = false): Target {
     const gl = this.gl
     const tex = gl.createTexture()!
@@ -741,6 +893,8 @@ export class GradeGL {
   setImage(w: Working): void {
     const gl = this.gl
     this.size = { w: w.width, h: w.height }
+    this.headroom = w.headroom ?? 1
+    this.wide = w.space === 1
     if (!this.whole) {
       // a whole photo (not a tile): the source of the stop-at-edges masks, cut lazily on the first draw that needs one
       this.edgeSrc = w
@@ -764,7 +918,7 @@ export class GradeGL {
     // so clarity and glow look the same on a full-size export as on the 2048px preview (where this stays /4).
     this.qDiv = Math.max(4, Math.ceil((SIGMA_LARGE * Math.max(w.width, w.height)) / 5.3))
     const qw = Math.max(1, Math.round(w.width / this.qDiv)), qh = Math.max(1, Math.round(w.height / this.qDiv))
-    const f = this.deep && this.floatOK
+    const f = (this.deep || this.wide) && this.floatOK
     this.targets = {
       d: this.target(w.width, w.height, f),
       bsTmp: this.target(w.width, w.height, f),
@@ -803,6 +957,7 @@ export class GradeGL {
     const gl = this.gl
     const s = this.whole ?? this.size // radials and spots live in whole-photo pixels
     gl.uniform2f(this.loc(prog, 'uSize'), s.w, s.h)
+    gl.uniform4f(this.loc(prog, 'uLens'), p.lens[0], p.lens[1], p.lens[2], p.lens[3])
     gl.uniform4fv(this.loc(prog, 'uLocals'), p.locals)
     gl.uniform1i(this.loc(prog, 'uLocalCount'), p.localCount)
     gl.activeTexture(gl.TEXTURE0 + EDGE_UNIT)
@@ -865,7 +1020,7 @@ export class GradeGL {
     const div = Math.max(1, Math.ceil(sigma / 4)), w = Math.max(1, Math.round(t.d.w / div)), h = Math.max(1, Math.round(t.d.h / div))
     if (!t.mq || t.mq.w !== w || t.mq.h !== h) {
       for (const x of [t.mq, t.mTmp, t.bm]) if (x) (gl.deleteTexture(x.tex), gl.deleteFramebuffer(x.fb))
-      const f = this.deep && this.floatOK
+      const f = (this.deep || this.wide) && this.floatOK
       t.mq = this.target(w, h, f)
       t.mTmp = this.target(w, h, f)
       t.bm = this.target(w, h, f)
@@ -917,6 +1072,9 @@ export class GradeGL {
     gl.uniform1f(this.loc(f, 'uSMask'), p.smask)
     gl.uniform1f(this.loc(f, 'uGradPx'), Math.max(1, 2 * SIGMA_SMALL * long))
     gl.uniform1i(this.loc(f, 'uClip'), this.clip ? 1 : 0)
+    gl.uniform1i(this.loc(f, 'uWide'), this.wide && this.floatOK ? 1 : 0)
+    gl.uniform1i(this.loc(f, 'uSpace'), this.p3 ? 1 : this.outSpace)
+    gl.uniform1i(this.loc(f, 'uHdr'), this.hdr && this.deep && this.floatOK ? 1 : 0)
     gl.uniform1f(this.loc(f, 'uDehaze'), p.dehaze)
     gl.uniform1fv(this.loc(f, 'uLTex'), p.ltex)
     gl.uniform1fv(this.loc(f, 'uLHaze'), p.lhaze)
@@ -926,7 +1084,8 @@ export class GradeGL {
     gl.uniform1f(this.loc(f, 'uFringe'), p.fringe)
     gl.uniform3f(this.loc(f, 'uFlare'), p.flare[0], p.flare[1], p.flare[2])
     gl.uniform2f(this.loc(f, 'uOutPx'), ow / this.tileOut[2], oh / this.tileOut[3])
-    gl.uniform4f(this.loc(f, 'uShow'), this.show[0], this.show[1], 0, 0)
+    gl.uniform4f(this.loc(f, 'uShow'), this.show[0], this.show[1], this.maskColour, 0)
+    gl.uniform3f(this.loc(f, 'uGrain'), p.grain[0], p.grain[1], p.grain[2])
     gl.uniform3f(this.loc(f, 'uVig'), p.vignette[0], p.vignette[1], p.vignette[2])
     gl.uniform1i(this.loc(f, 'uGeoOn'), view ? 1 : 0)
     if (view) gl.uniformMatrix3fv(this.loc(f, 'uGeo'), false, view.m)
@@ -975,6 +1134,40 @@ export class GradeGL {
   }
 
   /**
+   * ShotLab HDR export: the drawn picture as 8-bit RGBA (top row first, what the canvas would hold) plus the gain map's raw
+   * material: the mean of log2(gain) over `cell` x `cell` blocks (gw x gh, top row first; the last row / column may be a
+   * partial block). Read in bands, so the float copy stays small. Needs `deep` and `hdr` set before the draw.
+   */
+  readHdr(cell: number): { px: Uint8ClampedArray<ArrayBuffer>; gain: Float32Array<ArrayBuffer>; gw: number; gh: number } {
+    const w = this.canvas.width, h = this.canvas.height, gw = Math.ceil(w / cell), gh = Math.ceil(h / cell)
+    const px = new Uint8ClampedArray(w * h * 4), sum = new Float64Array(gw * gh), gain = new Float32Array(gw * gh)
+    if (!this.outT) throw new Error('HDR export needs a float render target')
+    const gl = this.gl, band = Math.max(1, Math.min(h, Math.floor(4e6 / w)))
+    const buf = new Float32Array(w * band * 4)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.outT.fb)
+    for (let y0 = 0; y0 < h; y0 += band) {
+      const n = Math.min(band, h - y0)
+      gl.readPixels(0, y0, w, n, gl.RGBA, gl.FLOAT, buf) // GL rows run bottom-up
+      for (let r = 0; r < n; r++) {
+        const top = h - 1 - (y0 + r), row = Math.floor(top / cell) * gw
+        let o = top * w * 4
+        for (let x = 0, i = r * w * 4; x < w; x++, i += 4, o += 4) {
+          px[o] = Math.round(Math.min(1, Math.max(0, buf[i]!)) * 255)
+          px[o + 1] = Math.round(Math.min(1, Math.max(0, buf[i + 1]!)) * 255)
+          px[o + 2] = Math.round(Math.min(1, Math.max(0, buf[i + 2]!)) * 255)
+          px[o + 3] = 255
+          sum[row + Math.floor(x / cell)]! += Math.log2(Math.max(1, buf[i + 3]!))
+        }
+      }
+    }
+    for (let cy = 0; cy < gh; cy++) {
+      const ch = Math.min(cell, h - cy * cell)
+      for (let cx = 0; cx < gw; cx++) gain[cy * gw + cx] = sum[cy * gw + cx]! / (ch * Math.min(cell, w - cx * cell))
+    }
+    return { px, gain, gw, gh }
+  }
+
+  /**
    * ShotLab: the source with noise reduction applied (luminance, then colour; each a horizontal + vertical pass into
    * float targets), or the source itself when it's off or this GPU can't render to float textures.
    */
@@ -1010,7 +1203,7 @@ export class GradeGL {
     const t = this.targets!
     this.gradePass(p, t.d, src)
     for (const r of p.rich ?? []) {
-      const d2 = (t.d2 ??= this.target(t.d.w, t.d.h, this.deep && this.floatOK))
+      const d2 = (t.d2 ??= this.target(t.d.w, t.d.h, (this.deep || this.wide) && this.floatOK))
       this.gradePass(r.p, d2, src, t.d, r.i)
       ;[t.d, t.d2] = [d2, t.d]
     }
@@ -1028,6 +1221,9 @@ export class GradeGL {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
     gl.uniform1i(this.loc(g, 'uTone'), 1)
     gl.uniform3f(this.loc(g, 'uGains'), p.gains[0], p.gains[1], p.gains[2])
+    gl.uniform1i(this.loc(g, 'uWide'), this.wide && this.floatOK ? 1 : 0)
+    gl.uniform1i(this.loc(g, 'uHdr'), this.hdr && this.deep && this.floatOK ? 1 : 0)
+    gl.uniform2f(this.loc(g, 'uShHi'), this.headroom > 1 ? p.hiKnee : 0, this.headroom > 1 ? this.headroom * p.gmax : 0)
     gl.uniform4fv(this.loc(g, 'uBands'), p.bands)
     gl.uniform1i(this.loc(g, 'uBandCount'), p.bandCount)
     gl.uniform1f(this.loc(g, 'uVib'), p.vib)
@@ -1091,18 +1287,19 @@ export class GradeGL {
   }
 }
 
-/** Linear RGB at image pixels of a working image, for planSpot (heal source search). */
+/** Linear RGB at image pixels of a working image, for planSpot (heal source search) and the mask / segmenter readers: clamped
+ *  to 0..1 (they compare display colours; a headroom image's values above white count as white). */
 export function workingSampler(w: Working): Sampler {
   const lut = new Float32Array(65536)
   for (let i = 0; i < 65536; i++) {
     const e = (i >> 10) & 0x1f, m = i & 0x3ff
-    lut[i] = e === 0 ? m * 2 ** -24 : e === 31 ? 1 : (1 + m / 1024) * 2 ** (e - 15)
+    lut[i] = (i & 0x8000 ? -1 : 1) * (e === 0 ? m * 2 ** -24 : e === 31 ? 1 : (1 + m / 1024) * 2 ** (e - 15))
   }
   return (x, y, out) => {
     const i = (Math.min(w.height - 1, Math.max(0, Math.floor(y))) * w.width + Math.min(w.width - 1, Math.max(0, Math.floor(x)))) * 3
-    out[0] = lut[w.half[i]]
-    out[1] = lut[w.half[i + 1]]
-    out[2] = lut[w.half[i + 2]]
+    out[0] = Math.min(1, Math.max(0, lut[w.half[i]]))
+    out[1] = Math.min(1, Math.max(0, lut[w.half[i + 1]]))
+    out[2] = Math.min(1, Math.max(0, lut[w.half[i + 2]]))
   }
 }
 

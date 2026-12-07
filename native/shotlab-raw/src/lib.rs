@@ -7,7 +7,9 @@
 //! A plain C ABI (no wasm-bindgen) for apps/web/src/lab/raw-worker.ts. One file at a time:
 //!   alloc(len) -> ptr; write the file there; open(ptr, len) -> 0 ok
 //!   set_recover(on) highlight recovery (default on)
-//!   info() / preview() / develop(half) -> 0 ok, result in out_ptr()/out_len() (develop: u16 RGB, out_w() x out_h())
+//!   set_space(1) output linear Rec.2020 instead of linear sRGB (default 0)
+//!   set_headroom(on) keep values up to 4.0 above white and rebuild clipped channels (default off); out_headroom() = the scale
+//!   info() / preview() / develop(half) / develop_region(x, y, w, h) -> 0 ok, result in out_ptr()/out_len() (develop: u16 RGB, out_w() x out_h())
 //!   close() frees everything. On error (non-zero) err_ptr()/err_len() hold the message.
 use std::sync::Mutex;
 
@@ -21,6 +23,8 @@ struct State {
     bytes: Vec<u8>,
     info: RawInfo,
     sensor: Option<Sensor>,
+    /// The sensor's white level, scanned once for develop_region.
+    white: Option<f32>,
     ai: Option<ai::Ai>,
 }
 
@@ -65,7 +69,7 @@ pub extern "C" fn open(ptr: *mut u8, len: usize) -> i32 {
     *STATE.lock().unwrap() = None;
     match rawmakase_raw::open(&bytes) {
         Ok(info) => {
-            *STATE.lock().unwrap() = Some(State { bytes, info, sensor: None, ai: None });
+            *STATE.lock().unwrap() = Some(State { bytes, info, sensor: None, white: None, ai: None });
             0
         }
         Err(e) => fail(e.to_string()),
@@ -151,6 +155,25 @@ pub extern "C" fn set_recover(on: i32) {
     develop::RECOVER.store(on != 0, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// Highlight headroom for develop(), develop_region() and ai_finish(): 0 (default) is today's output; 1 keeps values above
+/// white (rebuilding clipped channels) and writes u16 = value / out_headroom() * 65535.
+#[unsafe(no_mangle)]
+pub extern "C" fn set_headroom(on: i32) {
+    develop::HEADROOM.store(on != 0, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Output colour space for develop(), develop_region() and ai_finish(): 0 (default) is linear sRGB, 1 is linear Rec.2020 (D65).
+#[unsafe(no_mangle)]
+pub extern "C" fn set_space(space: i32) {
+    develop::REC2020.store(space == 1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The value 65535 stands for in the output now: 1.0 normally, 4.0 with headroom on.
+#[unsafe(no_mangle)]
+pub extern "C" fn out_headroom() -> f32 {
+    if develop::HEADROOM.load(std::sync::atomic::Ordering::Relaxed) { develop::HEADROOM_MAX } else { 1. }
+}
+
 /// Develops the photo: `half` = 1 for a fast half-size (binned) image, 0 for full size. Output: linear sRGB u16 RGB.
 #[unsafe(no_mangle)]
 pub extern "C" fn develop(half: i32) -> i32 {
@@ -164,6 +187,33 @@ pub extern "C" fn develop(half: i32) -> i32 {
     }
     let sensor = s.sensor.as_ref().unwrap();
     match develop::develop(&s.info, sensor, half != 0) {
+        Ok(img) => {
+            let bytes = img.data.iter().flat_map(|v| v.to_le_bytes()).collect();
+            drop(st);
+            set_out(bytes, img.width, img.height);
+            0
+        }
+        Err(e) => fail(e),
+    }
+}
+
+/// Full-resolution crop of develop(0): the rect (x, y, w, h) is in the oriented output's pixels, clamped to the image.
+/// Output: u16 RGB like develop(0), out_w() x out_h() = the clamped size.
+#[unsafe(no_mangle)]
+pub extern "C" fn develop_region(x: i32, y: i32, w: i32, h: i32) -> i32 {
+    let mut st = STATE.lock().unwrap();
+    let Some(s) = st.as_mut() else { return fail("no file open") };
+    if let Err(e) = ensure_sensor(s) {
+        return fail(e);
+    }
+    if s.white.is_none() {
+        match develop::plane_white(s.sensor.as_ref().unwrap()) {
+            Ok(v) => s.white = Some(v),
+            Err(e) => return fail(e),
+        }
+    }
+    let (x, y, w, h) = (x.max(0) as usize, y.max(0) as usize, w.max(0) as usize, h.max(0) as usize);
+    match develop::develop_region(&s.info, s.sensor.as_ref().unwrap(), s.white.unwrap(), x, y, w, h) {
         Ok(img) => {
             let bytes = img.data.iter().flat_map(|v| v.to_le_bytes()).collect();
             drop(st);

@@ -44,6 +44,8 @@ export interface RecentPhoto {
   at: number
   /** A small JPEG for the home screen. */
   thumb?: Blob
+  /** The photo's stable key (marksKey), so the phone gallery finds its rating, flag, camera facts and edit badge. */
+  mkey?: string
   /** Opened from a folder: that folder, and the photo's place in it. */
   folder?: FileSystemDirectoryHandle
   dir?: string
@@ -59,7 +61,7 @@ const KEY = 'recents'
 const MAX_FOLDERS = 8
 const MAX_PHOTOS = 60
 /** Copies kept for browsers without file handles: the newest ones up to this many bytes, and none bigger than COPY_MAX. */
-const COPY_BUDGET = 1 << 30
+export const COPY_BUDGET = 1 << 30
 const COPY_MAX = 200 << 20
 const copyKey = (id: string): string => 'recent-copy:' + id
 
@@ -128,11 +130,11 @@ export async function addPhoto(p: Omit<RecentPhoto, 'kind' | 'id' | 'at'>): Prom
 }
 
 /** Keep a copy of a photo that has no handle (opened from the file input or dropped, in a browser without handles). */
-export async function addCopy(file: File, thumb?: Blob): Promise<void> {
+export async function addCopy(file: File, thumb?: Blob, mkey?: string): Promise<void> {
   if (file.size > COPY_MAX) return
   const s = await read()
   const dup = (x: RecentPhoto): boolean => !!x.copy && x.name === file.name && x.copy.size === file.size && x.copy.modified === file.lastModified
-  const entry: RecentPhoto = { kind: 'photo', id: uid(), name: file.name, at: Date.now(), thumb, copy: { size: file.size, modified: file.lastModified } }
+  const entry: RecentPhoto = { kind: 'photo', id: uid(), name: file.name, at: Date.now(), thumb, mkey, copy: { size: file.size, modified: file.lastModified } }
   const old = s.photos.find(dup)
   if (old) entry.id = old.id // same file again: keep its copy, just move it to the top
   else await idb.set(copyKey(entry.id), file)

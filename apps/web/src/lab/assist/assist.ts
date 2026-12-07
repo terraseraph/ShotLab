@@ -9,8 +9,11 @@ import { BASE_JPEG, BASE_RAW, centreColour, planSpot, prepare, snapSpot, type Ra
 import { GradeGL, parseWorking, strokeMask } from '@shotlab/grade/gl'
 import { entry } from '../library'
 import * as edits from '../edits'
-import { aiWorkingImage, shrinkLinear, statsOf, toSdw1, workingImage, type Linear16 } from '../decode'
+import { aiWorkingImage, linearSampler, shrinkLinear, statsOf, toSdw1, workingImage, type Linear16 } from '../decode'
 import { DEFAULT_LOOK, grader, type PinTool } from './llm'
+import { notFound, pickMask, wantsObject } from './object'
+import { SAM_ID } from '../ai/sam-model'
+import { samState } from '../ai/sam'
 import { LOOKS } from '@shotlab/grade/looks'
 
 export interface Pin {
@@ -40,7 +43,7 @@ async function shown(id: number, rc: Recipe): Promise<Linear16> {
 /** Saves an AI result, keeping what belongs to the photo (crop and rotation, noise reduction incl. AI Denoise). */
 async function save(id: number, rc: Recipe, model: string): Promise<edits.GradeState> {
   const cur = (await edits.get(id)).recipe
-  return edits.set(id, { ...rc, geometry: cur.geometry, denoise: cur.denoise }, { by: 'ai', model })
+  return edits.set(id, { ...rc, geometry: cur.geometry, lens: cur.lens, denoise: cur.denoise }, { by: 'ai', model })
 }
 /** A fresh grade keeps this photo's retouching (local tools). */
 const keepRetouch = (cur: Recipe, rc: Recipe): Recipe => ({ ...rc, local: cur.local, spots: cur.spots, strokes: cur.strokes })
@@ -185,12 +188,7 @@ function annotate(c: CanvasRenderingContext2D, W: number, H: number, tools: Reci
 async function planSpots(id: number, spots: Spot[] | undefined, keepUnfound = false): Promise<Spot[] | undefined> {
   if (!spots?.length) return spots
   const img = await workingImage(id)
-  const sample: Sampler = (x, y, o) => {
-    const i = (Math.min(img.height - 1, Math.max(0, Math.floor(y))) * img.width + Math.min(img.width - 1, Math.max(0, Math.floor(x)))) * 3
-    o[0] = img.data[i]! / 65535
-    o[1] = img.data[i + 1]! / 65535
-    o[2] = img.data[i + 2]! / 65535
-  }
+  const sample: Sampler = linearSampler(img)
   const out: Spot[] = []
   for (const s of spots) {
     const snap = snapSpot(s, img.width, img.height, sample, keepUnfound ? 0.012 : undefined)
@@ -206,14 +204,7 @@ async function planLocals(id: number, local: Radial[] | undefined): Promise<Radi
   if (!local?.length) return local
   const needs = local.some((l) => l.match && !l.mc)
   const img = needs ? await workingImage(id) : null
-  const sample: Sampler | null = img
-    ? (x, y, o) => {
-        const i = (Math.min(img.height - 1, Math.max(0, Math.floor(y))) * img.width + Math.min(img.width - 1, Math.max(0, Math.floor(x)))) * 3
-        o[0] = img.data[i]! / 65535
-        o[1] = img.data[i + 1]! / 65535
-        o[2] = img.data[i + 2]! / 65535
-      }
-    : null
+  const sample: Sampler | null = img ? linearSampler(img) : null
   return local.map((l) => {
     let o = l
     if (l.mask?.grad) {
@@ -300,8 +291,10 @@ export async function aiEdit(id: number, o: { model?: string; look?: string; not
 const PIN_ONLY = 'Make the changes noted at the pins'
 
 /** Conversation turn: change the current edit as asked (first turn with nothing edited yet: a full AI edit). */
-export async function aiRefine(id: number, o: { model?: string; look?: string; note: string; history?: string[]; pins?: Pin[] }): Promise<edits.GradeState> {
+export async function aiRefine(id: number, o: { model?: string; look?: string; note: string; history?: string[]; pins?: Pin[] }): Promise<edits.GradeState & { object?: { area: number; needsModel: boolean } }> {
   const current = (await edits.get(id)).recipe
+  // "select the red chair": only a description, no pin: the model finds the thing itself
+  if (!o.pins?.length && wantsObject(o.note)) return withPins(id, current, { ...o, pins: [] }, '')
   const edited = Object.keys(current).some((k) => k !== 'reason' && k !== 'geometry' && k !== 'denoise')
   if (!edited) return aiEdit(id, { model: o.model, look: o.look, note: o.note, passes: 1, pins: o.pins })
   if (o.pins?.length && o.note.trim() === PIN_ONLY) return withPins(id, current, o, '')
@@ -318,13 +311,15 @@ export async function aiRefine(id: number, o: { model?: string; look?: string; n
 }
 
 /** A local tool at each pin: the model says which tool and how strong, the pin says where. */
-async function withPins(id: number, rc: Recipe, o: { model?: string; note: string; pins?: Pin[] }, before: string): Promise<edits.GradeState> {
+async function withPins(id: number, rc: Recipe, o: { model?: string; note: string; pins?: Pin[] }, before: string): Promise<edits.GradeState & { object?: { area: number; needsModel: boolean } }> {
   const pins = o.pins ?? []
   const jpeg = await preview(id, rc, { grid: true, pins })
-  let tools: PinTool[] = [], why = '', model = ''
+  let tools: PinTool[] = [], objects: PinTool[] = [], missed: string[] = [], why = '', model = ''
   try {
     const r = await grader.pins({ modelId: o.model, jpeg, ...(await ctx(id)), current: rc, pins, request: o.note.trim() === PIN_ONLY ? '' : o.note })
     tools = r.tools
+    objects = r.objects
+    missed = r.missed
     why = r.reason
     model = r.model
   } catch (e) {
@@ -333,35 +328,59 @@ async function withPins(id: number, rc: Recipe, o: { model?: string; note: strin
   }
   const local = [...(rc.local ?? [])], strokes = [...(rc.strokes ?? [])], newSpots: Spot[] = [], done: string[] = []
   const num = (v: unknown, lo: number, hi: number, d: number): number => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Number(v))) : d)
+  // "Describe it": object areas use the Object model when it's on the device, otherwise taps on the positive points
+  // (never a download without a tap: Edit shows the consent card). `made` is the first object area, to show its mask.
+  const sam = samState().cached ? SAM_ID : null
+  let made = -1, needsModel = false
+  const adjust = (l: Radial, t: PinTool): void => {
+    if (t.invert === true) l.invert = true
+    for (const [k, lo, hi] of [['contrast', -100, 100], ['highlights', -100, 100], ['shadows', -100, 100], ['exposure', -2, 2], ['temp', -100, 100], ['tint', -100, 100], ['saturation', -100, 100], ['clarity', -100, 100], ['blur', 0, 100], ['colour', 0, 100]] as const) {
+      const v = (t as unknown as Record<string, unknown>)[k]
+      if (v !== undefined && Number.isFinite(Number(v)) && Number(v) !== 0) (l as unknown as Record<string, unknown>)[k] = num(v, lo, hi, 0)
+    }
+    if (l.colour) l.hue = Math.round(num(t.hue, 0, 360, 30))
+  }
+  const addObject = (t: PinTool, label: string): boolean => {
+    if (!t.pick || local.length >= 12) return false
+    const [x0, y0, x1, y1] = t.pick.box
+    const l: Radial = { x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: 0.2, feather: 15, label: label || t.pick.label || 'Object', mask: pickMask(t.pick, sam) }
+    adjust(l, t)
+    if (made < 0) made = local.length
+    if (!sam) needsModel = true
+    local.push(l)
+    return true
+  }
   pins.forEach((p, i) => {
     const t = tools.find((x) => x.pin === i + 1) ?? guessPinTool(p.note, i + 1)
     if (!t) return void done.push(`P${i + 1}: not sure what to change`)
     const label = (t.label || p.note || t.tool).slice(0, 60)
     if (t.tool === 'spot') {
       newSpots.push({ x: p.x, y: p.y, r: num(t.r, 0.004, 0.06, 0.015), sx: p.x, sy: p.y, mode: t.mode === 'fill' ? 'fill' : undefined } as Spot)
+    } else if (t.tool === 'object') {
+      if (!addObject(t, label)) return void done.push(`P${i + 1}: ${notFound(label)}`)
     } else if (t.tool === 'radial' || t.tool === 'select') {
       if (local.length >= 12) return void done.push(`P${i + 1}: too many areas already`)
       const l: Radial =
         t.tool === 'select'
           ? ({ x: p.x, y: p.y, r: 0.2, feather: 30, label, mask: { taps: [[p.x, p.y]], sens: num(t.sens, 0, 100, 50) } } as Radial)
           : ({ x: p.x, y: p.y, r: num(t.r, 0.02, 1, 0.12), feather: 65, label } as Radial)
-      if (t.invert === true) l.invert = true
-      for (const [k, lo, hi] of [['contrast', -100, 100], ['highlights', -100, 100], ['shadows', -100, 100], ['exposure', -2, 2], ['temp', -100, 100], ['tint', -100, 100], ['saturation', -100, 100], ['clarity', -100, 100], ['blur', 0, 100], ['colour', 0, 100]] as const) {
-        const v = (t as unknown as Record<string, unknown>)[k]
-        if (v !== undefined && Number.isFinite(Number(v)) && Number(v) !== 0) (l as unknown as Record<string, unknown>)[k] = num(v, lo, hi, 0)
-      }
-      if (l.colour) l.hue = Math.round(num(t.hue, 0, 360, 30))
+      adjust(l, t)
       local.push(l)
     } else {
       const r = num(t.r, 0.005, 0.1, 0.03), amt = num(t.amount, 10, 60, 30)
       strokes.push({ pts: [[Math.max(0, p.x - r * 0.6), p.y], [Math.min(1, p.x + r * 0.6), p.y]], r, amount: t.tool === 'burn' ? -amt : amt, soft: 80 })
     }
-    done.push(`P${i + 1}: ${t.tool === 'spot' ? 'spot fix' : t.tool === 'select' ? 'selected area' : t.tool}${label && label !== t.tool ? ` (${label})` : ''}`)
+    done.push(`P${i + 1}: ${t.tool === 'spot' ? 'spot fix' : t.tool === 'select' || t.tool === 'object' ? 'selected area' : t.tool}${label && label !== t.tool ? ` (${label})` : ''}`)
   })
+  for (const t of objects) if (addObject(t, '')) done.push(`selected ${t.pick!.label || 'object'}`)
+  for (const m of missed) done.push(notFound(m))
+  if (!pins.length && !objects.length && !missed.length) done.push(notFound(o.note.replace(/^\s*(please\s+)?(select|mask|isolate|cut\s*out|outline)\s+/i, '')))
+  if (needsModel) done.push("The Object model isn't downloaded, so this used a plain tap selection: download it under Select object for a cleaner outline.")
   const planned = (await planSpots(id, newSpots, true)) ?? []
   const spots = [...(rc.spots ?? []), ...planned].slice(0, 24)
   const reason = [before, done.join('; ') + '.', why].filter(Boolean).join(' ').trim()
-  return save(id, { ...rc, local: local.length ? local : undefined, spots: spots.length ? spots : undefined, strokes: strokes.length ? strokes : undefined, reason }, model || 'pins')
+  const saved = await save(id, { ...rc, local: local.length ? local : undefined, spots: spots.length ? spots : undefined, strokes: strokes.length ? strokes : undefined, reason }, model || 'pins')
+  return made >= 0 ? { ...saved, object: { area: made, needsModel } } : saved
 }
 
 /** The photographer's pins as lines for the model (the preview shows them as magenta P1, P2...). */
