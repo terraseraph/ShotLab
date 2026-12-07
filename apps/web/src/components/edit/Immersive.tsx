@@ -566,7 +566,7 @@ function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, area, onNew, bar, holdDesc = false, swiping = false }: {
+export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, area, onNew, bar, stack, noRead = false, holdDesc = false, swiping = false }: {
   group: ImGroupId
   onGroup: (g: ImGroupId | 'more') => void
   /** The chosen setting (slider groups). */
@@ -594,6 +594,10 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
   holdDesc?: boolean
   /** Replaces the group bar (building a mask: Cancel / Done). */
   bar?: ReactNode
+  /** The stacked menu (MenuStack) in place of the group bar, outside area mode. */
+  stack?: ReactNode
+  /** The EDIT root: nothing chosen, so no readout row. */
+  noRead?: boolean
 }) {
   const [step, setStep] = useState<{ x: number; y: number } | null>(null)
   useEffect(() => setStep(null), [p?.key])
@@ -644,7 +648,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
       {panel ?? (
         <>
           {top}
-          {!(p && pos !== 'center') && <div className="imb-read">
+          {!(p && pos !== 'center') && !noRead && <div className="imb-read">
             <button className="imb-pos" onClick={onPos} aria-label="Move the slider" title="Slider: across the bottom, or in the right or left corner">
               <Svg d="M7 16l-4-4 4-4M17 8l4 4-4 4M3 12h18" size={16} />
             </button>
@@ -672,7 +676,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
           {!p && top && pos === 'center' && <div className="ims-arc" aria-hidden />}
         </>
       )}
-      {bar ?? <nav className="imb-bar" aria-label="Edit groups">
+      {bar ?? stack ?? <nav className="imb-bar" aria-label="Edit groups">
         {IM_GROUPS.map((g) =>
           area && AREA_HIDES.includes(g.id) ? (
             // the groups that don't apply leave their room empty (nothing else moves); the last holds the area's button

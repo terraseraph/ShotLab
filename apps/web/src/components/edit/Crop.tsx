@@ -193,23 +193,6 @@ export const cropConstrainTool = (w: number, h: number, recipe: Recipe, update: 
   key: 'constrain', label: 'Constrain crop', on: recipe.geometry?.constrain !== false, run: () => toggleConstrain(update, w, h)
 })
 
-const SEGS: { id: CropSeg; label: string }[] = [{ id: 'crop', label: 'Crop' }, { id: 'persp', label: 'Perspective' }, { id: 'lens', label: 'Lens' }]
-
-/** The small switch at the top of the strip: which group of settings the strip shows. A dot marks a group with edits. */
-export function CropSegSwitch({ seg, onSeg, recipe }: { seg: CropSeg; onSeg: (s: CropSeg) => void; recipe: Recipe }) {
-  const dot: Record<CropSeg, boolean> = { crop: !!recipe.geometry?.angle, persp: !!recipe.geometry?.persp, lens: !!recipe.lens }
-  return (
-    <div className="cr-gseg" role="tablist" aria-label="Crop settings" onPointerDown={(e) => e.stopPropagation()}>
-      {SEGS.map((x) => (
-        <button key={x.id} role="tab" aria-selected={seg === x.id} className={seg === x.id ? 'on' : ''} onClick={() => onSeg(x.id)}>
-          {x.label}
-          {dot[x.id] && <i className="dot" />}
-        </button>
-      ))}
-    </div>
-  )
-}
-
 /** Rotate, flip and the aspect chips in one scrolling row (used by both phone editors). */
 export function CropRow({ w, h, recipe, update }: Common) {
   const g = recipe.geometry

@@ -611,10 +611,6 @@
 .ed.im-ghost .ed-top, .ed.im-ghost .imb, .ed.im-ghost .ims, .ed.im-ghost .ims-corner, .ed.im-ghost .imc-read, .ed.im-ghost .im-scope, .ed.im-ghost .ed-minimap, .ed.im-ghost .edit-hist, .ed.im-ghost .mh, .ed.im-ghost .im-clipchip, .ed.im-ghost .ims-edits { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.12s ease; }
 @media (prefers-reduced-motion: reduce) { .ed.im .ed-top, .ed.im .imb, .ed.im .ims, .ed.im .ims-corner, .ed.im .imc-read, .ed.im .im-scope, .ed.im .ed-minimap, .ed.im .edit-hist, .ed.im .mh, .ed.im .im-clipchip, .ed.im .ims-edits { transition: none !important; } }
 /* Crop group: the Crop | Perspective | Lens switch lives in the top bar, centred between the back / undo cluster and Export */
-.ed.mobile.im.im-crseg .ed-top-actions .cr-gseg { margin: 0 auto; flex: 0 1 auto; min-width: 0; }
-.ed.mobile.im.im-crseg .ed-top-actions .cr-gseg button { padding: 0 7px; font-size: 11.5px; }
-.ed.mobile.im.im-crseg .ed-top-actions > .ed-mini:nth-of-type(3), .ed.mobile.im.im-crseg .im-cmp, .ed.mobile.im.im-crseg .ed-dn-wrap { display: none; }
-.ed.mobile.im.im-crseg .ed-export-wrap { margin-left: 0; }
 .im-clean-x { position: fixed; inset: 0; z-index: 90; background: transparent; border: 0; padding: 0; }
 /* clipping: a note while a tone setting blows out or crushes the photo, or the stripes' legend */
 .im-clipchip { position: absolute; left: 10px; bottom: 10px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; max-width: calc(100% - 170px); padding: 6px 10px; border-radius: 12px; background: rgba(10, 10, 12, 0.85); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid var(--line-2); color: var(--text); font-size: 11.5px; line-height: 1.3; }
@@ -687,11 +683,6 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .mt-seg + .mt-tool { margin-left: 4px; }
 
 /* Crop group (new phone editor): the Crop | Perspective | Lens switch at the top of the setting strip */
-.cr-gseg { pointer-events: auto; flex: none; display: flex; gap: 2px; padding: 3px; border-radius: 14px; background: rgba(14, 14, 16, 0.86); border: 1px solid var(--line); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
-.ims.left .cr-gseg { align-self: flex-start; }
-.cr-gseg button { position: relative; height: 28px; padding: 0 9px; border-radius: 11px; font-size: 12px; color: var(--muted); white-space: nowrap; }
-.cr-gseg button.on { background: var(--panel-2); color: var(--text); }
-.cr-gseg .dot { position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .cr-grid.on { opacity: 1; }
 .cr-frame.held { box-shadow: 0 0 0 2px var(--accent); }
 
@@ -844,3 +835,69 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .rt-overlay.hand .hd { cursor: grab; }
 .imb-rt-row.imb-rt-sub:has(.mh.row) { flex-wrap: wrap; row-gap: 4px; }
 .imb-rt-sub .mh.row { flex: 1 1 150px; }
+
+
+/* ---- the stacked menu (edit/MenuStack.tsx): front card, slim strips behind, breadcrumb pill ---- */
+.mstack { position: relative; display: flex; flex-direction: column; padding: 4px 6px calc(6px + env(safe-area-inset-bottom)); gap: 2px; }
+.mfront { position: relative; z-index: 3; flex: none; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding: 6px 8px 8px; border-radius: 18px; background: rgba(24, 24, 28, 0.96); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 50%, transparent), 0 -4px 18px rgba(0, 0, 0, 0.35); }
+.mfront::-webkit-scrollbar { display: none; }
+.mf-head { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 2px 4px; }
+.mf-head .lab, .mstrip-head { display: inline-flex; align-items: center; gap: 6px; font-size: 10.5px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--c); white-space: nowrap; }
+.mf-head .lab i, .mstrip-head i, .mcrumb i { width: 6px; height: 6px; border-radius: 9px; background: var(--c); flex: none; }
+.mf-head .fl { flex: 1; }
+.mf-head .pips { display: flex; gap: 3px; }
+.mf-head .pips b { width: 9px; height: 4px; border-radius: 3px; background: rgba(255, 255, 255, 0.14); }
+.mf-head .pips b.on { background: var(--c); }
+.mf-head .rst { width: 28px; height: 24px; margin-right: -4px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); }
+.mf-head .rst:active { color: var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); }
+.mrow { display: flex; }
+.mtool { position: relative; flex: 1; min-width: 0; height: 52px; border-radius: 13px; display: grid; place-items: center; align-content: center; gap: 2px; font-size: 10px; color: var(--muted); }
+.mtool.on { color: var(--c); }
+.mtool .mico { position: relative; display: grid; place-items: center; }
+.mtool .mlabel { white-space: nowrap; }
+.mtool .has { position: absolute; top: -2px; left: -4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.mtool .opn { position: absolute; top: -2px; right: -5px; width: 6px; height: 6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 2px rgba(24, 24, 28, 0.96); }
+.mtool .shm { position: absolute; top: -4px; right: -8px; color: var(--muted); }
+.mtool:active { background: rgba(255, 255, 255, 0.06); }
+.mstrip { position: relative; z-index: 2; flex: none; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 15px; text-align: left; overflow: hidden; background: rgba(34, 34, 40, 0.78); backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 38%, transparent); }
+.mstrip-minis { display: flex; gap: 4px; margin-left: auto; }
+.mmini { width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; color: var(--c); opacity: 0.3; }
+.mmini.lit { opacity: 1; background: color-mix(in srgb, var(--c) 30%, transparent); box-shadow: 0 0 0 1.5px var(--c), 0 0 12px -2px var(--c); }
+.mpocket { flex: none; align-self: center; height: 26px; display: flex; gap: 2px; padding: 2px; border-radius: 99px; background: rgba(20, 20, 24, 0.95); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4); }
+.mcrumb { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: 99px; font-size: 11px; font-weight: 650; color: var(--muted); white-space: nowrap; }
+.mf-tabs { position: relative; display: flex; gap: 2px; padding: 3px; border-radius: 13px; background: rgba(255, 255, 255, 0.05); isolation: isolate; }
+.mf-tabs button { position: relative; flex: 1; height: 34px; border-radius: 10px; font-size: 13px; color: var(--muted); display: grid; place-items: center; }
+.mf-tabs button.on { color: #111; font-weight: 650; }
+.mf-tabs .hl { position: absolute; inset: 0; border-radius: 10px; background: var(--c); z-index: -1; }
+.mf-tabs .t { position: relative; }
+.mf-tabs .dot, .mf-link .dot { position: absolute; top: 5px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.mf-tabs button.on .dot { background: #111; }
+.mf-links { display: flex; gap: 6px; padding-top: 6px; }
+.mf-link { position: relative; flex: 1; height: 34px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; font-size: 12.5px; color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--c) 45%, transparent); }
+.mf-link .opn { width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+.mf-link .dot { top: 6px; right: 12px; }
+.mf-sw { display: flex; align-items: center; gap: 10px; width: 100%; height: 40px; padding: 0 6px; font-size: 14px; color: var(--text); text-align: left; }
+.mf-sw .tg { position: relative; width: 40px; height: 22px; border-radius: 99px; background: rgba(255, 255, 255, 0.16); transition: background 0.2s; flex: none; }
+.mf-sw .tg::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.mf-sw.on .tg { background: color-mix(in srgb, var(--c) 70%, #000); }
+.mf-sw.on .tg::after { transform: translateX(18px); }
+.mf-hint { margin: 0; padding: 0 6px 2px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.mfront .imb-rt { padding: 2px 0 0; }
+.mfront .cr-strip { margin: 0 -8px; padding: 2px 8px; }
+@media (prefers-reduced-motion: reduce) { .mf-sw .tg, .mf-sw .tg::after { transition: none; } }
+
+/* ---- slim top bar: Back, Undo / Redo, Export, more float over the photo; the photo starts at the top ---- */
+.ed.mobile.im .ed-stage { position: relative; padding: 0; gap: 0; }
+.ed.mobile.im .ed-top { position: absolute; z-index: 12; top: 0; left: 0; right: 0; min-height: 44px; padding: calc(env(safe-area-inset-top) + 4px) 8px 0; pointer-events: none; }
+.ed.mobile.im .ed-top-actions { gap: 6px; }
+.ed.mobile.im .ed-top-actions > *, .ed.mobile.im .ed-top-actions .ed-mini, .ed.mobile.im .ed-export-wrap, .ed.mobile.im .im-more-wrap { pointer-events: auto; }
+.ed.mobile.im .ed-top-actions .ed-mini { height: 36px; min-width: 36px; border-radius: 18px; color: var(--text); background: rgba(14, 14, 16, 0.5); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
+.ed.mobile.im .ed-top-actions .ed-mini:disabled { opacity: 0.4; }
+.ed.mobile.im .ed-export-split { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); border-radius: 18px; }
+.ed.mobile.im .ed-export-menu, .ed.mobile.im .ed-save-pop { top: 48px; }
+.ed.mobile.im .im-scope { top: 52px; }
+.ed.mobile.im .ims-fine, .ed.mobile.im .im-split-x { top: 52px; }
+.ed.mobile.im .ed-minimap, .ed.mobile.im.im-pos-right .ed-minimap { top: 56px; }
+/* the dial and the setting strip sit above the stack: --stack-h is its height (set by MenuStack) */
+.ed.mobile.im { --stack-h: 0px; }
+.ed.mobile.im .ed-export-split > button { height: 36px; }

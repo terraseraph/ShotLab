@@ -408,7 +408,8 @@ export function RetouchOverlay(o: OverlayProps) {
   const Y = (y: number): number => y * vh
   // Screen = M * (photo space). Without geometry it's a plain offset; with it, the inverse of the preview's output -> source map.
   const M = ((): [number, number, number, number, number, number] => {
-    if (!g) return [1, 0, 0, 1, ox, oy]
+    // no geometry, or not measured yet (the first render has a 0-size box: dividing by it gave NaN matrices)
+    if (!g || !vw || !vh) return [1, 0, 0, 1, ox, oy]
     // Lens distortion is not part of this flat fit (it is near-identity around the middle, but a strong setting leaves
     // handles off by a few percent toward the corners): ponytail: use lensMap per handle if that ever matters.
     const m = affineOf(g.m), A = m[0], D = m[1], B = m[3], E = m[4], C = m[6], F = m[7], det = A * E - B * D || 1

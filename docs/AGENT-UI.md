@@ -320,27 +320,53 @@ The layout is a three-column grid: tool rail | photo | tool sheet (340 px), with
 
 ## 7. Editor on a phone (new immersive editor, the default)
 
-At **390×844**, from top to bottom:
+At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-menu-stack.md`):
 
 ```
 ┌──────────────────────────────────────────┐
-│ ‹  ↶ ↷  ◐   [DN]   Export JPEG ▾    ⋯    │  top row
-│            [ Photo | Areas ]             │  scope switch, top centre
+│ ‹  ↶ ↷  ◐   [DN]   Export JPEG ▾    ⋯    │  slim top bar: floating icons over the photo (~44 px)
 │ ▢ Exposure                               │
-│ ▢ Contrast       PHOTO                   │  setting strip down one side
-│ ▢ Highlights                             │  (left when the slider is in the right corner)
+│ ▢ Contrast       PHOTO (starts at top)   │  setting strip down one side
 │ ▢ …                                      │
-│                              ╭── slider ─│  quarter-circle corner slider, bottom right
-│                              │ Exposure  │  readout inside the curve
-│ Looks│Light Colour Detail Effects Retouch Crop Auto│Edits 3 │  group bar
+│                              ╭── dial ──│  quarter-circle corner dial, above the stack
+│                              │ Exposure  │
+│ ╭ ● EDIT                 ▤ ▥ ◔ ◎ ⌗ ✦ ╮   │  strip: the level behind (tap = back to it)
+│ ╭ ● ADJUST  ▪▪▫▫                  ⟲ ╮    │  front card: depth pips, "Reset this"
+│ │  Light | Colour | Detail | Effects │   │
 └──────────────────────────────────────────┘
 ```
+
+**The stack** (`edit/MenuStack.tsx`, in the bottom panel `.imb` where the group bar used to be). Levels, each its own colour:
+
+| Level | Front card holds | Reached by |
+|---|---|---|
+| **EDIT** (root) | `nav[aria-label="Edit menu"]`: buttons **Looks ▤, Adjust, Areas, Retouch, Crop, Auto ▤** (▤ = opens a drawer, a dot = opens a deeper level) | start state |
+| **ADJUST** | `[role=tablist][aria-label="Adjust"]` with `[role=tab]` **Light, Colour, Detail, Effects** (switch in place; the last tab is remembered, `shotlab.edit.adjustTab`) | Edit › Adjust |
+| **RETOUCH** | the old Retouch tool row (Spot fix / Dodge / Burn chips, Heal / Fill, item actions) | Edit › Retouch |
+| **CROP** | `CropRow` (rotate, flip, aspect chips) + `button.mf-link` **Perspective**, **Lens** | Edit › Crop |
+| **PERSPECTIVE** | `button.mf-sw[role=switch]` "Constrain crop" (`aria-checked`) | Crop › Perspective |
+| **LENS** | a hint line (values are on the strip) | Crop › Lens |
+
+- At the EDIT root nothing is chosen: no setting strip, no dial, no readout row, photo swipes do nothing (a tap on the photo
+  still dims nothing). Inside a level the strip, dial and swipes show that level's values exactly as the groups did
+  (Straighten for CROP, Vertical… for PERSPECTIVE, Distortion… for LENS; same param keys as in §10).
+- Looks and Auto open the same drawers as before; **Areas** switches to area mode (the old group bar, scope pill and area
+  bar, unchanged). The **⋯ menu has a new "Edits" item** (the Edits drawer, which the old bar's Edits button opened).
+- **Going back:** tap a strip `button.mstrip[aria-label="Back to <Level>"]` (e.g. "Back to Edit", "Back to Crop"), or the
+  breadcrumb pill `.mpocket` (`button.mcrumb[aria-label="Back to <Level>"]`) that older levels fold into, or press **Escape**,
+  or the phone's **Back** (each level past the root holds one history entry: `popstate` pops one level; with a drawer open
+  Esc / Back belong to the drawer). The card's **Reset this** icon `[aria-label="Reset this"]` shows when the level has
+  values set (Adjust: the open tab's values; Crop: Straighten; Perspective / Lens: their values).
+- **Height cap:** the card plus at most 2 strips (34 px each); the whole bottom panel is capped at 45% of the viewport, so the
+  photo keeps at least 55%: older strips fold into the pill first, then the card scrolls (`.mfront` has a max-height).
+  `--stack-h` on `.ed` is the stack's height. The corner dial sits above the stack and the strip is on the opposite side.
+- Motion: spring transitions (motion/react), transform/opacity only, `prefers-reduced-motion` respected.
 
 **Top row, left to right**
 
 | Control | Selector |
 |---|---|
-| Back (done) | `[aria-label="Done: back to the photos"]` |
+| Back (done) | `[aria-label="Done: back to the photos"]`. The whole top row is a slim overlay on the photo (round, blurred icons with a soft shadow); the photo starts at the top of the screen |
 | Undo / Redo | `[aria-label="Undo"]`, `[aria-label="Redo"]` |
 | Compare | `button.im-cmp[aria-label="Hold to see the original"]`: shows the original only while pressed (pointerdown/up) |
 | AI Denoise | `button.ed-dn` (RAW only; its aria-label describes the state). See §11 |
@@ -357,7 +383,7 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 2. "Pick this photo".
 3. "Save as a look".
 4. "Full screen".
-5. "Reset all".
+5. "Edits" (opens the Edits drawer) then "Reset all".
 6. "Histogram".
 7. "Hide controls": restore with `[aria-label="Show the controls"]`.
 8. "Slider position": cycles center → right → left.
@@ -367,23 +393,20 @@ The same goes for `.imd-scrim` above a drawer (`{ x: 20, y: 40 }`). Menus and dr
 12. "Gestures".
 13. "Classic editor".
 
-**Scope switch** `.im-scope[aria-label="What the edits apply to"]`:
+**Scope switch** `.im-scope[aria-label="What the edits apply to"]`: shown **only in area mode** (Edit › Areas gets you in; "Photo" here gets you out, back to the EDIT root):
 - `[aria-label="Edit the whole photo"]` ("Photo").
 - `[aria-label="Edit areas"]` ("Areas"). Once an area is chosen, this button reads "Area: <name> (tap to edit its mask)" and ONE tap on it goes straight into that area's mask (Done returns to its sliders). Beside it a small `button.more` `[aria-label="More for <name>"]` (⋯) opens the Areas sheet with that area's ⋯ actions already open (Edit mask, Outside, Rename, Duplicate, Delete; Hide is the eye). With no area chosen the button still opens the Areas list.
 
 **Setting strip** `.ims`:
-- Starts 12 px below the top of the photo area; in area mode (`areaMode`) it starts 48 px down, right under the layers summary pill.
+- Starts 56 px below the top of the photo area (under the slim top bar); in area mode (`areaMode`) it starts 92 px down, right under the layers summary pill.
 - Only the round icon of a pill takes touches (`.ims-i .ic`); the name that opens beside it for ~1.5 s after a tap does not, so a swipe that starts over it still changes the value. The Range settings have their own icons: From `rlo`, To `rhi`, Smooth `rsoft` (Range, for colour, `rrange`).
 - Pills `button.ims-i[aria-label="<Label> <value>"][aria-pressed]`, for example `"Exposure +0"`.
 - **Tap a pill** to select that setting.
 - **Tap the selected pill again** to switch the setting off or on. Its value is kept.
 - The Colour group adds `[aria-label="White balance picker"]` and `[aria-label="Mixer & grade"]` (a drawer).
 
-**Group bar** `nav.imb-bar[aria-label="Edit groups"]`:
+**Group bar** `nav.imb-bar[aria-label="Edit groups"]` (**area mode only** now; the whole-photo editor uses the stack above):
 - Order: **Looks | Light, Colour, Detail, Effects, Retouch, Crop, Auto | Edits** (`[aria-label="Edits: N"]`).
-- Light, Colour, Detail and Effects change the strip and the slider. The default is Light with Exposure selected.
-- Looks, Auto and Edits open drawers.
-- Retouch and Crop show their tools above the bar (§10).
 - In area mode, Effects/Retouch/Crop/Auto leave a gap. Its middle holds `button.imb-new` `[aria-label="New area"]` (a round
   amber + over "New area"; hidden at the area limit) which opens the New area sheet; the last place holds
   `[aria-label="<name>: its shape and actions"]` for the selected area (empty when none is selected).
@@ -524,13 +547,11 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     Vignetting, Red/Cyan fringe, Blue/Yellow fringe (each −100…100, double-click resets to 0) and `button.tb` "Reset".
     Positive Distortion corrects barrel (the frame crops in); negative corrects pincushion and the crop is refitted.
 - **Phone panel (new editor):** the Crop group uses the same setting strip, corner dial / arc slider and photo swipes as Light etc.
-  - The switch `.cr-gseg [role=tab]` "Crop" | "Perspective" | "Lens" is in the **top bar** (`.ed-top-actions`), centred between the back / undo cluster and Export (a dot marks a group with edits). While it is there Redo, Compare and AI Denoise are hidden (`.ed.im-crseg`) so it fits at 360 px. The strip (`.ims`) starts at the top of the photo and shows only that group's chips:
-    Crop: Straighten (±45°, step 0.1). Perspective: Vertical, Horizontal, Aspect (±100), Rotate (±45°, step 0.1), Scale (50…150, reset 100),
-    then the tool chip "Constrain crop" (`aria-pressed`). Lens: Distortion, Corners (= Recipe vignetting), Red/Cyan fringe, Blue/Yellow fringe (±100).
+  - Crop is a **level of the stack** (see §7): the card holds `CropRow` and the links **Perspective** / **Lens**, which are deeper levels (the old Crop | Perspective | Lens switch in the top bar is gone). Straighten is on the strip / dial in CROP; Vertical, Horizontal, Aspect, Rotate, Scale in PERSPECTIVE (strip order: Vertical, Horizontal, Rotate, Aspect, Scale); Distortion, Corners, Red/Cyan fringe, Blue/Yellow fringe in LENS. "Constrain crop" is the switch on the PERSPECTIVE card.
   - Param keys: `straighten`, `pv ph prot pasp psc`, `ldist lvig lcaR lcaB` (defined by `cropParams()` in Crop.tsx as ordinary DialParams).
     Tapping the chosen chip again resets it. Swipe sideways on the photo = value, up/down = setting, fine mode and ticks as elsewhere.
     The alignment grid `.cr-grid.on` shows while a Perspective value is dragged.
-  - Bottom row (`CropRow`, above the dial): `[aria-label="Rotate left"|"Rotate right"|"Flip left to right"|"Flip top to bottom"]` then aspect chips `.cr-asp`, one scrolling row. The old Straighten | Perspective | Lens tabs and slider row are gone here.
+  - `CropRow` (on the CROP card): `[aria-label="Rotate left"|"Rotate right"|"Flip left to right"|"Flip top to bottom"]` then aspect chips `.cr-asp`, one scrolling row.
   - **Gestures on the photo:** a drag that starts on a crop handle `.cr-h` resizes at once. A sideways/vertical swipe anywhere else (shade or
     inside the frame) changes the value / setting. To move the frame, press and hold still on it for 0.3 s (a buzz, the frame gets `.held`), then drag.
   - Classic phone editor keeps the compact `CropPanel` (tabs + slider).
@@ -544,7 +565,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 ### Retouch (spot fix, dodge, burn)
 - **Opening it:**
   - Desktop: rail "Retouch" (Alt+6).
-  - New phone editor: group bar "Retouch". This is the whole photo only; in area mode a toast says to switch back.
+  - New phone editor: Edit › Retouch (a level of the stack). This is the whole photo only; in area mode a toast says to switch back.
   - Classic phone editor: dock "Local".
 - **Tools:**
   - Desktop: `.rt-tools button.tb` "Spot fix", "Dodge", "Burn".
@@ -772,7 +793,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 ### Assistant (`components/edit/Assistant.tsx`)
 - **Where it is:**
   - Desktop: a bar under the photo. Key A focuses it.
-  - New phone editor: group bar "Auto" opens a drawer.
+  - New phone editor: Edit › Auto (▤) opens a drawer.
   - Classic phone editor: dock "Auto".
 - **Controls:**
   - Text box `input[aria-label="Ask AI"]`. Enter sends.

@@ -25,13 +25,14 @@ import { MiniMap } from './edit/MiniMap'
 import { VideoBar } from './edit/VideoBar'
 import { Versions } from './edit/Versions'
 import { PinOverlay, type Pin } from './edit/PinOverlay'
-import { CropOverlay, CropPanel, CropRow, CropSegSwitch, cropConstrainTool, cropParams, type CropSeg } from './edit/Crop'
+import { CropOverlay, CropPanel, CropRow, cropConstrainTool, cropParams, type CropSeg } from './edit/Crop'
 import { RenderTiles } from './edit/Tiles'
 import { AiDenoise, useDenoiseChip } from './edit/AiDenoise'
 // ShotLab: phone adjustment area and touch gestures
 import { MobileAdjust, MobileLocal, localTool } from './edit/MobileTools'
 import { Stars } from './edit/Stars'
-import { ImBottom, ImDrawer, ImEdits, ImGestureTip, ImStrip, SLIDER_GROUPS, type ImGroupId, type SliderPos } from './edit/Immersive'
+import { MenuStack, StackTools, STACK_HUE, type StackLevel, type StackTool } from './edit/MenuStack'
+import { IM_GROUPS, ImBottom, ImDrawer, ImEdits, ImGestureTip, ImStrip, SLIDER_GROUPS, type ImGroupId, type SliderPos } from './edit/Immersive'
 import { useTouchGestures } from './edit/Touch'
 import { SwipeList } from './edit/SwipeList'
 import { FullscreenButton } from '../Fullscreen'
@@ -113,6 +114,7 @@ const PIN_KEY = 'shotdrop.edit.pinOutlines'
 /** ShotLab: the phone editor: 'new' (the strip, curved slider and group bar) or 'classic' (the dock and sheets). */
 const PHONE_UI_KEY = 'shotlab.edit.phoneEditor'
 const SLIDER_POS_KEY = 'shotlab.edit.sliderPos'
+const ADJ_TAB_KEY = 'shotlab.edit.adjustTab'
 type SliderGroup = 'light' | 'colour' | 'detail' | 'effects'
 const SWIPE_KEY = 'shotlab.edit.swipeUsed'
 const TIP_KEY = 'shotlab.edit.gestureTipShown'
@@ -233,6 +235,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   }
   const im = mobile && phoneUi === 'new'
   const [imGroup, setImGroup] = useState<ImGroupId>('light')
+  // The stacked menu: at the EDIT root (nothing chosen: no strip, no dial) or inside a level (Adjust tab = imGroup; Crop's
+  // Perspective / Lens levels = cropSeg). The Adjust tab is remembered.
+  const [imRoot, setImRoot] = useState(true)
+  const [adjTab, setAdjTab] = useState<SliderGroup>(() => { const v = store.get(ADJ_TAB_KEY, 'light'); return v === 'colour' || v === 'detail' || v === 'effects' ? v : 'light' })
   const [imSel, setImSel] = useState<Record<SliderGroup, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow' })
   // Crop group (phone editor): which of Crop | Perspective | Lens the strip shows, and the chosen setting in each
   const [cropSeg, setCropSeg] = useState<CropSeg>('crop')
@@ -930,8 +936,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         : imWhole
   const isSliderGroup = (g: ImGroupId): g is SliderGroup => (SLIDER_GROUPS as string[]).includes(g)
   const imSelOf = (g: SliderGroup): string => (imParams[g].some((p) => p.key === imSel[g]) ? imSel[g] : imParams[g][0]?.key ?? '')
-  const imCurP = isSliderGroup(imGroup) ? imParams[imGroup].find((p) => p.key === imSelOf(imGroup)) ?? null : null
-  const cropList = im && imGroup === 'crop' && work ? cropParams(cropSeg, work.width, work.height, recipe, update) : []
+  const atRoot = im && imRoot && !areaMode
+  const imCurP = !atRoot && isSliderGroup(imGroup) ? imParams[imGroup].find((p) => p.key === imSelOf(imGroup)) ?? null : null
+  const cropList = im && imGroup === 'crop' && !atRoot && work ? cropParams(cropSeg, work.width, work.height, recipe, update) : []
   const cropCur = cropList.find((p) => p.key === cropSel[cropSeg]) ?? cropList[0] ?? null
   /** A second tap on the chosen setting: off (back to its reset value), and on again (to the value it had). */
   const imToggle = (key: string): void => {
@@ -1508,6 +1515,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       if (e.key === '-' || e.key === '_') return (zoomRef.current.step(1 / 1.5), stop())
       if ((e.key === 'm' || e.key === 'M') && k.tool === 'local') return (setBrush0((b) => ({ ...b, marks: b.marks === false })), stop())
       if (e.key === 'a' || e.key === 'A') return (aiBar.current?.focus(), stop())
+      // the stacked menu (edit/MenuStack) pops a level on Esc by itself
+      if (e.key === 'Escape' && document.querySelector('.mstack .mstrip, .mstack .mpocket')) return
       if (e.key === 'Escape' && k.picking) return (setPicking(false), stop())
       if (e.key === 'Escape' && k.pointing) return (setPointing(false), setPinEdit(null), stop())
       if (e.key === 'w' || e.key === 'W') return (setPicking((v) => !v), stop())
@@ -1635,7 +1644,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           return setSel({ kind: 'local', i })
         }
       }
-      if (im && isSliderGroup(imGroup) && !imDrawer && !adding) setImDim((d) => !d)
+      if (im && !atRoot && isSliderGroup(imGroup) && !imDrawer && !adding) setImDim((d) => !d)
     },
     onDoubleTap: (cx, cy) => {
       if (Math.abs(zoom.s - 1) > 0.001 || Math.abs(zoom.x) + Math.abs(zoom.y) > 0.5) return setZoom({ s: 1, x: 0, y: 0 })
@@ -1647,7 +1656,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     swipe: () => {
       if (im) {
         const g = imGroup
-        if (imDrawer || picking || pointing || areaBuilding) return null
+        if (imDrawer || picking || pointing || areaBuilding || atRoot) return null
         // Retouch: a swipe on the photo adjusts the selected spot, local or stroke (not while placing or painting).
         if (g === 'retouch') return !adding && imLocal.params.length ? { params: imLocal.params, sel: imLocalP?.key ?? '', setSel: setLocalParam } : null
         if (g === 'crop') return cropCur && !areaMode ? { params: cropList, sel: cropCur.key, setSel: (k) => setCropSel((c) => ({ ...c, [cropSeg]: k })) } : null
@@ -1667,7 +1676,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const recorder = useRef<{ r: Recorder; shotId: number; shotName: string; name?: string } | null>(null)
   const scene: Scene = {
     recipe, zoom, tool, more, view, dialSel, before, splitOn, split, show, sel, adding, localParam, picking,
-    applied, strength, appliedFull, imGroup, imSel, imDrawer, imSliding, imDim, imClean, imHist, imMore, exportMenu, areaMode,
+    applied, strength, appliedFull, imGroup, imRoot, cropSeg, imSel, imDrawer, imSliding, imDim, imClean, imHist, imMore, exportMenu, areaMode,
     hud: touch.hud
   }
   const sceneRef = useRef(scene)
@@ -1678,7 +1687,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const setters: Record<string, (v: never) => void> = {
     recipe: setRecipe, zoom: setZoom, tool: setToolState, more: setMore, view: setViewState, dialSel: setDialSel, before: setBefore,
     splitOn: setSplitOn, split: setSplit, show: setShow, sel: setSel, adding: setAdding, localParam: setLocalParam, picking: setPicking,
-    applied: setApplied, strength: setStrength, appliedFull: setAppliedFull, imGroup: setImGroup, imSel: setImSel, imDrawer: setImDrawer,
+    applied: setApplied, strength: setStrength, appliedFull: setAppliedFull, imGroup: setImGroup, imRoot: setImRoot, cropSeg: setCropSeg, imSel: setImSel, imDrawer: setImDrawer,
     imSliding: setImSliding, imDim: setImDim, imClean: setImClean, imHist: setImHist, imMore: setImMore, exportMenu: setExportMenu,
     areaMode: setAreaMode, hud: touch.force
   }
@@ -1758,10 +1767,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // ShotLab: the new phone editor keeps the classic tool state in step (the Crop and Retouch overlays, the geometry view).
   useEffect(() => {
     if (!im) return
-    const t: Tool = imGroup === 'retouch' || areaMode ? 'local' : imGroup === 'crop' ? 'crop' : imGroup === 'light' ? 'light' : imGroup === 'colour' ? 'colour' : 'detail'
+    const t: Tool = (imGroup === 'retouch' && !atRoot) || areaMode ? 'local' : imGroup === 'crop' && !atRoot ? 'crop' : imGroup === 'light' ? 'light' : imGroup === 'colour' ? 'colour' : 'detail'
     if (tool !== t) setTool(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [im, imGroup, areaMode])
+  }, [im, imGroup, areaMode, atRoot])
   useEffect(() => {
     if (!im) setAreaMode(false)
   }, [im])
@@ -1793,7 +1802,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     setAreaMode(on)
     setAdding(null)
     setShow(null)
-    if (!on) return setSel(null)
+    if (!on) return (setSel(null), setImRoot(true))
     setImGroup('light')
     const n = recipe.local?.length ?? 0
     if (n) {
@@ -2196,7 +2205,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       ] : []
   const buildParams = !areaBuilding ? [] : [...brushP('bsize'), ...radParams, ...rangeParams, ...maskEdge, ...brushP('bsoft')]
   const buildP = buildParams.find((x) => x.key === localParam) ?? buildParams[0] ?? null
-  const imLocalP = imGroup === 'retouch' ? imLocal.params.find((x) => x.key === localParam) ?? imLocal.params[0] ?? null : null
+  const imLocalP = imGroup === 'retouch' && !atRoot ? imLocal.params.find((x) => x.key === localParam) ?? imLocal.params[0] ?? null : null
   const nAreas = recipe.local?.length ?? 0
   const SPARK = 'M12 1l2.6 7.4L22 11l-7.4 2.6L12 21l-2.6-7.4L2 11l7.4-2.6z'
   type MaskTool = 'select' | 'paint' | 'erase' | 'mrad' | 'mgrad' | 'mseg' | 'mhand'
@@ -2830,7 +2839,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       )}
     </MaskTools>
   ) :
-    imGroup === 'retouch' ? (
+    imGroup === 'retouch' && !atRoot ? (
       // One row, so the photo never jumps: the tools, or the selected item's actions with a way back to the tools.
       <div className="imb-rt">
         <div className="imb-rt-row">
@@ -2853,7 +2862,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           {imLocal.items}
         </div>
       </div>
-    ) : imGroup === 'crop' && work ? (
+    ) : imGroup === 'crop' && !atRoot && work ? (
       <CropRow w={work.width} h={work.height} recipe={recipe} update={update} />
     ) : undefined
   const cyclePos = (): void => {
@@ -2862,6 +2871,80 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     store.set(SLIDER_POS_KEY, n)
     toast(n === 'center' ? 'Slider across the bottom' : `Slider in the ${n} corner`)
   }
+  // ---- the stacked menu (new phone editor, whole-photo mode): EDIT root > Adjust (tabs) / Retouch / Crop > Perspective / Lens
+  const goRoot = (): void => (setShow(null), setImRoot(true))
+  const goAdjust = (tab: SliderGroup = adjTab): void => (setShow(null), setImRoot(false), setImGroup(tab))
+  const pickTab = (g: SliderGroup): void => (setShow(null), setAdjTab(g), store.set(ADJ_TAB_KEY, g), setImGroup(g))
+  const goRetouch = (): void => (setShow(null), setImRoot(false), setImGroup('retouch'))
+  const goCrop = (): void => (setShow(null), setImRoot(false), setImGroup('crop'), setCropSeg('crop'))
+  const adjChanged = (g: SliderGroup): boolean => imParams[g].some((p) => p.value !== (p.reset ?? 0))
+  const resetAll = (ps: DialParam[]) => (): void => ps.forEach((p) => p.value !== (p.reset ?? 0) && p.onChange(p.reset ?? 0))
+  const icon = (id: ImGroupId): string => IM_GROUPS.find((g) => g.id === id)!.icon
+  const rootTools: StackTool[] = [
+    { key: 'looks', label: 'Looks', icon: icon('looks'), onClick: () => setImDrawer('looks'), sheet: true, has: !!(applied && applied !== 'natural') },
+    { key: 'adjust', label: 'Adjust', icon: icon('detail'), onClick: () => goAdjust(), opens: true, has: (SLIDER_GROUPS as SliderGroup[]).some(adjChanged) },
+    { key: 'areas', label: 'Areas', icon: 'M5 3l14 8-6 2-2 6z', onClick: () => setScope(true), opens: true, has: nAreas > 0 },
+    { key: 'retouch', label: 'Retouch', icon: icon('retouch'), onClick: goRetouch, opens: true, has: (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) > 0 },
+    { key: 'crop', label: 'Crop', icon: icon('crop'), onClick: goCrop, opens: true, has: changed.crop > 0 },
+    { key: 'ai', label: 'Auto', icon: icon('ai'), onClick: () => setImDrawer('ai'), sheet: true }
+  ]
+  const lead = imGroup === 'retouch' ? 'retouch' : imGroup === 'crop' ? 'crop' : 'adjust'
+  const cw = work?.width ?? 0, ch = work?.height ?? 0
+  const constrain = cropConstrainTool(cw, ch, recipe, update)
+  const persp = cropParams('persp', cw, ch, recipe, update), lens = cropParams('lens', cw, ch, recipe, update)
+  const straight = cropParams('crop', cw, ch, recipe, update)
+  const lvEdit: StackLevel = { id: 'edit', label: 'Edit', color: STACK_HUE.edit, card: <StackTools tools={rootTools} label="Edit menu" />, minis: rootTools.map((t) => ({ key: t.key, icon: t.icon, lit: !atRoot && t.key === lead })), onBack: goRoot }
+  const lvAdjust: StackLevel = {
+    id: 'adjust', label: 'Adjust', color: STACK_HUE.adjust, onBack: () => goAdjust(),
+    reset: isSliderGroup(imGroup) && adjChanged(imGroup) ? resetAll(imParams[imGroup]) : undefined,
+    minis: (SLIDER_GROUPS as SliderGroup[]).map((g) => ({ key: g, icon: icon(g), lit: g === imGroup })),
+    card: (
+      <div className="mf-tabs" role="tablist" aria-label="Adjust">
+        {(SLIDER_GROUPS as SliderGroup[]).map((g) => (
+          <button key={g} role="tab" aria-selected={g === imGroup} className={g === imGroup ? 'on' : ''} onClick={() => pickTab(g)}>
+            {g === imGroup && <motion.span layoutId="mf-tab-hl" className="hl" transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.18 }} />}
+            <span className="t">{groupName[g]}</span>
+            {adjChanged(g) && <i className="dot" />}
+          </button>
+        ))}
+      </div>
+    )
+  }
+  const lvRetouch: StackLevel = { id: 'retouch', label: 'Retouch', color: STACK_HUE.retouch, onBack: goRetouch, card: imTop }
+  const lvCrop: StackLevel = {
+    id: 'crop', label: 'Crop', color: STACK_HUE.crop, onBack: () => setCropSeg('crop'),
+    reset: straight[0] && straight[0].value !== 0 ? resetAll(straight) : undefined,
+    minis: [{ key: 'persp', icon: 'M5 19 8 5h8l3 14zM8 5l4 14M16 5l-4 14', lit: cropSeg === 'persp' }, { key: 'lens', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z', lit: cropSeg === 'lens' }],
+    card: work ? (
+      <>
+        <CropRow w={work.width} h={work.height} recipe={recipe} update={update} />
+        <div className="mf-links">
+          <button className="mf-link" style={{ ['--c' as string]: STACK_HUE.persp }} onClick={() => setCropSeg('persp')}>Perspective{recipe.geometry?.persp && <i className="dot" />}<i className="opn" aria-hidden /></button>
+          <button className="mf-link" style={{ ['--c' as string]: STACK_HUE.lens }} onClick={() => setCropSeg('lens')}>Lens{recipe.lens && <i className="dot" />}<i className="opn" aria-hidden /></button>
+        </div>
+      </>
+    ) : null
+  }
+  const lvPersp: StackLevel = {
+    id: 'persp', label: 'Perspective', color: STACK_HUE.persp, onBack: () => setCropSeg('persp'),
+    reset: persp.some((p) => p.value !== (p.reset ?? 0)) ? resetAll(persp) : undefined,
+    card: (
+      <>
+        <button className={`mf-sw ${constrain.on ? 'on' : ''}`} role="switch" aria-checked={constrain.on} onClick={constrain.run}>
+          <span className="tg" aria-hidden />
+          Constrain crop
+        </button>
+        <p className="mf-hint">Vertical, Horizontal, Rotate, Aspect and Scale are on the strip: swipe the photo.</p>
+      </>
+    )
+  }
+  const lvLens: StackLevel = {
+    id: 'lens', label: 'Lens', color: STACK_HUE.lens, onBack: () => setCropSeg('lens'),
+    reset: lens.some((p) => p.value !== (p.reset ?? 0)) ? resetAll(lens) : undefined,
+    card: <p className="mf-hint">Distortion, Corners and the two fringes are on the strip: swipe the photo.</p>
+  }
+  const stackLevels: StackLevel[] = atRoot ? [lvEdit] : imGroup === 'retouch' ? [lvEdit, lvRetouch] : imGroup === 'crop' ? [lvEdit, lvCrop, ...(cropSeg === 'persp' ? [lvPersp] : cropSeg === 'lens' ? [lvLens] : [])] : [lvEdit, lvAdjust]
+  const stackEl = areaMode ? undefined : <MenuStack levels={stackLevels} off={!!imDrawer} />
   const imBottom = (
     <ImBottom
       group={imGroup}
@@ -2885,7 +2968,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       onNew={areaMode && !areaBuilding && nAreas < MAX_LOCAL ? () => setImDrawer('newarea') : undefined}
       panel={null}
       editCount={imEditCount}
-      top={imTop}
+      top={stackEl ? (imGroup === 'retouch' && !atRoot ? <></> : undefined) : imTop}
+      stack={stackEl}
+      noRead={atRoot}
       hint={areaMode ? (areaBuilding ? '' : adding === 'gradient' ? 'Drag across the photo: full where you start, fading out where you stop' : nAreas ? 'Tap an area on the photo, or pick one at the top' : 'Add an area to edit part of the photo') : imGroup === 'retouch' ? imLocal.hint : undefined}
       pos={imPos}
       onPos={cyclePos}
@@ -2964,7 +3049,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             </>
           )}
           {(recipe.spots?.length || recipe.strokes?.length) ? (
-            <button className="imd-link" onClick={() => (setImDrawer(null), setScope(false), setImGroup('retouch'))}>
+            <button className="imd-link" onClick={() => (setImDrawer(null), setScope(false), setImRoot(false), setImGroup('retouch'))}>
               {(recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0)} retouch edits <span>›</span>
             </button>
           ) : null}
@@ -2977,12 +3062,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     </ImDrawer>
   )
 
-  // Crop group: the Crop | Perspective | Lens switch sits in the top bar (centred), not on the photo
   // the setting strip starts near the top of the photo; in area mode it sits below the hint and chips
-  const stripTop = areaMode ? 48 : 12
-  const crSeg = im && imGroup === 'crop' && !!cropCur && !!work && !imDrawer && !areaMode
+  const stripTop = areaMode ? 92 : 56
   return (
-    <div ref={edRoot} className={`${im && touch.ghost ? 'im-ghost ' : ''}${crSeg ? 'im-crseg ' : ''}${im && imDim ? 'im-dim ' : ''}${im && imHist ? 'im-hist ' : ''}${im && imClean ? 'im-clean ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
+    <div ref={edRoot} className={`${im && touch.ghost ? 'im-ghost ' : ''}${im && imDim ? 'im-dim ' : ''}${im && imHist ? 'im-hist ' : ''}${im && imClean ? 'im-clean ' : ''}ed ${mobile ? 'mobile' : ''} ${im ? `im im-pos-${imPos}` : ''} ${tool ? 'has-sheet' : ''}`}>
       {!mobile && dock}
       <div className="ed-stage">
         <div className="ed-top">
@@ -3071,7 +3154,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                 </AnimatePresence>
               </div>
             )}
-            {crSeg && <CropSegSwitch seg={cropSeg} onSeg={setCropSeg} recipe={recipe} />}
             <div className="ed-export-wrap" ref={exportWrap}>
               <div className="ed-export-split">
                 {isVideo ? (
@@ -3238,6 +3320,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                           Full screen <span className="ed-menu-note">hides the browser bars</span>
                         </button>
                         <div className="ed-menu-sep" />
+                        <button role="menuitem" onClick={() => (setImMore(false), setImDrawer('edits'))}>
+                          Edits <span className="ed-menu-note">{imEditCount} changed</span>
+                        </button>
                         <button role="menuitem" disabled={!edited} onClick={() => (setImMore(false), update(() => ({})))}>
                           Reset all <span className="ed-menu-note">every edit on this photo</span>
                         </button>
@@ -3259,7 +3344,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                         <button role="menuitem" disabled={!work} onClick={openRecordings}>
                           {recSince !== null ? 'Stop recording' : 'Record actions'} <span className="ed-menu-note">{recSince !== null ? 'save this take' : 'record and play back for videos'}</span>
                         </button>
-                        <button role="menuitem" onClick={() => (setImMore(false), setImGroup((g) => (isSliderGroup(g) ? g : 'light')), setImTip(true))}>
+                        <button role="menuitem" onClick={() => (setImMore(false), setImRoot(false), setImGroup((g) => (isSliderGroup(g) ? g : 'light')), setImTip(true))}>
                           Gestures <span className="ed-menu-note">how to use the photo</span>
                         </button>
                         <button role="menuitem" onClick={() => (setImMore(false), setPhoneUi('classic'))}>
@@ -3509,7 +3594,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               side={imPos === 'right' ? 'left' : 'right'}
               top={stripTop}
               bottom={(stage.current?.clientHeight ?? 500) - 52}
-              tools={cropSeg === 'persp' ? [cropConstrainTool(work.width, work.height, recipe, update)] : undefined}
             />
           )}
           {im && imGroup === 'retouch' && imLocalP && !imDrawer && (
@@ -3525,7 +3609,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               bottom={(stage.current?.clientHeight ?? 500) - 52}
             />
           )}
-            {im && work && !imDrawer && !splitOn && (
+            {im && work && !imDrawer && !splitOn && areaMode && (
             <div className={`im-scope top bottom ${imPos === 'left' ? 'at-right' : 'at-left'} ${areaBuilding ? 'away' : ''}`} onPointerDown={(e) => e.stopPropagation()} role="group" aria-label="What the edits apply to">
               <button className={!areaMode ? 'on' : ''} onClick={() => setScope(false)} aria-pressed={!areaMode} aria-label="Edit the whole photo">
                 {!areaMode && <motion.span layoutId="im-scope-hl" className="hl" transition={{ type: 'spring', visualDuration: 0.25, bounce: 0.15 }} />}
