@@ -135,7 +135,7 @@ export function localTool(p: LocalBase) {
   else if (p.adding === 'spot') hint = 'Tap a mark or blemish. A matching patch is found nearby.'
   else if (sl) {
     params = [
-      { key: 'exposure', label: 'Exposure', value: sl.exposure ?? 0, min: -3, max: 3, step: 0.05, fmt: pm2, onChange: (v) => setLocal(i, { exposure: v }) },
+      { key: 'exposure', label: 'Exposure', value: sl.exposure ?? 0, min: -4, max: 4, step: 0.05, fmt: pm2, onChange: (v) => setLocal(i, { exposure: v }) },
       { key: 'contrast', label: 'Contrast', value: sl.contrast ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { contrast: v }) },
       { key: 'highlights', label: 'Highlights', value: sl.highlights ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { highlights: v }) },
       { key: 'shadows', label: 'Shadows', value: sl.shadows ?? 0, min: -100, max: 100, onChange: (v) => setLocal(i, { shadows: v }) },

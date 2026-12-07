@@ -36,7 +36,7 @@ export interface StackTool {
   label2?: string
 }
 
-export const STACK_HUE = { mixer: '#ff9b3d', grade: '#e07bff', edit: '#f0b43a', adjust: '#5ba7f7', retouch: '#ff6b9a', look: '#b08cff', crop: '#3dd68c', persp: '#c9a0f0', lens: '#4fd1c5' } as const
+export const STACK_HUE = { mixer: '#ff9b3d', grade: '#e07bff', edit: '#f0b43a', adjust: '#5ba7f7', retouch: '#ff6b9a', look: '#b08cff', crop: '#3dd68c', persp: '#c9a0f0', lens: '#4fd1c5', areas: '#ff8a5b', mask: '#ff5d73' } as const
 
 const STEP = 36 // a strip: 34 px + 2 px gap
 const POCKET = 28 // the breadcrumb pill's row

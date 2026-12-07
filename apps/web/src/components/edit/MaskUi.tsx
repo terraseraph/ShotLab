@@ -114,7 +114,7 @@ export const MaskBusy = ({ busy }: { busy: string }) => (
 )
 
 /** The tool row: icon over label, one row that scrolls on a narrow screen; the active tool is kept in view. */
-export function ToolRow({ tools, active, disabled, onPick }: { tools: MaskToolId[]; active: MaskToolId; disabled: (id: MaskToolId) => boolean; onPick: (id: MaskToolId) => void }) {
+export function ToolRow({ tools, active, disabled, onPick, noLabel = false }: { tools: MaskToolId[]; active: MaskToolId; disabled: (id: MaskToolId) => boolean; onPick: (id: MaskToolId) => void; noLabel?: boolean }) {
   const row = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const b = row.current?.querySelector<HTMLElement>('.on')
@@ -122,7 +122,7 @@ export function ToolRow({ tools, active, disabled, onPick }: { tools: MaskToolId
   }, [active])
   return (
     <div className="mtools-w">
-    <p className="mt-addlab">Add a piece with</p>
+    {!noLabel && <p className="mt-addlab">Add a piece with</p>}
     <div className="mtools" ref={row}>
       {tools.map((id) => {
         const t = TOOL[id], on = active === id

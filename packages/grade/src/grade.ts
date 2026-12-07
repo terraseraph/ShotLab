@@ -110,7 +110,7 @@ export interface Radial {
   feather?: number
   /** Adjust outside the circle instead (e.g. darken or blur the background around a subject). */
   invert?: boolean
-  exposure?: number // EV, -3..3
+  exposure?: number // EV, -4..4 (as the whole photo's)
   temp?: number // -100..100
   tint?: number // -100 (green) .. 100 (magenta)
   saturation?: number // -100..100
@@ -469,7 +469,7 @@ export function sanitize(r: unknown): Recipe {
           const v = num(l[key], lo, hi)
           if (v) o[key] = v
         }
-        k('exposure', -3, 3)
+        k('exposure', -4, 4)
         k('temp', -100, 100)
         k('tint', -100, 100)
         k('colour', 0, 100)

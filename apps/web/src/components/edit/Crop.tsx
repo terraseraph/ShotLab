@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { Geometry, Lens, Recipe } from '@shared/grade'
 import { cropForAspect, fitCrop, mirror, orientedSize, refitForLens, setPersp, straighten, turn } from '@shotlab/grade/geometry'
 import { Slider } from './Slider'
+import { touches } from './gesture'
 import type { DialParam } from './Dial'
 import './Crop.css'
 
@@ -316,7 +317,7 @@ export function CropPanel({ w, h, recipe, update, compact = false }: Common & { 
   )
 }
 
-type Drag = { mode: 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'; x: number; y: number; start: Rect; keep: number | null }
+type Drag = { mode: 'move' | 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'; x: number; y: number; start: Rect; keep: number | null; rc0: Recipe }
 
 /**
  * The crop frame over the straightened photo (the canvas shows the whole frame while this tool is open).
@@ -341,31 +342,44 @@ export function CropOverlay({ w, h, recipe, update, zoom, swipe = false, grid = 
     return () => ro.disconnect()
   }, [])
 
+  // A second finger anywhere cancels a frame drag (or a press that was about to become one): the frame goes back, no undo entry.
+  const up2 = useRef(update)
+  up2.current = update
+  useEffect(() => touches.onPair(() => {
+    const d = drag.current
+    if (pend.current) (clearTimeout(pend.current.timer), (pend.current = null))
+    if (!d) return
+    drag.current = null
+    frame.current?.classList.remove('held')
+    up2.current(() => d.rc0)
+  }), [])
+
   const a = ow / oh
   const dw = size.cw / size.ch > a ? size.ch * a : size.cw
   const dh = dw / a
   const ox = (size.cw - dw) / 2, oy = (size.ch - dh) / 2
 
   const onDown = (mode: Drag['mode']) => (e: React.PointerEvent): void => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || touches.active()) return
     e.stopPropagation()
     e.preventDefault()
     ;(e.currentTarget as Element).setPointerCapture(e.pointerId)
     // Locked aspect, or the current one while Shift is held (in pixels: the frame isn't square).
-    drag.current = { mode, x: e.clientX, y: e.clientY, start: c, keep: g?.aspect ?? null }
+    drag.current = { mode, x: e.clientX, y: e.clientY, start: c, keep: g?.aspect ?? null, rc0: recipe }
   }
 
   // Phone editor: sideways swipes on the photo change the strip's value, so the frame body moves only after a short press
   // (a buzz, and the frame lights up); handles always move at once. A swipe that starts moving first goes to the value.
   const onBodyDown = (e: React.PointerEvent): void => {
     if (!swipe || e.pointerType !== 'touch') return onDown('move')(e)
+    if (touches.active()) return
     const p = { mode: 'move' as const, x: e.clientX, y: e.clientY, id: e.pointerId, timer: 0 }
     p.timer = window.setTimeout(() => {
       pend.current = null
       frame.current?.setPointerCapture(p.id)
       frame.current?.classList.add('held')
       navigator.vibrate?.(12)
-      drag.current = { mode: p.mode, x: p.x, y: p.y, start: c, keep: g?.aspect ?? null }
+      drag.current = { mode: p.mode, x: p.x, y: p.y, start: c, keep: g?.aspect ?? null, rc0: recipe }
     }, 300)
     pend.current = p
   }

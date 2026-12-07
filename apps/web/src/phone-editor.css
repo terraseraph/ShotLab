@@ -931,3 +931,26 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .flare-dot { position: absolute; width: 48px; height: 48px; margin: -24px 0 0 -24px; pointer-events: auto; touch-action: none; display: grid; place-items: center; transform: scale(var(--k, 1)); }
 .flare-dot i { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid #fff; background: rgba(255, 220, 150, 0.45); box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.55), 0 0 16px rgba(255, 210, 130, 0.8); }
 .mf-sw .st { margin-left: auto; font-size: 12px; color: var(--muted); }
+
+/* Stage 3: the Areas levels (AREAS chips, NEW AREA tiles, AREA n buttons, MASK on the card) */
+.ma-row { padding-bottom: 2px; }
+.ma-chip { flex: none; display: inline-flex; align-items: center; height: 36px; border-radius: 999px; background: color-mix(in srgb, var(--c) 14%, rgba(255, 255, 255, 0.05)); border: 1px solid color-mix(in srgb, var(--c) 38%, transparent); }
+.ma-chip.off { opacity: 0.55; }
+.ma-main { display: inline-flex; align-items: center; gap: 7px; height: 100%; padding: 0 4px 0 11px; font-size: 13px; color: var(--text); -webkit-touch-callout: none; user-select: none; }
+.ma-main i { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85); }
+.ma-eye { width: 34px; height: 100%; display: grid; place-items: center; color: var(--muted); }
+.ma-eye[aria-pressed='true'] { color: var(--c); }
+.ma-new, .ma-layers { height: 36px; padding: 0 12px; color: var(--text); gap: 6px; }
+.ma-new:disabled { opacity: 0.4; }
+.mfront .na-grid { gap: 6px; }
+.mfront .na .ap-tile { height: 58px; gap: 3px; font-size: 12px; }
+.mfront .na .ap-tile .bub { width: 30px; height: 30px; border-radius: 10px; }
+.mf-btn.on { color: #111; background: var(--c); font-weight: 650; }
+.mf-ask { flex: 1; align-self: center; font-size: 13px; color: var(--text); }
+.mfront .imb-maskbar { height: 44px; padding: 0; }
+.mfront .imb-maskbar button { height: 36px; }
+.mfront .imb-rt-row { padding: 0 2px; }
+.mfront .mparts { grid-template-columns: repeat(5, 1fr); }
+.mfront .mparts .part { height: 56px; }
+.mfront .imb-rt-row.imb-rt-sub:has(.mh.row) { padding: 0 2px; }
+.ed.mobile.im .mtop { top: 52px; } /* under the slim top bar */

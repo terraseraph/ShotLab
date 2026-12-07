@@ -3,6 +3,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import type { DialParam } from './Dial'
 import { ParamIcon, paramColour } from './ParamIcon'
 import { tick } from './Touch'
+import { touches } from './gesture'
 import { Eye } from './Eye'
 
 // ShotLab: the phone editor ("I" in the mockups). The photo takes the screen; drag on it sideways for the value and up
@@ -199,6 +200,7 @@ export function ImStrip({ params, sel, off, onPick, mode, side, top, bottom, qui
       className={`ims ${side} ${mode === 'quiet' ? 'quiet' : ''} ${mode === 'names' || flash ? 'names' : ''}`}
       style={{ ['--nmw' as string]: `${nmw}px`, top, maxHeight: Math.max(120, bottom - top) }}
       onPointerDown={(e) => e.stopPropagation()}
+      onClickCapture={(e) => touches.active() && (e.stopPropagation(), e.preventDefault())}
     >
       {head}
       {params.map((p, i) => {
@@ -371,6 +373,21 @@ function useSwell(held: boolean): number {
   return amp
 }
 
+/** A dial drag in progress goes back to the value it started from (no undo entry) when a second finger lands anywhere. */
+function useCancelOnPair(reset: () => void, p: DialParam) {
+  const v0 = useRef<number | null>(null), dead = useRef(false), pr = useRef(p), rs = useRef(reset)
+  pr.current = p
+  rs.current = reset
+  useEffect(() => touches.onPair(() => {
+    if (v0.current === null) return
+    pr.current.onChange(v0.current)
+    v0.current = null
+    dead.current = true
+    rs.current()
+  }), [])
+  return { arm: (v: number): void => { v0.current = v; dead.current = false }, disarm: (): void => { v0.current = null }, dead: (): boolean => dead.current }
+}
+
 function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const W = useWidth(box)
@@ -387,9 +404,12 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
   const reset = p.reset ?? 0, tr = stops(p), col = paramColour(p.key), xv = xOf(p.value), xz = xOf(reset)
   const id = `imtrk-${p.key}`
   const amp = useSwell(!!drag)
+  const cancel = useCancelOnPair(() => { setDrag(null); setLoupe(null); onDrag(false) }, p)
   const down = (e: React.PointerEvent): void => {
+    if (touches.active()) return // a second finger is zooming: the dial sits still until all fingers are up
     e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
+    cancel.arm(p.value)
     const r = box.current!.getBoundingClientRect(), x = e.clientX - r.left
     let base = p.value
     if (Math.abs(x - xv) > 26) { base = snap(p, p.min + (p.max - p.min) * ((x - x0) / (x1 - x0))); p.onChange(base); buzz(8) }
@@ -397,7 +417,7 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
     onDrag(true)
   }
   const move = (e: React.PointerEvent): void => {
-    if (!drag) return
+    if (!drag || cancel.dead()) return
     const fine = drag.y - e.clientY > 44
     if (fine !== drag.fine) buzz(fine ? 12 : 6)
     const acc = drag.acc + ((e.clientX - drag.last) / ((x1 - x0) / (p.max - p.min))) * (fine ? 0.12 : 1)
@@ -407,7 +427,7 @@ function ArcSlider({ p, onDrag }: { p: DialParam; onDrag: (on: boolean) => void 
     const r = box.current!.getBoundingClientRect()
     setLoupe(fine ? { x: e.clientX, y: r.top + yAt(clamp(e.clientX - r.left, x0, x1)) - 66 } : null)
   }
-  const up = (): void => { setDrag(null); setLoupe(null); onDrag(false) }
+  const up = (): void => { cancel.disarm(); setDrag(null); setLoupe(null); onDrag(false) }
   return (
     <div className="ims-arc" ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       {W > 0 && (
@@ -471,9 +491,12 @@ function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam
   const tr = stops(p), col = paramColour(p.key), a0 = at(0), a1 = at(1), kv = at(t), zi = at(tz)
   const id = `imcrn-${p.key}`
   const local = (e: React.PointerEvent): { x: number; y: number } => { const r = box.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
+  const cancel = useCancelOnPair(() => { setDrag(null); setLoupe(null); onDrag(false) }, p)
   const down = (e: React.PointerEvent): void => {
+    if (touches.active()) return // a second finger is zooming: the dial sits still until all fingers are up
     e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
+    cancel.arm(p.value)
     const q = local(e), tt = clamp(tOf(q.x, q.y), 0, 1)
     let base = p.value
     if (Math.hypot(q.x - kv.x, q.y - kv.y) > 30) { base = snap(p, p.min + (p.max - p.min) * tt); p.onChange(base); buzz(8) }
@@ -481,7 +504,7 @@ function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam
     onDrag(true)
   }
   const move = (e: React.PointerEvent): void => {
-    if (!drag) return
+    if (!drag || cancel.dead()) return
     const q = local(e), d = Math.hypot(q.x - C.x, q.y - C.y), tt = tOf(q.x, q.y)
     const fine = Math.abs(d - R) > 44
     if (fine !== drag.fine) buzz(fine ? 12 : 6)
@@ -491,7 +514,7 @@ function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam
     setDrag({ ...drag, acc, lastT: tt, fine })
     setLoupe(fine ? { x: e.clientX - (right ? 90 : -90), y: e.clientY - 70 } : null)
   }
-  const up = (): void => { setDrag(null); setLoupe(null); onDrag(false) }
+  const up = (): void => { cancel.disarm(); setDrag(null); setLoupe(null); onDrag(false) }
   return (
     <>
       <svg ref={box} className={`ims-corner ${side}`} width={S} height={S} viewBox={`0 0 ${S} ${S}`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>

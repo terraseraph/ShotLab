@@ -75,7 +75,7 @@ const Svg = ({ d, size = 16 }: { d: string; size?: number }) => (
 
 /** How a new area is made: the nine tiles of the New area sheet, in the order they are shown. */
 export type NewArea = 'subject' | 'smart' | 'brush' | 'select' | 'radial' | 'gradient' | 'sky' | 'object' | 'lum' | 'col'
-const NEW: { id: NewArea; title: string; text: string; c: string; d: string }[] = [
+export const NEW: { id: NewArea; title: string; text: string; c: string; d: string }[] = [
   { id: 'select', title: 'Tap', text: 'touch something and it fills out to its edges', c: TOOL.select.c, d: TOOL.select.d },
   { id: 'object', title: 'Object', text: 'AI outlines the thing you tap', c: TOOL.object.c, d: TOOL.object.d },
   { id: 'subject', title: 'Parts', text: 'person, face, skin, hair, clothes, background', c: TOOL.mseg.c, d: TOOL.mseg.d },

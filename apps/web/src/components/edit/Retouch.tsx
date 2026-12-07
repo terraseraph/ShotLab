@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { addShape, centreColour, hasShape, partShape, MAX_AREA_PAINT, MAX_AREA_TAPS, MAX_LOCAL, MAX_SPOTS, MAX_STROKE_PATHS, MAX_STROKES, planSpot, snapSpot, type AreaMask, type AreaObj, type AreaPaint, type AreaRad, type AreaTap, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
+import { touches } from './gesture'
 import { areaKind, nextAreaName } from './Areas'
 import { affineOf, type GeoView } from '@shotlab/grade/geometry'
 import { SAM_ID } from '../../lab/ai/sam-model'
@@ -326,10 +327,11 @@ interface OverlayProps {
 /** rad: the handle is the radial inside the area's mask, not the area's own circle. */
 type Drag = { rad?: boolean; pi?: number; what: 'center' | 'edge' | 'inner' | 'spot' | 'source' | 'stretch' | 'size' | 'g0' | 'g1' | 'gmid' | 'tap' | 'obj'; ti?: number; kind: 'local' | 'spot'; i: number; x0: number; y0: number; live: boolean; off?: { x: number; y: number }; g?: [number, number, number, number]; ix?: number; iy?: number; fresh?: boolean }
 type Grab = Omit<Drag, 'x0' | 'y0' | 'live' | 'g' | 'ix' | 'iy' | 'fresh'>
-type Pinch = { rad?: boolean; pi?: number; kind: 'local' | 'spot'; i: number; d0: number; t0: number; r0: number; a0: number }
 
 // A finger must travel this far (px) before a handle moves: a tap only selects.
 const DEADZONE = 8
+// A tap commits on lift only if the finger stayed within this many px of where it went down.
+const TAP_SLOP = 10
 const deg = (r: number): number => Math.round((r * 180) / Math.PI)
 /** Folds an angle into -90..90 (an oval turned 180 degrees is the same oval). */
 /** The point on an oval (centre, size R, stretch E, turned rad) in the screen direction th. */
@@ -357,12 +359,30 @@ export function RetouchOverlay(o: OverlayProps) {
   // Select object: where the press began (photo 0..1 and screen px), and the box being dragged
   const objDrag = useRef<{ x: number; y: number; cx: number; cy: number; out: boolean } | null>(null)
   const [objLive, setObjLive] = useState<[number, number, number, number] | null>(null)
-  // Fingers on the overlay, a two-finger pinch / twist of the selected item, and a tap on the photo that deselects when lifted.
-  const pts = useRef(new Map<number, { x: number; y: number }>())
-  const pinch = useRef<Pinch | null>(null)
-  const tapOff = useRef<number | null>(null)
-  // After a two-finger zoom, the finger left on the photo doesn't start painting.
-  const blocked = useRef(false)
+  // One finger is provisional until it lifts: a tap (one on the photo that deselects, or one that adds something) commits on
+  // pointerup if it stayed put (TAP_SLOP) and no second finger came; a stroke or a handle drag shows live, and is dropped
+  // or put back as it was (`undo`) when a second finger lands anywhere (that is a pinch / pan). None of it is undoable.
+  const tapOff = useRef<{ id: number; x: number; y: number } | null>(null)
+  const pend = useRef<{ id: number; x: number; y: number; run: () => void } | null>(null)
+  const pick = useRef<(() => void) | null>(null)
+  const undo = useRef<{ rc: Recipe; sel: Sel; adding: Adding } | null>(null)
+  const cancelAll = useRef(() => {})
+  cancelAll.current = (): void => {
+    painting.current = null
+    setLive(null)
+    objDrag.current = null
+    setObjLive(null)
+    tapOff.current = pend.current = pick.current = null
+    clearTimeout(holdT.current)
+    const u = undo.current
+    if (drag.current && u) (o.update(() => u.rc), o.setSel(u.sel), o.setAdding(u.adding))
+    if (drag.current?.live) o.onActive?.(null)
+    undo.current = drag.current = null
+    heldId.current = null
+    setHeld(null)
+    setTip(null)
+  }
+  useEffect(() => touches.onPair(() => cancelAll.current()), [])
   // A painting session: drags with the same tool and brush go into one stroke (a new tool or brush setting starts the next).
   const session = useRef<{ i: number; key: string } | null>(null)
   const bkey = `${o.adding}|${o.brush.size}|${o.brush.strength}|${o.brush.soft}`
@@ -482,27 +502,6 @@ export function RetouchOverlay(o: OverlayProps) {
   }
   const plan = (s: Spot, keepSource = false): Spot => (o.sampler && s.mode !== 'fill' ? { ...s, ...planSpot(s, o.sampler.w, o.sampler.h, o.sampler.sample, keepSource) } : s)
 
-  const two = (): { d: number; t: number } => {
-    const [a, b] = [...pts.current.values()]
-    return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, t: Math.atan2(b.y - a.y, b.x - a.x) }
-  }
-  /** A second finger while an item is held: pinch sizes it, twist turns it. */
-  const beginPinch = (e: React.PointerEvent): boolean => {
-    // a first finger means no others are down: forget any whose lift went elsewhere (else it looks like a pinch)
-    if (e.isPrimary) pts.current.clear()
-    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    const d = drag.current
-    if (!d || pts.current.size < 2) return false
-    const it = shapeOf(d.kind, d.i, d.rad, d.pi)
-    if (!it) return false
-    const g = two()
-    pinch.current = { rad: d.rad, pi: d.pi, kind: d.kind, i: d.i, d0: g.d, t0: g.t, r0: it.r, a0: it.a ?? 0 }
-    drag.current = null
-    if (!d.live) o.onActive?.({ kind: d.kind, i: d.i })
-    box.current?.setPointerCapture(e.pointerId)
-    e.stopPropagation()
-    return true
-  }
   const tipAt = (e: React.PointerEvent, text: string): void => {
     if (!text) return setTip(null)
     const p = local(e)
@@ -539,16 +538,10 @@ export function RetouchOverlay(o: OverlayProps) {
     o.onMaskItem?.({ kind: 'rad', i: 0, pi: hasShape(m0, 'rad') ? m1.parts!.length - 1 : undefined })
   }
   const down = (e: React.PointerEvent): void => {
-    if (beginPinch(e)) return
-    if (pts.current.size > 1) {
-      // Two fingers on the photo: a zoom, not a tap or a stroke (the stroke so far is dropped; the stage zooms).
-      tapOff.current = null
-      painting.current = null
-      setLive(null)
-      blocked.current = true
-      return
-    }
-    blocked.current = false
+    if (touches.active()) return // a second finger (or the one left after a pinch): the stage zooms, nothing here starts
+    undo.current = { rc: o.recipe, sel: o.sel, adding: o.adding }
+    /** A tap that adds something: done on lift, if the finger stayed put and no second one came. */
+    const later = (run: () => void): void => void (pend.current = { id: e.pointerId, x: e.clientX, y: e.clientY, run })
     const { x, y } = toImg(e)
     if (brushing) {
       if (x < 0 || x > 1 || y < 0 || y > 1) return
@@ -558,7 +551,7 @@ export function RetouchOverlay(o: OverlayProps) {
       return
     }
     if (!o.adding) {
-      tapOff.current = e.pointerId
+      tapOff.current = { id: e.pointerId, x: e.clientX, y: e.clientY }
       return
     }
     if (o.adding === 'mhand') return // (the stage pans; only the markers take a touch)
@@ -574,13 +567,13 @@ export function RetouchOverlay(o: OverlayProps) {
       return
     }
     if (o.adding === 'mrange') {
-      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) o.onPickColour?.(x, y)
+      if (x >= 0 && x <= 1 && y >= 0 && y <= 1) later(() => o.onPickColour?.(x, y))
       return
     }
     if (o.adding === 'mgrad' || o.adding === 'mrad' || o.adding === 'mseg') {
       // adding to the mask being built: a drag lays a new gradient, a tap puts the radial there; subject parts are chips
       if (building === null || o.adding === 'mseg') return
-      if (o.adding === 'mrad') return x < 0 || x > 1 || y < 0 || y > 1 ? undefined : addRadial(building, x, y)
+      if (o.adding === 'mrad') return x < 0 || x > 1 || y < 0 || y > 1 ? undefined : later(() => addRadial(building, x, y))
       // (it may start a little off the photo, as a new gradient area can) an empty-photo drag always lays a new gradient
       const gx = Math.min(1.5, Math.max(-0.5, x)), gy = Math.min(1.5, Math.max(-0.5, y)), g: [number, number, number, number] = [gx, gy, gx, gy]
       const m0 = o.recipe.local?.[building]?.mask ?? {}, m1 = addShape(m0, 'grad', g)
@@ -603,24 +596,31 @@ export function RetouchOverlay(o: OverlayProps) {
       // each tap adds to the area being built (or starts one); select stays on until Done
       // it carries the sensitivity set now, and is picked (the strip's Sensitivity is its own)
       const t: AreaTap = o.maskSmart ? [x, y, o.maskSmart.sens] : [x, y]
-      if (building !== null) setArea(building, (l) => ({ ...l, mask: { ...l.mask, taps: [...(l.mask?.taps ?? []), t].slice(-MAX_AREA_TAPS) } }))
-      else newArea({ x, y, r: 0.2, feather: 30, mask: { taps: [t], sens: 50 } })
-      o.onMaskItem?.({ kind: 'tap', i: building !== null ? Math.min(MAX_AREA_TAPS, (o.recipe.local?.[building]?.mask?.taps?.length ?? 0) + 1) - 1 : 0 })
+      later(() => {
+        if (building !== null) setArea(building, (l) => ({ ...l, mask: { ...l.mask, taps: [...(l.mask?.taps ?? []), t].slice(-MAX_AREA_TAPS) } }))
+        else newArea({ x, y, r: 0.2, feather: 30, mask: { taps: [t], sens: 50 } })
+        o.onMaskItem?.({ kind: 'tap', i: building !== null ? Math.min(MAX_AREA_TAPS, (o.recipe.local?.[building]?.mask?.taps?.length ?? 0) + 1) - 1 : 0 })
+      })
       return
     }
     if (o.adding === 'radial') {
       // Match colour is on by default (like Snapseed's control points): the local keeps to things like what's under it.
-      const mc = o.sampler ? centreColour(o.sampler.sample, o.sampler.w, o.sampler.h, x, y) : undefined
-      o.update((r) => ({ ...r, local: [...(r.local ?? []), { x, y, r: 0.2, feather: 60, ...(o.slim ? { label: nextAreaName('Radial', r.local ?? []) } : { exposure: 0.3 }), ...(mc && { match: 50, mc }) }] }))
-      o.setSel({ kind: 'local', i: o.recipe.local?.length ?? 0 })
+      later(() => {
+        const mc = o.sampler ? centreColour(o.sampler.sample, o.sampler.w, o.sampler.h, x, y) : undefined
+        o.update((r) => ({ ...r, local: [...(r.local ?? []), { x, y, r: 0.2, feather: 60, ...(o.slim ? { label: nextAreaName('Radial', r.local ?? []) } : { exposure: 0.3 }), ...(mc && { match: 50, mc }) }] }))
+        o.setSel({ kind: 'local', i: o.recipe.local?.length ?? 0 })
+        o.setAdding(null)
+      })
     } else if (o.adding === 'spot') {
-      // Snap onto the mark under the click (and size to it); heal where the surroundings are busy, else fill.
-      const sn = o.sampler ? snapSpot({ x, y, r: 0.012 }, o.sampler.w, o.sampler.h, o.sampler.sample, 0.015) : { x, y, r: 0.015, busy: true, found: false }
-      const s = plan({ x: sn.x, y: sn.y, r: sn.r, sx: sn.x, sy: sn.y, mode: sn.busy ? undefined : 'fill' })
-      o.update((r) => ({ ...r, spots: [...(r.spots ?? []), s] }))
-      o.setSel({ kind: 'spot', i: o.recipe.spots?.length ?? 0 })
+      later(() => {
+        // Snap onto the mark under the click (and size to it); heal where the surroundings are busy, else fill.
+        const sn = o.sampler ? snapSpot({ x, y, r: 0.012 }, o.sampler.w, o.sampler.h, o.sampler.sample, 0.015) : { x, y, r: 0.015, busy: true, found: false }
+        const s = plan({ x: sn.x, y: sn.y, r: sn.r, sx: sn.x, sy: sn.y, mode: sn.busy ? undefined : 'fill' })
+        o.update((r) => ({ ...r, spots: [...(r.spots ?? []), s] }))
+        o.setSel({ kind: 'spot', i: o.recipe.spots?.length ?? 0 })
+        o.setAdding(null)
+      })
     }
-    o.setAdding(null)
   }
 
   const start = (d: Grab) => (e: React.PointerEvent): void => {
@@ -630,10 +630,15 @@ export function RetouchOverlay(o: OverlayProps) {
     const hand = o.adding === 'mhand'
     const own = (hand && (d.what === 'tap' || d.what === 'obj' || d.rad || d.what === 'g0' || d.what === 'g1' || d.what === 'gmid')) || (o.adding === 'mrad' && d.rad) || (o.adding === 'mgrad' && (d.what === 'g0' || d.what === 'g1' || d.what === 'gmid'))
     if ((brushing || o.adding) && !own) return
-    if (hand) o.onMaskItem?.(d.what === 'tap' || d.what === 'obj' ? { kind: d.what, i: d.ti ?? 0 } : d.rad ? { kind: 'rad', i: 0, pi: d.pi } : { kind: 'grad', i: 0, pi: d.pi })
-    else if (own) o.onMaskItem?.(d.rad ? { kind: 'rad', i: 0, pi: d.pi } : { kind: 'grad', i: 0, pi: d.pi })
     e.stopPropagation()
-    if (beginPinch(e)) return
+    if (touches.active()) return
+    undo.current = { rc: o.recipe, sel: o.sel, adding: o.adding }
+    // (picking the marker waits for the lift, or for the drag to start: a second finger lands first when it is a pinch)
+    pick.current = hand
+      ? () => o.onMaskItem?.(d.what === 'tap' || d.what === 'obj' ? { kind: d.what, i: d.ti ?? 0 } : d.rad ? { kind: 'rad', i: 0, pi: d.pi } : { kind: 'grad', i: 0, pi: d.pi })
+      : own
+        ? () => o.onMaskItem?.(d.rad ? { kind: 'rad', i: 0, pi: d.pi } : { kind: 'grad', i: 0, pi: d.pi })
+        : null
     const p0 = toImg(e), am = d.kind === 'local' ? o.recipe.local?.[d.i]?.mask : undefined
     const tp = d.ti === undefined ? undefined : d.what === 'tap' ? am?.taps?.[d.ti] : d.what === 'obj' ? am?.obj?.pts[d.ti] : undefined
     const gi: [number, number, number, number] | undefined = tp ? [tp[0], tp[1], 0, 0] : slotOf(am, d.pi)?.grad
@@ -656,7 +661,7 @@ export function RetouchOverlay(o: OverlayProps) {
     box.current?.setPointerCapture(e.pointerId)
   }
   const move = (e: React.PointerEvent): void => {
-    if (pts.current.has(e.pointerId)) pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (touches.active()) return
     const { x, y } = toImg(e)
     if (objDrag.current) {
       const od = objDrag.current
@@ -664,17 +669,7 @@ export function RetouchOverlay(o: OverlayProps) {
       return
     }
     if (brushing) setCursor(local(e))
-    const pn = pinch.current
-    if (pn) {
-      if (pts.current.size < 2) return
-      const g = two(), k = g.d / pn.d0
-      const r = pn.kind === 'local' ? Math.min(1, Math.max(0.01, pn.r0 * k)) : Math.min(0.08, Math.max(0.003, pn.r0 * k))
-      const a = fold(pn.a0 + deg(g.t - pn.t0))
-      patchShape(pn.kind, pn.i, pn.rad, { r, a }, pn.pi)
-      tipAt(e, `Size ${(r * 100).toFixed(pn.kind === 'local' ? 0 : 1)}% · ${a}°`)
-      return
-    }
-    if (painting.current && pts.current.size < 2 && !blocked.current) {
+    if (painting.current) {
       const last = painting.current[painting.current.length - 1]
       // Keep points about a quarter brush apart: smooth strokes, small recipes.
       if (Math.hypot((x - last[0]) * vw, (y - last[1]) * vh) > Math.max(2, (o.brush.size / 100) * long * 0.25)) {
@@ -689,6 +684,8 @@ export function RetouchOverlay(o: OverlayProps) {
       if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < DEADZONE) return
       clearTimeout(holdT.current)
       d.live = true
+      pick.current?.()
+      pick.current = null
       o.onActive?.({ kind: d.kind, i: d.i })
     }
     if (d.fresh) {
@@ -751,8 +748,14 @@ export function RetouchOverlay(o: OverlayProps) {
     if (o.slim) tipAt(e, text)
   }
   const up = (e: React.PointerEvent): void => {
-    pts.current.delete(e.pointerId)
     if (heldId.current === null || heldId.current === e.pointerId) (heldId.current = null, setHeld(null))
+    box.current?.releasePointerCapture?.(e.pointerId)
+    // A multi-touch gesture owns this lift (everything it touched was cancelled when the second finger landed).
+    if (touches.active()) return void (tapOff.current = pend.current = pick.current = undo.current = null)
+    const still = (t: { x: number; y: number }): boolean => Math.hypot(e.clientX - t.x, e.clientY - t.y) < TAP_SLOP
+    const pn = pend.current
+    pend.current = null
+    if (pn && pn.id === e.pointerId && e.type !== 'pointercancel' && still(pn)) pn.run()
     const od = objDrag.current
     if (od) {
       // Select object: a tap is an inside (or, with Alt / Shift / the minus toggle, outside) point; a drag is a box
@@ -770,19 +773,13 @@ export function RetouchOverlay(o: OverlayProps) {
       else if (!od.out) newArea({ x: bx ? (bx[0] + bx[2]) / 2 : od.x, y: bx ? (bx[1] + bx[3]) / 2 : od.y, r: 0.2, feather: 15, mask: { sens: 50, obj: next(prev) } })
       return
     }
-    if (tapOff.current === e.pointerId) {
+    if (tapOff.current?.id === e.pointerId) {
+      if (e.type !== 'pointercancel' && still(tapOff.current)) o.setSel(null)
       tapOff.current = null
-      o.setSel(null)
     }
-    if (pinch.current) {
-      if (pts.current.size < 2) {
-        pinch.current = null
-        setTip(null)
-        o.onActive?.(null)
-      }
-      box.current?.releasePointerCapture?.(e.pointerId)
-      return
-    }
+    pick.current?.()
+    pick.current = null
+    undo.current = null
     if (painting.current && (o.adding === 'paint' || o.adding === 'erase')) {
       const pts = painting.current.slice(0, 400)
       painting.current = null

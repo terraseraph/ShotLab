@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { touches } from './gesture'
 
 // ShotLab: touch gestures for the editor's photo on phones: two-finger pinch (zoom around the fingers) and pan, double-tap
 // to toggle Fit / 100%, and Snapseed-style swipes with an adjustment open (left / right = value, up / down = parameter).
@@ -74,9 +75,51 @@ export function useTouchGestures(opts: Opts) {
     setHud(null)
   }
   const centre = (): { x: number; y: number; d: number } => {
-    const [a, b] = [...pts.current.values()]
+    // (every finger, wherever it landed: a finger on the dial or strip holds its own pointer)
+    const [a, b] = touches.fingers()
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }
   }
+
+  /** A second finger anywhere cancels what one finger started (a value swipe goes back to where it began) and pinch / pan takes over. */
+  const startPinch = (): void => {
+    const r = o.current.stage()?.getBoundingClientRect()
+    const c = centre()
+    g.current = { k: 'pinch', d0: c.d, z0: o.current.zoom, cx0: c.x - (r ? r.left + r.width / 2 : 0), cy0: c.y - (r ? r.top + r.height / 2 : 0) }
+  }
+  useEffect(() => {
+    const move = (): void => {
+      const s = g.current
+      if (s?.k !== 'pinch') return
+      const r = o.current.stage()?.getBoundingClientRect()
+      if (!r || touches.fingers().length < 2) return
+      const c = centre()
+      const px = c.x - (r.left + r.width / 2), py = c.y - (r.top + r.height / 2)
+      // (clampZoom has the last word: the new phone editor goes below fit)
+      const s1 = Math.min(8, Math.max(0.5, (s.z0.s * c.d) / s.d0)), k = s1 / s.z0.s
+      // The image point that was under the fingers' centre stays under it.
+      o.current.setZoom(o.current.clampZoom({ s: s1, x: px - (s.cx0 - s.z0.x) * k, y: py - (s.cy0 - s.z0.y) * k }, true))
+    }
+    window.addEventListener('pointermove', move, true)
+    const offPair = touches.onPair(() => {
+      if (!o.current.enabled) return
+      clearTimeout(tapTimer.current)
+      last.current = null
+      const s = g.current, sp = o.current.swipe()
+      if (s?.k === 'val') sp?.params.find((x) => x.key === s.key)?.onChange(s.base)
+      if (s?.k === 'sel' && sp && sp.sel !== s.keys[s.idx]) sp.setSel(s.keys[s.idx])
+      fade()
+      startPinch()
+      setGhost(true)
+      o.current.onGrab?.()
+    })
+    const offEnd = touches.onPairEnd(() => {
+      if (g.current?.k !== 'pinch') return
+      g.current = { k: 'none' }
+      endPinch()
+    })
+    return () => (window.removeEventListener('pointermove', move, true), offPair(), offEnd())
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   /** True when the gesture layer consumed the event (the caller skips its own handling). */
   const down = (e: React.PointerEvent): boolean => {
@@ -87,15 +130,7 @@ export function useTouchGestures(opts: Opts) {
       g.current = null
     }
     pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (pts.current.size >= 2) {
-      const r = o.current.stage()?.getBoundingClientRect()
-      const c = centre()
-      g.current = { k: 'pinch', d0: c.d, z0: o.current.zoom, cx0: c.x - (r ? r.left + r.width / 2 : 0), cy0: c.y - (r ? r.top + r.height / 2 : 0) }
-      fade()
-      setGhost(true)
-      o.current.onGrab?.()
-      return true
-    }
+    if (touches.active()) return true // (the pair handler above has already made it a pinch)
     g.current = { k: 'tap', x: e.clientX, y: e.clientY, t: performance.now(), moved: false, swipe: o.current.swipe() }
     return false
   }
@@ -106,18 +141,7 @@ export function useTouchGestures(opts: Opts) {
     const s = g.current
     if (!s) return false
     if (s.k === 'none') return true
-    if (s.k === 'pinch') {
-      if (pts.current.size < 2) return true
-      const r = o.current.stage()?.getBoundingClientRect()
-      if (!r) return true
-      const c = centre()
-      const px = c.x - (r.left + r.width / 2), py = c.y - (r.top + r.height / 2)
-      // (clampZoom has the last word: the new phone editor goes below fit)
-      const s1 = Math.min(8, Math.max(0.5, (s.z0.s * c.d) / s.d0)), k = s1 / s.z0.s
-      // The image point that was under the fingers' centre stays under it.
-      o.current.setZoom(o.current.clampZoom({ s: s1, x: px - (s.cx0 - s.z0.x) * k, y: py - (s.cy0 - s.z0.y) * k }, true))
-      return true
-    }
+    if (s.k === 'pinch') return true // (zoomed by the window-level listener above)
     if (s.k === 'pan') {
       o.current.setZoom(o.current.clampZoom({ ...s.z0, x: s.z0.x + e.clientX - s.x, y: s.z0.y + e.clientY - s.y }, true))
       return true
@@ -184,10 +208,6 @@ export function useTouchGestures(opts: Opts) {
     pts.current.delete(e.pointerId)
     const s = g.current
     if (pts.current.size === 0) g.current = null
-    else if (s?.k === 'pinch') {
-      g.current = { k: 'none' }
-      endPinch()
-    }
     if (!s) return false
     if (s.k === 'pan') {
       endPinch()
