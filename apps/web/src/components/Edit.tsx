@@ -3306,12 +3306,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     ) : imGroup === 'crop' && !atRoot && work ? (
       <CropRow w={work.width} h={work.height} recipe={recipe} update={update} />
     ) : undefined
-  const cyclePos = (): void => {
-    const n: SliderPos = imPos === 'center' ? 'right' : imPos === 'right' ? 'left' : 'center'
-    setImPosState(n)
-    store.set(SLIDER_POS_KEY, n)
-    toast(n === 'center' ? 'Slider across the bottom' : `Slider in the ${n} corner`)
-  }
   // ---- the stacked menu (new phone editor, whole-photo mode): EDIT root > Adjust (tabs) / Retouch / Crop > Perspective / Lens
   const goRoot = (): void => (setShow(null), setAdjSub(null), setAreaMode(false), setAdding(null), setSel(null), setImRoot(true))
   const goAdjust = (tab: SliderGroup = adjTab): void => (setShow(null), setAdjSub(null), setImRoot(false), setImGroup(tab))
@@ -3792,7 +3786,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       noRead={ov ? !xCur : atRoot || (areaMode && !pFinal)}
       hint={imGroup === 'retouch' && !areaMode && (sel || adding) ? imLocal.hint : undefined}
       pos={imPos}
-      onPos={cyclePos}
       onSlide={setImSliding}
       holdDesc={touch.hud?.mode === 'sel'}
       swiping={touch.hud?.mode === 'val'}

@@ -237,7 +237,6 @@
 .mstack .sg-est svg { height: 44px; }
 .imb-gr.center { left: 50%; transform: translateX(-50%); }
 .imb-read { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 10px; }
-.imb-pos { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.05); flex: none; margin-right: auto; }
 .imb-read .l { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
 .imb-read .v { font-family: var(--mono); font-size: 21px; color: var(--text); min-width: 56px; text-align: center; padding: 2px 8px; border-radius: 9px; background: rgba(255, 255, 255, 0.05); font-variant-numeric: tabular-nums; }
 .imb-read .v.chg { color: var(--accent); }
@@ -559,7 +558,7 @@
 .imc-read > * { pointer-events: auto; }
 .imc-read .imc-ic { display: flex; gap: 4px; }
 .imc-read.left .imc-ic { flex-direction: row-reverse; }
-.imc-read .imb-pos, .imc-read .imb-eye { width: 28px; height: 28px; margin: 0; position: relative; }
+.imc-read .imb-eye { width: 28px; height: 28px; margin: 0; position: relative; }
 .imc-read .l { display: inline-flex; align-items: center; gap: 4px; max-width: 86px; overflow: hidden; font-size: 11px; color: var(--muted); white-space: nowrap; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
 .imc-read .v { font-family: var(--mono); font-size: 19px; line-height: 1.15; padding: 0 4px; border-radius: 8px; background: none; color: var(--text); border: 0; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9); }
 .imc-read .v.chg { color: var(--accent); }

@@ -423,7 +423,8 @@ At **360×740 to 390×844**, from top to bottom (the stacked menu, `docs/PLAN-me
   - Tapping more than 30 px from the knob jumps the value there.
   - Dragging more than 44 px off the arc gives fine mode (×0.12).
 - **Arc slider** `.ims-arc` (position center): a strip about 70 px tall across the bottom, with a readout row
-  `.imb-read` and `[aria-label="Move the slider"]`.
+  `.imb-read` (only while a value is picked or there's a hint; the side is set in ⋯ › View › Dial side, there's no
+  on-screen "Move the slider" button any more).
   - Tapping more than 26 px from the knob jumps the value there.
   - Dragging is relative: the full range is the track width.
   - Lifting the finger more than 44 px above the track gives fine mode (×0.12).

@@ -587,13 +587,12 @@ function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ p, top, pos, onPos, onSlide, hint, stack, graph, noRead = false, holdDesc = false, swiping = false }: {
+export function ImBottom({ p, top, pos, onSlide, hint, stack, graph, noRead = false, holdDesc = false, swiping = false }: {
   /** The chosen setting (slider groups). */
   p: DialParam | null
   /** Retouch: its tools and actions, above the readout and slider. */
   top?: ReactNode
   pos: SliderPos
-  onPos: () => void
   onSlide: (on: boolean) => void
   hint?: string
   /** A swipe on the photo is changing the value (the corner slider's readout follows the knob meanwhile). */
@@ -657,10 +656,7 @@ export function ImBottom({ p, top, pos, onPos, onSlide, hint, stack, graph, noRe
       {(
         <>
           {top}
-          {!(p && pos !== 'center') && !noRead && <div className="imb-read">
-            <button className="imb-pos" onClick={onPos} aria-label="Move the slider" title="Slider: across the bottom, or in the right or left corner">
-              <Svg d="M7 16l-4-4 4-4M17 8l4 4-4 4M3 12h18" size={16} />
-            </button>
+          {(p ? pos === 'center' : !!hint) && !noRead && <div className="imb-read">
             {p ? (
               <>
                 <motion.span key={p.key} className="l" initial={{ opacity: 0, transform: 'translateY(4px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.18, ease: 'easeOut' }}>
