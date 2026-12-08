@@ -1,5 +1,5 @@
 // ShotLab: Detail > AI Denoise. A model runs on this device (WebGPU, else the CPU), once per photo, cached: RawNIND UtNet2 for
-// Bayer RAWs, SCUNet for everything else. Amount blends it with the plain develop. Each model is downloaded on first use, after asking.
+// Bayer RAWs, NAFNet for everything else. Amount blends it with the plain develop. Each model is downloaded on first use, after asking.
 import { useEffect, useState } from 'react'
 import type { Recipe } from '@shared/grade'
 import { Slider } from './Slider'
@@ -197,9 +197,9 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
   const fastAmount = recipe.denoise?.fast ?? 0
   const fastOn = !on && fastAmount > 0
   const state = on && supported ? ai.stateOf(aiKey(shotId)) : null
-  const scunet = which === 'scunet'
-  const fullState = on && scunet ? ai.slotState(ai.fullSlot(aiKey(shotId))) : idle
-  const regionState = on && scunet ? ai.slotState(ai.regionSlot(aiKey(shotId))) : idle
+  const nafnet = which === 'nafnet'
+  const fullState = on && nafnet ? ai.slotState(ai.fullSlot(aiKey(shotId))) : idle
+  const regionState = on && nafnet ? ai.slotState(ai.regionSlot(aiKey(shotId))) : idle
   const tooBig = !!fit && !fit.fits && !(supported && ai.isAllowed(aiKey(shotId)))
   const mb = (b: number): string => `${Math.round(b / 1e6).toLocaleString()} MB`
 
@@ -245,7 +245,7 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
       {(asking || (compact && !model.cached && supported !== false && !fastOn)) && !on && (
         <div className="ad-ask">
           <p>
-            {compact ? 'One-time download of the model' : `Downloads the ${info.label} model once`} ({Math.round(info.bytes / 1e6)} MB, from Hugging Face, {info.licence}). It runs on this device; your photos aren't uploaded.
+            {compact ? 'One-time download of the model' : `Downloads the ${info.label} model once`} ({Math.round(info.bytes / 1e6)} MB, from {info.host}, {info.licence}). It runs on this device; your photos aren't uploaded.
             {!model.webgpu && ' This browser has no WebGPU, so it would run on the CPU and take minutes per photo.'}
           </p>
           <div className="ad-row">
@@ -274,7 +274,7 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
       {on && (
         <>
           <Slider label="Amount" value={amount} min={1} max={100} reset={50} onChange={(v) => update((r) => ({ ...r, denoise: { ...r.denoise, ai: Math.max(1, v) } }))} />
-          {scunet ? (
+          {nafnet ? (
             <p className={`ad-note ${state?.phase === 'error' ? 'bad' : ''}`}>
               {aiStatus(state ?? idle, fullState, regionState)}{' '}
               {(fullState.phase === 'running' || fullState.phase === 'queued') && (

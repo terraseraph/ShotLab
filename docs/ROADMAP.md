@@ -108,24 +108,19 @@ Open for AI Denoise:
       no "Clear AI cache" button yet (`clearAiCache()` is ready)
 - [ ] CPU (no WebGPU) path untested; expect minutes per photo
 - [x] Bayer only for RawNIND; everything else goes to the photo model below (X-Trans, small RAWs and linear DNGs included)
-- [x] **AI Denoise for non-RAW photos (and RAWs RawNIND can't take):** second model **SCUNet `color_real_psnr`** (blind real-world
-      colour denoising; Kai Zhang et al., Apache-2.0 from cszn/SCUNet; ONNX export by Heliosoph, weights unchanged), `lab/ai/model.ts`
-      pinned to a Hugging Face commit with SHA-256 per file: graph 3.8 MB + external weights 73.1 MB = **77 MB**, downloaded only after the
-      consent card (size, licence, credit). The ONNX repo's README and metadata say Apache-2.0 but its `LICENSE.txt` is the MIT text
-      from Kai Zhang's other repos; ShotLab credits it as Apache-2.0 per upstream. Loads in onnxruntime-web with
-      `externalData: [{ path, data }]`. Used for JPEG / PNG / WebP / HEIC and for RAWs where the Bayer test fails
-      (`lab/ai/plan.ts aiModelFor`). Input is the decoded picture: sRGB-encoded, clamped to 0..1 (a RAW's Rec.2020 + headroom
-      develop is converted first); what the clamp removes (highlights above 1, colour outside sRGB) is added back to the denoised
-      pixel, so highlights keep the original's values. Tiles are 512 px with 64 px overlap (all sizes multiples of 8, edge pixels
-      repeated to pad, seams feathered across the overlap), WebGPU first, wasm fallback, through the shared `exclusive()` queue; the
-      result (16-bit linear, headroom as the plain develop) is cached in OPFS under the file + `~scunet<format>` and counted by
-      Cache size / Clear AI cache. Detail tab: one "AI Denoise" switch, a note ("Photo model (SCUNet)" / "RAW model (RawNIND)"),
-      Amount blends original and denoised like the RAW path. Full-detail zoom and export blend the same result.
-      SCUNet was trained on synthetic noise (Gaussian + JPEG + resampling), not camera noise: it can smooth real fine texture
-- [x] **Photo model, fast preview:** SCUNet runs on the working image shrunk to 2048 (`decode.startPreview`; cached under `key@2048`), not the 20 MP photo: DSC_2664 (ISO 12800 JPEG, 5568x3712, RTX, WebGPU) 55 s at 3072 -> **22 s** at 2048 (15 tiles).
-      The full-size run (117 tiles, **~155 s**) starts only on export (state `key:full`, "Denoising for export… n/117", Cancel); a zoomed region denoises only the 384 px blocks it
-      touches plus 64 px of context (`ai.denoiseRegion`, cached: 1000x700 view **~17 s**, a 300 px pan **~5 s**, revisit ~1 s; more than 16 blocks keeps the preview). Grain (mean abs
-      neighbour diff) of the preview's AI result 0.67 vs the full result shrunk to the same size 0.73: the preview is a little cleaner. RawNIND keeps its one full-size run
+- [x] **AI Denoise for non-RAW photos (and RAWs RawNIND can't take):** second model **NAFNet width32, SIDD** (real smartphone noise;
+      Chen et al., Megvii Research, ECCV 2022, MIT; weights unchanged, ONNX fp32 opset 17, fixed 1x3x512x512 input `image`, output
+      `denoised`, sRGB 0..1). Replaced SCUNet (synthetic-noise training; its code and credits are removed). One self-contained 117 MB file
+      in ShotLab's public S3 bucket (`NAFNET_URL` in `lab/ai/model.ts`, SHA-256 checked; optional override `?model=<url>` or
+      localStorage `shotlab.model.nafnet`, no required setting), downloaded only after the consent card (size, MIT, credit). Used for
+      JPEG / PNG / WebP / HEIC and RAWs where the Bayer test fails (`lab/ai/plan.ts aiModelFor`). Input is the decoded picture:
+      sRGB-encoded, clamped to 0..1 (a RAW's Rec.2020 + headroom develop is converted first); what the clamp removes is added back to
+      the denoised pixel. Tiles are exactly 512 px with 64 px overlap (a side shorter than 512 is mirrored out to it, `reflect`; seams
+      feathered across the overlap), WebGPU first, wasm fallback; the result (16-bit linear) is cached in OPFS under the file +
+      `~nafnet<format>`, so old SCUNet results are never reused. Detail tab: "Photo model (NAFNet)" note, Amount blends original and denoised.
+- [x] **Photo model, fast preview:** NAFNet runs on the working image shrunk to 2048 (`decode.startPreview`; cached under `key@2048`): DSC_2664 (ISO 12800 JPEG, 5568x3712, RTX, WebGPU)
+      model download ~10 s, then preview (15 tiles) **~4 s**; full-size run on export (117 tiles) **~14 s** (SCUNet: ~155 s); zoomed region at ~500% (blocks of 384 px,
+      `ai.denoiseRegion`, more than 16 blocks keeps the preview) **~21 s**. At Amount 50 the grain drops visibly but stays faintly; Fast 50 is far blurrier. RawNIND keeps its one full-size run
 - [x] Run on a real phone (RAW photos; Terra confirmed 2026-12-07)
 - [ ] Check more photos and cameras for artifacts (a faint vertical texture showed in one dark crop in the spike)
 

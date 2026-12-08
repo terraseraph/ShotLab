@@ -825,10 +825,10 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 
 ### AI Denoise (`components/edit/AiDenoise.tsx`)
 - Works on every photo (not video). Two models: **Bayer RAWs** use RawNIND (about 31 MB); **JPEG, PNG, WebP, HEIC and RAWs RawNIND
-  can't take (X-Trans, small RAWs, linear DNG)** use SCUNet (about 77 MB, Apache-2.0). A one-line note `.ad-model` under the title
-  says which one the open photo uses: "Photo model (SCUNet)" or "RAW model (RawNIND)".
-- On first use of a model it asks first ("Downloads the SCUNet model once (77 MB, from Hugging Face, Apache-2.0)", credit line
-  below) and downloads from Hugging Face. It runs on WebGPU, else on the CPU, which takes minutes.
+  can't take (X-Trans, small RAWs, linear DNG)** use NAFNet (SIDD width32, about 117 MB, MIT). A one-line note `.ad-model` under the title
+  says which one the open photo uses: "Photo model (NAFNet)" or "RAW model (RawNIND)".
+- On first use of a model it asks first ("Downloads the NAFNet model once (117 MB, from ShotLab, MIT)", credit line
+  below) and downloads only after the tap (it is big). It runs on WebGPU, else on the CPU, which takes minutes.
 - **Desktop:**
   - Detail sheet: switch `input[role=switch][aria-label="AI Denoise"]`. Turning it on the first time asks
     "Download and turn on" / "Cancel".

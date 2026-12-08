@@ -30,7 +30,7 @@ export function aiMemoryNeeded(w: number, h: number): number {
 }
 
 /**
- * Peak memory of AI Denoise's photo model (SCUNet) for a picture of `w` x `h`: the full-size decode (6 B/px), the copy handed to
+ * Peak memory of AI Denoise's photo model (NAFNet) for a picture of `w` x `h`: the full-size decode (6 B/px), the copy handed to
  * the worker (6), the result (6) and the copy kept by the page (6), plus the model weights and runtime.
  */
 export function photoMemoryNeeded(w: number, h: number): number {

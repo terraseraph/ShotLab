@@ -1,34 +1,36 @@
 import { describe, expect, it } from 'vitest'
-import { aiModelFor, blocksFor, feather, inputOf, OVERLAP, pad8, tileStarts, TILE, unionOf } from './plan'
+import { aiModelFor, blocksFor, feather, inputOf, OVERLAP, reflect, tileStarts, TILE, unionOf } from './plan'
 
 describe('model choice', () => {
-  it('Bayer RAWs use RawNIND, every other picture SCUNet, video nothing', () => {
+  it('Bayer RAWs use RawNIND, every other picture NAFNet, video nothing', () => {
     expect(aiModelFor('raw', 'bayer')).toBe('rawnind')
-    for (const cfa of ['xtrans', 'other', null] as const) expect(aiModelFor('raw', cfa)).toBe('scunet')
-    expect(aiModelFor('image')).toBe('scunet')
+    for (const cfa of ['xtrans', 'other', null] as const) expect(aiModelFor('raw', cfa)).toBe('nafnet')
+    expect(aiModelFor('image')).toBe('nafnet')
     expect(aiModelFor('video')).toBeNull()
   })
 })
 
-describe('SCUNet tile layout', () => {
-  it('rounds sides up to a multiple of 8', () => {
-    expect([pad8(1), pad8(8), pad8(4001), pad8(6000)]).toEqual([8, 8, 4008, 6000])
-  })
-  it('tiles are full size, multiples of 8, cover the side, overlap by at least the overlap, and end at the edge', () => {
-    for (const len of [8, 64, 504, 512, 520, 960, 1024, 4008, 6000]) {
+describe('NAFNet tile layout (fixed 512 input)', () => {
+  it('tiles are always 512, cover the side, overlap by at least the overlap, and end at the edge', () => {
+    for (const side of [1, 100, 511, 512, 513, 520, 961, 1024, 4001, 6000]) {
+      const len = Math.max(side, TILE) // what the worker passes: a short side is mirrored out to 512
       const { starts, size } = tileStarts(len)
-      expect(size % 8).toBe(0)
-      expect(size).toBe(Math.min(TILE, len))
+      expect(size).toBe(TILE)
       expect(starts[0]).toBe(0)
       expect(starts.at(-1)! + size).toBe(len)
       starts.forEach((s, i) => {
-        expect(s % 8).toBe(0)
         if (i) {
           expect(s).toBeGreaterThan(starts[i - 1]!)
-          expect(starts[i - 1]! + size - s).toBeGreaterThanOrEqual(Math.min(OVERLAP, size))
+          expect(starts[i - 1]! + size - s).toBeGreaterThanOrEqual(OVERLAP)
         }
       })
     }
+  })
+  it('reflection padding mirrors about the edge pixels and stays inside the photo', () => {
+    expect([0, 1, 4, 5, 6, 8, 9, 10].map((i) => reflect(i, 5))).toEqual([0, 1, 4, 3, 2, 0, 1, 2])
+    expect([-1, -2, -4, -5].map((i) => reflect(i, 5))).toEqual([1, 2, 4, 3])
+    expect(reflect(7, 1)).toBe(0)
+    for (let i = -600; i < 1200; i += 7) expect(reflect(i, 100)).toBeGreaterThanOrEqual(0), expect(reflect(i, 100)).toBeLessThan(100)
   })
   it('a short side is one tile; a long one needs more', () => {
     expect(tileStarts(512).starts).toEqual([0])

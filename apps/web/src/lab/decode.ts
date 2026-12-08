@@ -4,7 +4,7 @@ import { entry, fileKey, source } from './library'
 import { rawDevelop, rawInfo } from './raw/raw'
 import * as ai from './ai/ai'
 import { aiModelFor } from './ai/plan'
-import { SCUNET, type AiModelId } from './ai/model'
+import { NAFNET, type AiModelId } from './ai/model'
 import { heicToJpeg, isHeic } from './heic'
 import { aiMemoryNeeded, memoryBudget, photoMemoryNeeded, setSlowFull, workEdge } from './device'
 
@@ -270,7 +270,7 @@ export async function aiModelOf(id: number): Promise<AiModelId | null> {
   return m
 }
 
-/** Whether AI Denoise can run on this photo (Bayer RAWs: RawNIND; JPEG, PNG, WebP, HEIC and other RAWs: SCUNet). */
+/** Whether AI Denoise can run on this photo (Bayer RAWs: RawNIND; JPEG, PNG, WebP, HEIC and other RAWs: NAFNet). */
 export async function aiSupported(id: number): Promise<boolean> {
   return (await aiModelOf(id)) !== null
 }
@@ -280,28 +280,28 @@ export async function aiFits(id: number): Promise<{ fits: boolean; needed: numbe
   const src = source()
   const { photo } = entry(id)
   const size = photo.kind === 'raw' ? await rawInfo(fileKey(src, photo), await src.read(photo)) : await (await import('./detail')).fullSizeOf(id, await workingImage(id)).then((s) => ({ width: s.w, height: s.h }))
-  const needed = (await aiModelOf(id)) === 'scunet' ? photoMemoryNeeded(size.width, size.height) : aiMemoryNeeded(size.width, size.height), budget = memoryBudget()
+  const needed = (await aiModelOf(id)) === 'nafnet' ? photoMemoryNeeded(size.width, size.height) : aiMemoryNeeded(size.width, size.height), budget = memoryBudget()
   return { fits: needed <= budget, needed, budget }
 }
 
 /** The key results, state and the OPFS cache are filed under: the file, plus the model when it isn't RawNIND (call aiModelOf first). */
 export function aiKey(id: number): string {
   const fk = fileKey(source(), entry(id).photo)
-  return models.get(fk) === 'scunet' ? `${fk}~scunet${SCUNET.format}` : fk
+  return models.get(fk) === 'nafnet' ? `${fk}~nafnet${NAFNET.format}` : fk
 }
 
 /** Starts AI Denoise for a photo (a no-op if its result exists or is coming): RAWs go to the model as files, other pictures as the full-size decode. */
 function startAi(id: number, headroom: number, plain?: Linear16): Promise<Linear16> {
-  const key = aiKey(id), scunet = models.get(fileKey(source(), entry(id).photo)) === 'scunet'
+  const key = aiKey(id), nafnet = models.get(fileKey(source(), entry(id).photo)) === 'nafnet'
   return source().read(entry(id).photo).then((f) =>
-    ai.denoise(key, f, headroom, scunet
+    ai.denoise(key, f, headroom, nafnet
       ? () => (plain ? Promise.resolve({ ...plain, data: plain.data.slice() }) : decodeLinear(id, Infinity, undefined, headroom))
-      : undefined, scunet ? ai.fullSlot(key) : key)
+      : undefined, nafnet ? ai.fullSlot(key) : key)
   )
 }
 
 /**
- * The photo model's result at working size (SCUNet sees the working image, not the 20 MP photo: seconds, not minutes). Kept under
+ * The photo model's result at working size (NAFNet sees the working image, not the 20 MP photo: seconds, not minutes). Kept under
  * its own key, which holds the size; the state is shown under the photo's key. RawNIND keeps its one full-size run (see aiWorkingImage).
  */
 function startPreview(id: number, plain: Linear16): Promise<Linear16> {
@@ -327,7 +327,7 @@ export async function aiWorkingImage(id: number, amount: number, start = true): 
   if (!model) return null
   // keyed by size too: the plain image can be the quick one or the upgraded one, and blend needs equal sizes
   const key = aiKey(id), h = plain.headroom ?? 1, edge = Math.max(plain.width, plain.height), wk = `${hk(key, h)}@${edge}`
-  if (model === 'scunet') {
+  if (model === 'nafnet') {
     const hit = ai.resultOf(previewKey(key, plain), h)
     if (!hit) {
       if (start) void startPreview(id, plain).catch(() => undefined)

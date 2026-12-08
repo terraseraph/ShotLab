@@ -109,9 +109,9 @@ const parts = [
   'By Zigeng Chen et al. (NUS). Licensed under Apache-2.0: https://github.com/czg1225/SlimSAM/blob/master/LICENSE',
   'Source: https://huggingface.co/Xenova/slimsam-77-uniform (ONNX export by Xenova). Paper: arXiv:2312.05284.',
   rule,
-  "SCUNet color_real_psnr model, used by AI Denoise on JPEG, PNG, WebP, HEIC and RAWs RawNIND can't take. Downloaded on first use, not bundled.",
-  'By Kai Zhang, Yawei Li, Jingyun Liang, Jiezhang Cao, Yulun Zhang, Hao Tang, Deng-Ping Fan, Radu Timofte, Luc Van Gool. Licensed under Apache-2.0: https://github.com/cszn/SCUNet/blob/main/LICENSE',
-  'Source: https://github.com/cszn/SCUNet (ONNX export by Heliosoph: https://huggingface.co/Heliosoph/scunet-onnx). Paper: "Practical Blind Image Denoising via Swin-Conv-UNet and Data Synthesis", arXiv:2203.13278.'
+  "NAFNet width32 SIDD model, used by AI Denoise on JPEG, PNG, WebP, HEIC and RAWs RawNIND can't take. Downloaded on first use, not bundled.",
+  'By Liangyu Chen, Xiaojie Chu, Xiangyu Zhang, Jian Sun (Megvii Research). Licensed under MIT: https://github.com/megvii-research/NAFNet/blob/main/LICENSE',
+  'Source: https://github.com/megvii-research/NAFNet (ONNX export of the unchanged SIDD width32 weights, hosted by ShotLab). Paper: "Simple Baselines for Image Restoration", ECCV 2022, arXiv:2204.04676.'
 ]
 for (const p of [...crates.values()].sort((a, b) => a.name.localeCompare(b.name))) {
   if (p.name === 'shotlab-raw') continue

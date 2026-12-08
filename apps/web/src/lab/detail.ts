@@ -151,7 +151,7 @@ async function withAi(id: number, img: Linear16, rect: Rect, recipe: Recipe, hea
   if (full) {
     const cx = Math.min(full.width - 1, rect.x), cy = Math.min(full.height - 1, rect.y)
     part = crop(full, cx, cy, Math.min(rect.w, full.width - cx), Math.min(rect.h, full.height - cy))
-  } else if (model === 'scunet') {
+  } else if (model === 'nafnet') {
     // No full-size result: denoise only the blocks this region touches (cached, so panning and zooming back are free). A region
     // of more blocks than that keeps the working-size preview (null), which already shows the denoised picture at that scale.
     const want = blocksFor(rect, size.w, size.h)

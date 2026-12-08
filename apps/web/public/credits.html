@@ -27,12 +27,12 @@ together with the Rust crates they use (MIT, Apache-2.0, BSD-3-Clause and Zlib l
 <em>Joint Denoising, Demosaicing, and Compression</em> (<a href="https://arxiv.org/abs/2501.08924">arXiv:2501.08924</a>).
 Converted to ONNX (weights unchanged) and mirrored by RAWmakase; downloaded on first use, not bundled. Its tiling and
 assembly follow RAWmakase's AI Denoise.</p>
-<p><strong>SCUNet</strong> (<code>color_real_psnr</code>, blind real-world colour denoising), used by AI Denoise on JPEG, PNG, WebP, HEIC
-and the RAWs RawNIND can't take, by Kai Zhang, Yawei Li, Jingyun Liang, Jiezhang Cao, Yulun Zhang, Hao Tang, Deng-Ping Fan,
-Radu Timofte and Luc Van Gool, licensed under <a href="https://github.com/cszn/SCUNet/blob/main/LICENSE">Apache-2.0</a>. Source:
-<a href="https://github.com/cszn/SCUNet">cszn/SCUNet</a>. Paper: <em>Practical Blind Image Denoising via Swin-Conv-UNet and Data
-Synthesis</em> (<a href="https://arxiv.org/abs/2203.13278">arXiv:2203.13278</a>). ONNX export (weights unchanged) by
-<a href="https://huggingface.co/Heliosoph/scunet-onnx">Heliosoph</a> on Hugging Face; downloaded on first use, not bundled.</p>
+<p><strong>NAFNet</strong> (width 32, trained on SIDD: real smartphone noise), used by AI Denoise on JPEG, PNG, WebP, HEIC
+and the RAWs RawNIND can't take, by Liangyu Chen, Xiaojie Chu, Xiangyu Zhang and Jian Sun (Megvii Research), licensed under
+<a href="https://github.com/megvii-research/NAFNet/blob/main/LICENSE">MIT</a>. Source:
+<a href="https://github.com/megvii-research/NAFNet">megvii-research/NAFNet</a>. Paper: <em>Simple Baselines for Image Restoration</em>
+(ECCV 2022, <a href="https://arxiv.org/abs/2204.04676">arXiv:2204.04676</a>). Exported to ONNX (weights unchanged) for ShotLab and
+hosted by ShotLab; downloaded on first use, not bundled.</p>
 <p>The models run with <a href="https://onnxruntime.ai">ONNX Runtime Web</a> (MIT, Microsoft).</p>
 
 <h2>Select object</h2>

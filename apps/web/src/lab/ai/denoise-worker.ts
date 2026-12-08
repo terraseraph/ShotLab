@@ -1,21 +1,23 @@
 /// <reference lib="webworker" />
 // AI Denoise, off the main thread, through ONNX Runtime Web (WebGPU, else WebAssembly on the CPU). Two models:
 //  - RawNIND UtNet2 (Bayer RAWs), tiled and assembled by native/shotlab-raw (packing, gain fit, shadow and highlight handling: see its ai.rs);
-//  - SCUNet (every other picture), tiled here on an already decoded image.
+//  - NAFNet (every other picture), tiled here on an already decoded image.
 import * as ort from 'onnxruntime-web/webgpu'
 import { sha256hex } from '../sha256'
 // ONNX Runtime Web 1.31's WebGPU bundle pairs with the asyncify build (not jsep, as older releases did).
 import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'
-import { MODEL, SCUNET, type AiModelId } from './model'
-import { feather, pad8, tileStarts, TILE as STILE, OVERLAP as SOVERLAP } from './plan'
+import { MODEL, NAFNET, NAFNET_URL, type AiModelId } from './model'
+import { feather, reflect, tileStarts, TILE as STILE, OVERLAP as SOVERLAP } from './plan'
 
 export type AiRequest =
+  /** The page's model URL override (workers can't read it themselves). */
+  | { id: number; op: 'config'; nafnetUrl: string }
   | { id: number; op: 'status'; model?: AiModelId }
   | { id: number; op: 'download'; model?: AiModelId }
   /** Stops request `target` at its next tile (it answers with an error). */
   | { id: number; op: 'cancel'; target: number }
   | { id: number; op: 'run'; key: string; file: Blob; headroom?: boolean }
-  /** SCUNet on a decoded picture: linear 16-bit RGB (65535 = `headroom`; Rec.2020 when headroom > 1, else sRGB). The buffer is handed over. */
+  /** NAFNet on a decoded picture: linear 16-bit RGB (65535 = `headroom`; Rec.2020 when headroom > 1, else sRGB). The buffer is handed over. */
   | { id: number; op: 'runImage'; key: string; width: number; height: number; data: ArrayBuffer; headroom: number }
 
 export type AiMessage =
@@ -93,14 +95,11 @@ let memModel: Uint8Array | null = null
 const model = async (id: number): Promise<Uint8Array> =>
   (memModel ??= await fetchFile(MODEL, (got) => post({ id, kind: 'progress', stage: 'download', done: got, total: MODEL.bytes })))
 
-let memScunet: { graph: Uint8Array; data: Uint8Array } | null = null
-async function scunetFiles(id: number): Promise<{ graph: Uint8Array; data: Uint8Array }> {
-  if (memScunet) return memScunet
-  const total = SCUNET.graph.bytes + SCUNET.data.bytes
-  const graph = await fetchFile(SCUNET.graph, (got) => post({ id, kind: 'progress', stage: 'download', done: got, total }))
-  const data = await fetchFile(SCUNET.data, (got) => post({ id, kind: 'progress', stage: 'download', done: SCUNET.graph.bytes + got, total }))
-  return (memScunet = { graph, data })
-}
+let nafnetUrl = NAFNET_URL
+const nafnetFile = (): ModelFile => ({ url: nafnetUrl, sha256: NAFNET.sha256, bytes: NAFNET.bytes })
+let memNafnet: Uint8Array | null = null
+const nafnetBytes = async (id: number): Promise<Uint8Array> =>
+  (memNafnet ??= await fetchFile(nafnetFile(), (got) => post({ id, kind: 'progress', stage: 'download', done: got, total: NAFNET.bytes })))
 
 interface Sess {
   s: ort.InferenceSession
@@ -109,14 +108,11 @@ interface Sess {
 const sessions: Partial<Record<AiModelId, Promise<Sess>>> = {}
 function getSession(id: number, which: AiModelId = 'rawnind'): Promise<Sess> {
   const p = (sessions[which] ??= (async () => {
-    const files = which === 'scunet' ? await scunetFiles(id) : null
-    const bytes = files ? files.graph : await model(id)
+    const bytes = which === 'nafnet' ? await nafnetBytes(id) : await model(id)
     const opts = (ep: string): ort.InferenceSession.SessionOptions => ({
       executionProviders: [ep],
       graphOptimizationLevel: 'all',
-      logSeverityLevel: 3,
-      // the SCUNet graph names its weights file; the session is given those bytes under that name
-      ...(files ? { externalData: [{ path: SCUNET.data.path, data: files.data }] } : {})
+      logSeverityLevel: 3
     })
     const webgpu = !!(navigator as Navigator & { gpu?: unknown }).gpu
     if (webgpu) {
@@ -204,7 +200,7 @@ async function run(id: number, file: Blob, headroom: boolean): Promise<void> {
   }
 }
 
-// ---- SCUNet on a decoded picture
+// ---- NAFNet on a decoded picture
 
 const srgbDecode = (v: number): number => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
 /** Linear 0..1 (to 16-bit resolution) -> sRGB encoded 0..1. */
@@ -224,18 +220,18 @@ function mul(m: number[], v: number[]): void {
 }
 
 /**
- * Denoise `width` x `height` linear RGB with SCUNet: 512 px tiles overlapping by 64, feathered. The model sees display sRGB
+ * Denoise `width` x `height` linear RGB with NAFNet: 512 px tiles overlapping by 64, feathered. The model sees display sRGB
  * (encoded, clamped to 0..1). What the clamp takes off (highlights above white when the image has headroom, colour outside
  * sRGB) is added back to the denoised pixel afterwards, so those keep the original's values (and its noise: they are only
  * the clipped part). The result is in the input's own space and scale.
  */
 async function runImage(id: number, width: number, height: number, buf: ArrayBuffer, headroom: number): Promise<void> {
   const t0 = performance.now()
-  const { s, backend } = await getSession(id, 'scunet')
+  const { s, backend } = await getSession(id, 'nafnet')
   const src = new Uint16Array(buf)
   const wide = headroom > 1, k = headroom / 65535
   const out = new Uint16Array(src.length)
-  const xs = tileStarts(pad8(width), STILE, SOVERLAP), ys = tileStarts(pad8(height), STILE, SOVERLAP)
+  const xs = tileStarts(Math.max(width, STILE), STILE, SOVERLAP), ys = tileStarts(Math.max(height, STILE), STILE, SOVERLAP)
   const tw = xs.size, th = ys.size, plane = tw * th
   const input = new Float32Array(3 * plane)
   const lin = [0, 0, 0]
@@ -252,9 +248,9 @@ async function runImage(id: number, width: number, height: number, buf: ArrayBuf
       stopIfCancelled(id)
       const x0 = xs.starts[txI]!, y0 = ys.starts[tyI]!
       for (let y = 0; y < th; y++) {
-        const row = Math.min(height - 1, y0 + y) * width // pixels past the edge repeat it (sizes are padded to multiples of 8)
+        const row = reflect(y0 + y, height) * width // the model takes exactly 512 x 512: a shorter side is filled by mirroring the photo
         for (let x = 0; x < tw; x++) {
-          load((row + Math.min(width - 1, x0 + x)) * 3)
+          load((row + reflect(x0 + x, width)) * 3)
           for (let c = 0; c < 3; c++) {
             const v = lin[c]!
             input[c * plane + y * tw + x] = ENCODE[Math.round((v < 0 ? 0 : v > 1 ? 1 : v) * 65535)]!
@@ -295,14 +291,18 @@ self.onmessage = async (e: MessageEvent<AiRequest>) => {
       cancelled.add(r.target)
       return
     }
+    if (r.op === 'config') {
+      nafnetUrl = r.nafnetUrl
+      return
+    }
     if (r.op === 'status') {
       const cached =
-        r.model === 'scunet'
-          ? !!memScunet || ((await has(SCUNET.graph)) && (await has(SCUNET.data)))
+        r.model === 'nafnet'
+          ? !!memNafnet || (await has(nafnetFile()))
           : !!memModel || (await has(MODEL))
       post({ id: r.id, kind: 'status', cached, webgpu: !!(navigator as Navigator & { gpu?: unknown }).gpu })
     } else if (r.op === 'download') {
-      await (r.model === 'scunet' ? scunetFiles(r.id) : model(r.id))
+      await (r.model === 'nafnet' ? nafnetBytes(r.id) : model(r.id))
       post({ id: r.id, kind: 'done' })
     } else if (r.op === 'runImage') {
       await runImage(r.id, r.width, r.height, r.data, r.headroom)

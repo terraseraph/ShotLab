@@ -2,7 +2,7 @@ import type { Linear16 } from '../decode'
 import type { AiMessage, AiRequest } from './denoise-worker'
 import { lowMemory } from '../device'
 import { getCached, putCached } from './cache' // ShotLab: OPFS persistence
-import type { AiModelId } from './model'
+import { nafnetUrl, type AiModelId } from './model'
 import { inputOf, unionOf, type Block, type Rect } from './plan'
 
 /**
@@ -37,6 +37,7 @@ function send(req: Req, on: (m: AiMessage) => void, transfer: Transferable[] = [
       handlers.clear()
       worker = null
     }
+    w.postMessage({ id: 0, op: 'config', nafnetUrl: nafnetUrl() } satisfies AiRequest)
     return w
   })()
   const id = nextId++
@@ -60,7 +61,7 @@ const emit = (): void => listeners.forEach((f) => f())
 const gpu = !!(navigator as Navigator & { gpu?: unknown }).gpu
 const models: Record<AiModelId, ModelState> = {
   rawnind: { cached: false, webgpu: gpu, downloading: null, error: null },
-  scunet: { cached: false, webgpu: gpu, downloading: null, error: null }
+  nafnet: { cached: false, webgpu: gpu, downloading: null, error: null }
 }
 const checked: Partial<Record<AiModelId, true>> = {}
 export function modelState(which: AiModelId = 'rawnind'): ModelState {
@@ -166,7 +167,7 @@ export function exclusive<T>(f: () => Promise<T>): Promise<T> {
 
 /**
  * The photo's AI Denoise at full size (linear sRGB, like a full-size develop): cached, else computed. `load` is given for the
- * photo model (SCUNet), which denoises the decoded picture instead of the file: it returns the full-size image to work on,
+ * photo model (NAFNet), which denoises the decoded picture instead of the file: it returns the full-size image to work on,
  * which is handed to the worker (so it must be one nobody else is still using).
  */
 export function denoise(key: string, file: Blob, headroom = 1, load?: () => Promise<Linear16>, slot = key): Promise<Linear16> {
@@ -178,7 +179,7 @@ export function denoise(key: string, file: Blob, headroom = 1, load?: () => Prom
   emit()
   const ac = new AbortController()
   controllers.set(slot, ac)
-  const which: AiModelId = load ? 'scunet' : 'rawnind'
+  const which: AiModelId = load ? 'nafnet' : 'rawnind'
   const job = async (): Promise<Linear16> => {
     if (ac.signal.aborted) {
       states.delete(slot)
@@ -240,7 +241,7 @@ export function denoise(key: string, file: Blob, headroom = 1, load?: () => Prom
   return p
 }
 
-// ---- zoomed regions: the blocks of a photo's full-size SCUNet result computed so far (a block is 384 px, see plan.ts), per photo
+// ---- zoomed regions: the blocks of a photo's full-size NAFNet result computed so far (a block is 384 px, see plan.ts), per photo
 
 interface Done extends Block {
   data: Uint16Array
