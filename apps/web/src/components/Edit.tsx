@@ -594,14 +594,19 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       glImage.current = null
     }
   }, [hasShot, glGen])
-  // The phone editor puts the photo at the top of the stage: the zoom layer takes the photo's aspect (--ar) and the zoom
-  // pivot stays at the stage's centre (--oy), so pinch and pan keep their maths.
+  // The phone editor centres the photo in the stage: the zoom layer takes the photo's aspect (--ar), sits --py down (a
+  // landscape photo is shorter than the stage; it glides as the menus grow) and the zoom pivot stays at the stage's
+  // centre (--oy, in the layer's own coordinates), so pinch and pan keep their maths.
   useEffect(() => {
     const c = canvas.current, st = stage.current
     if (!c || !st) return
     const set = (): void => {
+      const sh = st.clientHeight
+      const ph = c.width && c.height ? Math.min(sh, st.clientWidth / (c.width / c.height)) : sh
+      const py = Math.max(0, (sh - ph) / 2)
       if (c.width && c.height) st.style.setProperty('--ar', String(c.width / c.height))
-      st.style.setProperty('--oy', `${st.clientHeight / 2}px`)
+      st.style.setProperty('--py', `${py}px`)
+      st.style.setProperty('--oy', `${sh / 2 - py}px`)
     }
     set()
     const mo = new MutationObserver(set), ro = new ResizeObserver(set)

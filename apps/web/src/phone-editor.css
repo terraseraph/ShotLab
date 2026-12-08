@@ -957,8 +957,10 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .mlegend-col { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 2px 4px; font-size: 12.5px; color: var(--muted); }
 .mlegend-col > span { flex: 1 0 100%; }
 
-/* the photo sits at the top of the stage at every depth (the zoom layer takes the photo's aspect; --ar / --oy come from Edit) */
-.ed.mobile.im .edit-canvas:not(.cropping) .edit-zoom { height: auto; max-height: 100%; aspect-ratio: var(--ar, auto); align-self: start; transform-origin: 50% var(--oy, 50%); }
+/* the photo is centred in the stage (the zoom layer takes the photo's aspect; --ar / --py / --oy come from Edit); a
+   landscape photo glides up as a menu grows instead of jumping */
+.ed.mobile.im .edit-canvas:not(.cropping) .edit-zoom { height: auto; max-height: 100%; aspect-ratio: var(--ar, auto); align-self: start; margin-top: var(--py, 0px); transform-origin: 50% var(--oy, 50%); transition: margin-top 0.32s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@media (prefers-reduced-motion: reduce) { .ed.mobile.im .edit-canvas:not(.cropping) .edit-zoom { transition: none; } }
 
 /* Crop row (CropRow): a colour per button, the aspect chips carry a little frame of their ratio */
 .cr-ico { color: #3dd68c; }
