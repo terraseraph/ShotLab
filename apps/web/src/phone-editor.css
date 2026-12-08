@@ -224,6 +224,18 @@
 
 /* the bottom panel */
 .imb { position: relative; flex: none; z-index: 5; background: var(--bg); padding-bottom: env(safe-area-inset-bottom); }
+/* the value's graph, in the curve's corner (or above the centre slider) while the value is slid */
+.imb-gr { position: absolute; bottom: calc(100% + 6px); z-index: 7; padding: 4px; border-radius: 14px; background: rgba(10, 10, 12, 0.6); backdrop-filter: blur(6px); pointer-events: none; }
+.imb-gr.right { right: 8px; transform: scale(0.82); transform-origin: right bottom; } /* smaller, to sit inside the curve */
+.imb-gr.left { left: 8px; transform: scale(0.82); transform-origin: left bottom; }
+.imb-gr .mf-hist { width: 150px; margin: 0; }
+.imb-gr .tone-ring { margin: 0; padding: 4px; gap: 0; background: none; }
+.imb-gr .tone-ring > svg { width: 68px; height: 68px; }
+.imb-gr .tone-ring .ro { display: none; }
+.mf-hdr .mf-sw { width: auto; flex: none; }
+.mf-hdr .sg-hrw { flex: 1; min-width: 0; }
+.mstack .sg-est svg { height: 44px; }
+.imb-gr.center { left: 50%; transform: translateX(-50%); }
 .imb-read { display: flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 10px; }
 .imb-pos { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--muted); background: rgba(255, 255, 255, 0.05); flex: none; margin-right: auto; }
 .imb-read .l { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }

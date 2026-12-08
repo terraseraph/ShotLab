@@ -35,6 +35,11 @@ import { MobileAdjust, MobileLocal, localTool } from './edit/MobileTools'
 import { Stars } from './edit/Stars'
 import { FLARE_AT } from '@shared/grade'
 import { BandBars, CurveGraph, DetailPatch, FlareHandle, GradeWheel, MfChips, TempTint, ToneHist } from './edit/StackBits'
+import { PATCH_KEYS, paramGraph } from './edit/ParamGraph'
+import { CurveHistUnderlay, HueRangeRing, ToneFocusGraph, ToneRangeGraph } from './edit/graphs/tone-graphs'
+import { ExportEstimate } from './edit/graphs/scope-ExportEstimate'
+import { HeadroomMeter } from './edit/graphs/scope-HeadroomMeter'
+import type { ColourScopeHandle } from './edit/graphs/scope-ColourScope'
 import { MenuStack, StackTools, Chev, STACK_HUE, TOOL_HUE, type StackLevel, type StackTool } from './edit/MenuStack'
 import { ParamIcon, paramColour } from './edit/ParamIcon'
 import { IM_GROUPS, ImBottom, ImDrawer, ImHistory, ImGestureTip, ImStrip, SLIDER_GROUPS, fmtP, type HistoryItem, type ImGroupId, type SliderPos } from './edit/Immersive'
@@ -223,6 +228,33 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     i.src = beforeUrl
     beforeImg.current = i
   }, [beforeUrl]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The helper graphs that read the preview: the colour scope (only mounted while its value is slid / selected) and the export
+  // size estimate (only while the Export UI is open). Both must be fed in the same task as a draw: a WebGL canvas without
+  // preserveDrawingBuffer is blank once presented, so the estimate reads a 2D copy.
+  const scopeH = useRef<ColourScopeHandle | null>(null)
+  const estCv = useRef<HTMLCanvasElement | null>(null)
+  const [estSrc, setEstSrc] = useState<HTMLCanvasElement | null>(null)
+  const [estRev, setEstRev] = useState(0)
+  const estOn = useRef(false)
+  const copyEst = (): void => {
+    const cv = canvas.current
+    if (!estOn.current || !cv || !cv.width) return
+    const c = (estCv.current ??= document.createElement('canvas'))
+    c.width = cv.width
+    c.height = cv.height
+    c.getContext('2d')!.drawImage(cv, 0, 0)
+    setEstSrc(c)
+    setEstRev((n) => n + 1)
+  }
+  /** Draws the preview once and hands that frame to the scope and the estimate (for when one of them has just appeared). */
+  const probe = useRef<() => void>(() => undefined)
+  const scopeRef = useCallback((h: ColourScopeHandle | null): void => {
+    scopeH.current = h
+    if (h) probe.current()
+  }, [])
+  // desktop: the graph of a value, under the Dial's ruler or the slider last touched
+  const [deskK, setDeskK] = useState('')
+  const deskG = (p: DialParam | undefined, area = false): React.ReactNode => (p ? paramGraph(p.key, p.value, recipe, scopeRef, area) : null)
   /** Top bar "Save preset": the name being typed (null = closed) and whether it keeps the whole edit. */
   const [presetName, setPresetName] = useState<string | null>(null)
   const [presetKind, setPresetKind] = useState<PresetKind>(DEFAULT_KIND)
@@ -379,7 +411,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const closeTip = useCallback(() => setImTip(false), [])
   useEffect(() => setImDim(false), [imGroup, imSel])
   useEffect(() => { if (imDrawer !== 'looks') setLookPend(null) }, [imDrawer])
-  useEffect(drawPatch, [hist, imGroup, adjSub, tool, adjTab]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(drawPatch, [hist, imGroup, imSel, adjSub, tool, adjTab]) // eslint-disable-line react-hooks/exhaustive-deps
   const offVals = useRef<Record<string, number>>({})
   // Areas: the bar, strip and gestures edit the selected area (a local) instead of the whole photo.
   const [areaMode, setAreaMode] = useState(false)
@@ -464,11 +496,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   
   const shotId = shot?.id ?? null
   // HDR (gain-map) export is only for photos with highlight headroom: a RAW on the new pipeline
-  const [hdrOk, setHdrOk] = useState(false)
+  const [hdrStops, setHdrStops] = useState(0)
+  const hdrOk = hdrStops > 0
   useEffect(() => {
     let live = true
-    setHdrOk(false)
-    if (shotId != null) void headroomFor(shotId).then((h) => live && setHdrOk(h > 1)).catch(() => undefined)
+    setHdrStops(0)
+    if (shotId != null) void headroomFor(shotId).then((h) => live && setHdrStops(h > 1 ? Math.log2(h) : 0)).catch(() => undefined)
     return () => void (live = false)
   }, [shotId])
   // The photo's full pixel size, then the size an export would write (after crop and resize), shown under Size in Export
@@ -728,6 +761,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         g.draw(prepared, geo, undefined, vig)
       }
       drawPatch()
+      if (canvas.current) scopeH.current?.draw(canvas.current)
+      copyEst()
       setHist(g.histogram())
       if (clipShown) {
         g.clip = true
@@ -739,6 +774,16 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     const t = setTimeout(measure, 120)
     return () => clearTimeout(t)
   }, [prepared, work, maskVer, glGen, show, geo, vig, clipShown, segVer, clipAuto, maskColour])
+  const xOpen = !isVideo && (im ? ovl !== null && ovl.startsWith('x') : tool === 'export')
+  estOn.current = xOpen
+  probe.current = (): void => {
+    const g = glRef.current, cv = canvas.current
+    if (!g || !cv || !work || show || clipShown) return
+    g.draw(prepared, geo, undefined, vig)
+    scopeH.current?.draw(cv)
+    copyEst()
+  }
+  useEffect(() => { if (xOpen) probe.current() }, [xOpen]) // eslint-disable-line react-hooks/exhaustive-deps
   // The subject segmenter loads only when something needs it: the Parts tool is open, or an area uses its parts (the
   // assistant naming parts makes such an area). Export and zoom render wait for it themselves (lab/segment ensureSeg).
   const needSeg = !isVideo && (adding === 'mseg' || recipeNeedsSeg(recipe))
@@ -2377,7 +2422,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       {mobile && <p className="tf-note">{TF_NOTE}</p>}
     </section>
   )
-  const slidersOf = (ps: DialParam[]): React.ReactNode => ps.map((x) => <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} />)
+  const slidersOf = (ps: DialParam[]): React.ReactNode => ps.map((x) => <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} onActive={() => setDeskK(x.key)} graph={deskK === x.key ? deskG(x, inArea) : null} />)
   // Desktop Colour tab: the phone's Mixer (bands bars, channel chips, the 8 bands) and Grade (Global/Shadows/Midtones/Highlights, wheel, Hue/Amount/Lum, Balance)
   const mixerGrade = (
     <>
@@ -2591,6 +2636,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   ))
   const rangeHere = rangeTab === 'lum' ? !!rl : !!rc
   const rangeRemove = rangeHere && <button key="rm" className="mt-act" onClick={removeRange} aria-label={`Remove the ${rangeTab === 'lum' ? 'luminance' : 'colour'} range`}>Remove</button>
+  // the Range's graph: the histogram with the picked band lit (Luminance), the hue ring (Colour)
+  const rangeGraph = adding === 'mrange' && (rangeTab === 'lum' ? (rl && hist && hist.bins.length > 0 ? <ToneRangeGraph bins={hist.bins} lum={rl} /> : null) : rc ? <HueRangeRing col={rc} /> : null)
   // The Radial tool's options for the active radial: Match colour (its colour is sampled at its centre; tap the swatch, then the
   // photo, to re-pick) and Stop at edges. Each is the radial's own, so it follows the radial as it moves or resizes.
   const matchOn = !!brad?.match, edgesOn = !!brad?.edges
@@ -2839,10 +2886,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           {adding === 'mobj' && <ObjectCard />}
           {adding === 'mseg' && partsGrid}
           {adding === 'mrange' && <div className="ar-modes ar-range" role="group" aria-label="Range">{rangeTabs}{rangeRemove}</div>}
+          {rangeGraph}
           <MaskCombine rows={combRows} onOp={setOp} />
           <div className="ed-sliders">
             {buildParams.map((x) => (
-              <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} onChange={x.onChange} />
+              <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} onChange={x.onChange} graph={x.key === 'rfeather' ? deskG(x) : null} />
             ))}
           </div>
           <div className="ar-mask-b">
@@ -2886,6 +2934,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       )}
     </div>
   )
+  // Export: the size estimate (under the format / quality) and the HDR headroom meter (by the HDR option); only built while Export is open
+  const xOut = xOpen && cropped ? targetSize(cropped.w, cropped.h, xo.resize) : null
+  const estEl = xOut && estSrc ? <ExportEstimate source={estSrc} format={xo.format} quality={xo.quality} outW={xOut.w} outH={xOut.h} bits={xo.bits} rev={estRev} /> : null
+  const hdrEl = xOpen && hdrOk ? <HeadroomMeter stops={xo.hdr ? hdrStops : 0} /> : null
   const adjChanged = (g: SliderGroup): boolean => imParams[g].some((p) => p.value !== (p.reset ?? 0))
   const resetAll = (ps: DialParam[]) => (): void => ps.forEach((p) => p.value !== (p.reset ?? 0) && p.onChange(p.reset ?? 0))
   // Reset this (an Adjust tab): everything the tab holds, including the settings behind the values (grain, tonal focus,
@@ -2958,13 +3010,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       return (
         <div className="ed-curve">
           <MfChips label="Curve channel" value={curveCh} options={CURVE_CH} onPick={setCurveCh} />
-          <CurveGraph
-            key={curveCh}
-            value={recipe[curveCh]}
-            color={CURVE_CH.find((c) => c.id === curveCh)!.color}
-            onDrag={setCurveDrag}
-            onChange={(pts) => update((r) => { const n = { ...r }; if (pts) n[curveCh] = pts; else delete n[curveCh]; return n })}
-          />
+          <CurveHistUnderlay bins={hist?.bins ?? []} colour={curveCh === 'curve' ? '#fff' : CURVE_CH.find((c) => c.id === curveCh)!.color}>
+            <CurveGraph
+              key={curveCh}
+              value={recipe[curveCh]}
+              color={CURVE_CH.find((c) => c.id === curveCh)!.color}
+              onDrag={setCurveDrag}
+              onChange={(pts) => update((r) => { const n = { ...r }; if (pts) n[curveCh] = pts; else delete n[curveCh]; return n })}
+            />
+          </CurveHistUnderlay>
           <div className="ed-sliders">
             {imWhole.curve.map((x) => (
               <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} />
@@ -2998,7 +3052,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           )}
           {t === 'detail' && mobile && shot && <AiDenoise shotId={shot.id} recipe={recipe} update={update} />}
           {t === 'effects' && !mobile && (
-            <MfChips label="Tonal focus" value={fr ? fr.range : 'off'} options={[{ id: 'off', label: 'Off', icon: 'none' }, { id: 'shadows', label: 'Shadows', icon: 'shadows' }, { id: 'midtones', label: 'Mids', icon: 'midtones' }, { id: 'highlights', label: 'Highlights', icon: 'highlights' }]} onPick={(r) => setFocus(r === 'off' ? null : { range: r })} />
+            <>
+              <div className="mf-row">
+                <DetailPatch ref={patchRef} />
+              </div>
+              <MfChips label="Tonal focus" value={fr ? fr.range : 'off'} options={[{ id: 'off', label: 'Off', icon: 'none' }, { id: 'shadows', label: 'Shadows', icon: 'shadows' }, { id: 'midtones', label: 'Mids', icon: 'midtones' }, { id: 'highlights', label: 'Highlights', icon: 'highlights' }]} onPick={(r) => setFocus(r === 'off' ? null : { range: r })} />
+              {fr && hist && hist.bins.length > 0 && <ToneFocusGraph bins={hist.bins} focus={fr} balance={recipe.grade?.balance ?? 0} />}
+            </>
           )}
           {t === 'colour' && (
             <div className="wb-pick-row">
@@ -3012,11 +3072,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             </div>
           )}
           {view === 'dial' ? (
-            <ChipDial params={list} sel={dialSel[t]} onSel={(k) => setDialSel((s) => ({ ...s, [t]: k }))} />
+            <ChipDial params={list} sel={dialSel[t]} onSel={(k) => setDialSel((s) => ({ ...s, [t]: k }))} graph={deskG(list.find((x) => x.key === dialSel[t]) ?? list[0])} />
           ) : (
             <div className="ed-sliders">
               {list.map((x) => (
-                <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} />
+                <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} onActive={() => setDeskK(x.key)} graph={deskK === x.key ? deskG(x) : null} />
               ))}
             </div>
           )}
@@ -3108,7 +3168,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <img src={exportPreview} alt="Export preview" />
           </div>
         )}
-        <ExportOptionsPanel opts={xo} set={setXo} formats={xoFormats} compact={mobile} hdrOk={hdrOk} srcSize={cropped} />
+        <ExportOptionsPanel opts={xo} set={setXo} formats={xoFormats} compact={mobile} hdrOk={hdrOk} srcSize={cropped} estimate={estEl} headroom={hdrEl} />
         <div className="ed-export-row two">
           <button className="tb ep-saveas" disabled={!work || !!busy} onClick={() => void runSaveAs()} title={desktop ? 'Choose where to save this photo' : 'Download this photo'}>
             {busy === 'saveas' ? <span className="spin" /> : 'Save to device'}
@@ -3393,18 +3453,22 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         {imGroup === 'effects' && (
           <>
             <MfChips label="Tonal focus" value={fr ? fr.range : 'off'} options={[{ id: 'off', label: 'Off', icon: 'none' }, { id: 'shadows', label: 'Shadows', icon: 'shadows' }, { id: 'midtones', label: 'Mids', icon: 'midtones' }, { id: 'highlights', label: 'Highlights', icon: 'highlights' }]} onPick={(r) => setFocus(r === 'off' ? null : { range: r })} />
+            {/* one slot: the patch while a grain / glow / halation / fringe value is chosen, else the tonal focus graph */}
+            {PATCH_KEYS.includes(imSelOf('effects')) ? <div className="mf-row"><DetailPatch ref={patchRef} /></div> : fr && hist && hist.bins.length > 0 && <ToneFocusGraph bins={hist.bins} focus={fr} balance={recipe.grade?.balance ?? 0} />}
           </>
         )}
         {imGroup === 'curve' && (
           <>
             <MfChips label="Curve channel" value={curveCh} options={CURVE_CH} onPick={setCurveCh} />
-            <CurveGraph
-              key={curveCh}
-              value={recipe[curveCh]}
-              color={CURVE_CH.find((c) => c.id === curveCh)!.color}
-              onDrag={setCurveDrag}
-              onChange={(pts) => update((r) => { const n = { ...r }; if (pts) n[curveCh] = pts; else delete n[curveCh]; return n })}
-            />
+            <CurveHistUnderlay bins={hist?.bins ?? []} colour={curveCh === 'curve' ? '#fff' : CURVE_CH.find((c) => c.id === curveCh)!.color}>
+              <CurveGraph
+                key={curveCh}
+                value={recipe[curveCh]}
+                color={CURVE_CH.find((c) => c.id === curveCh)!.color}
+                onDrag={setCurveDrag}
+                onChange={(pts) => update((r) => { const n = { ...r }; if (pts) n[curveCh] = pts; else delete n[curveCh]; return n })}
+              />
+            </CurveHistUnderlay>
           </>
         )}
       </>
@@ -3555,8 +3619,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       <>
         <MfChips label="Export format" value={xo.format} onPick={(format) => setXo({ format })} options={FORMATS.filter((f) => xoFormats.has(f)).map((f) => ({ id: f, label: FMT_LABEL[f], icon: `f${f}` }))} />
         {xSpaces.length > 1 && <MfChips label="Colour space" value={xo.space} onPick={(space) => setXo({ space })} options={xSpaces.map((x) => ({ id: x, label: SPACE_LABEL[x], icon: SPACE_ICON[x] }))} />}
-        {xo.format === 'jpeg' && hdrOk && xo.space !== 'gray' && swc(xo.hdr, 'HDR (gain map)', () => setXo({ hdr: !xo.hdr }))}
+        {xo.format === 'jpeg' && hdrOk && xo.space !== 'gray' && <div className="mf-row mf-hdr">{swc(xo.hdr, 'HDR (gain map)', () => setXo({ hdr: !xo.hdr }))}{hdrEl}</div>}
         {xo.format === 'tiff' && <MfChips label="TIFF bit depth" value={String(xo.bits)} onPick={(b) => setXo({ bits: b === '16' ? 16 : 8 })} options={[{ id: '8', label: '8-bit', icon: 'b8' }, { id: '16', label: '16-bit', icon: 'b16' }]} />}
+        {estEl}
         <div className="mf-acts">
           <button className="mf-btn go" disabled={!work || !!busy} onClick={() => void runExport()}>{bi('bExport', true)}{busy === 'export' ? 'Exporting…' : 'Export'}</button>
           {canShare && <button className="mf-btn" disabled={!work || !!busy} onClick={() => void runShare()}>{bi('bShare')}Share</button>}
@@ -3678,9 +3743,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const stackLevels: StackLevel[] = ov ? ovLevels : areaMode ? areaLevels : atRoot ? [lvEdit] : imGroup === 'looks' ? [lvEdit, lvLook({ kind: 'photo' })] : imGroup === 'retouch' ? [lvEdit, lvRetouch] : imGroup === 'crop' ? [lvEdit, lvCrop, ...(cropSeg === 'persp' ? [lvPersp] : cropSeg === 'lens' ? [lvLens] : [])] : [lvEdit, lvAdjust, ...(sub === 'mixer' ? [lvMixer] : sub === 'grade' ? [lvGrade] : [])]
   const stackEl = <MenuStack levels={stackLevels} off={!!imDrawer} compact={curveDrag && imGroup === 'curve'} />
   const pFinal = ov ? xCur : areaBuilding ? (maskInfo ? null : buildP) : imCurP ?? cropCur ?? lookCur ?? (areaMode ? null : imLocalP)
+  // the chosen value's graph, in the readout only while that value is slid (the dial, or a swipe on the photo)
+  const liveP = pFinal && (pFinal === imCurP || pFinal === cropCur || (areaBuilding && pFinal === buildP && pFinal.key === 'rfeather')) ? pFinal : null
+  // (the phone's MASK card has no room for the Range graph: it shows in the readout while From / To / Smooth / Range is slid)
+  const rangeLive = areaBuilding && adding === 'mrange' && !!pFinal && ['rlo', 'rhi', 'rsoft', 'rrange'].includes(pFinal.key)
+  const liveGraph = (imSliding || touch.hud?.mode === 'val') ? (rangeLive ? rangeGraph : liveP ? paramGraph(liveP.key, liveP.value, recipe, scopeRef, areaI !== null, true) : null) : null
   const imBottom = (
     <ImBottom
       p={pFinal}
+      graph={liveGraph}
       top={imGroup === 'retouch' && !atRoot && !areaMode ? <></> : undefined}
       stack={stackEl}
       noRead={ov ? !xCur : atRoot || (areaMode && !pFinal)}

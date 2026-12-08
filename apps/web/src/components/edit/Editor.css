@@ -32,6 +32,11 @@
 .ed-sheet-b > .dl, .ed-sheet-b > .ed-sliders, .ed-sheet-b > .ed-export { padding: 0 14px; }
 .ed-sheet-b > .ep-group { margin-top: 10px; }
 .ed-sliders { display: grid; gap: 12px; }
+/* helper graphs of the chosen value: under the Dial's ruler, under the touched slider */
+.dl-gfx, .ep-sl-gfx { display: flex; justify-content: center; pointer-events: none; }
+.ep-sl-gfx { grid-column: 1 / -1; margin-top: 4px; }
+.cr-gfx { display: flex; justify-content: center; gap: 10px; }
+.ed-sheet-b > .tone-ring { margin: 0 14px 12px; }
 .ed-export { display: grid; gap: 10px; }
 .ed-export-row { display: grid; grid-template-columns: auto 1fr 1fr; gap: 6px; align-items: center; }
 .ed-export-row.two { grid-template-columns: 1fr 1fr; }

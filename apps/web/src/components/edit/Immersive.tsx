@@ -587,7 +587,7 @@ function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ p, top, pos, onPos, onSlide, hint, stack, noRead = false, holdDesc = false, swiping = false }: {
+export function ImBottom({ p, top, pos, onPos, onSlide, hint, stack, graph, noRead = false, holdDesc = false, swiping = false }: {
   /** The chosen setting (slider groups). */
   p: DialParam | null
   /** Retouch: its tools and actions, above the readout and slider. */
@@ -602,6 +602,8 @@ export function ImBottom({ p, top, pos, onPos, onSlide, hint, stack, noRead = fa
   holdDesc?: boolean
   /** The stacked menu (MenuStack). */
   stack?: ReactNode
+  /** A graph of the value, shown beside the slider only while it is being slid (the caller passes it then). */
+  graph?: ReactNode
   /** The EDIT root: nothing chosen, so no readout row. */
   noRead?: boolean
 }) {
@@ -651,6 +653,7 @@ export function ImBottom({ p, top, pos, onPos, onSlide, hint, stack, noRead = fa
           }
         />
       )}
+      {graph && <div className={`imb-gr ${pos}`}>{graph}</div>}
       {(
         <>
           {top}

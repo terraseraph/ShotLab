@@ -17,7 +17,7 @@ export interface ColourScopeHandle {
  * Vectorscope: the photo's colours on a hue wheel (distance from the centre = saturation), the skin-tone line, and an optional
  * lit sector for a Mixer band (`band`: HSV hue centre and width in degrees, red = 0; `color` its tint). Feed it with the ref's `draw(canvas)`.
  */
-export const ColourScope = forwardRef<ColourScopeHandle, { size?: number; band?: { hue: number; width: number; color?: string } | null }>(function ColourScope({ size = 124, band }, ref) {
+export const ColourScope = forwardRef<ColourScopeHandle, { size?: number; band?: { hue: number; width: number; color?: string } | null; /** Chroma gain: normal photos' colours are close to grey, so they're pushed out (and clamped to the rim). */ gain?: number }>(function ColourScope({ size = 124, band, gain = 2.5 }, ref) {
   const cv = useRef<HTMLCanvasElement>(null)
   const tmp = useRef<HTMLCanvasElement | null>(null)
   const pts = useRef<Float32Array | null>(null)
@@ -63,7 +63,10 @@ export const ColourScope = forwardRef<ColourScopeHandle, { size?: number; band?:
       g.globalCompositeOperation = 'lighter'
       g.fillStyle = 'rgba(255,255,255,.07)'
       const s = 1.3 * d
-      for (let i = 0; i < p.length; i += 2) g.fillRect(m + p[i]! * R - s / 2, m - p[i + 1]! * R - s / 2, s, s)
+      for (let i = 0; i < p.length; i += 2) {
+        const x = p[i]! * gain, y = p[i + 1]! * gain, k = Math.min(1, 1 / Math.hypot(x, y)) // the rim stops a very colourful point
+        g.fillRect(m + x * k * R - s / 2, m - y * k * R - s / 2, s, s)
+      }
       g.globalCompositeOperation = 'source-over'
     }
   }
@@ -82,7 +85,7 @@ export const ColourScope = forwardRef<ColourScopeHandle, { size?: number; band?:
       paint()
     }
   }))
-  useEffect(paint, [band?.hue, band?.width, band?.color, size]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(paint, [band?.hue, band?.width, band?.color, size, gain]) // eslint-disable-line react-hooks/exhaustive-deps
   const dpr = Math.min(2, window.devicePixelRatio || 1)
   return <canvas ref={cv} className="sg-scope" width={size * dpr} height={size * dpr} style={{ width: size, height: size }} role="img" aria-label={band ? `Colour scope, ${Math.round(band.hue)} degree band lit` : 'Colour scope'} />
 })

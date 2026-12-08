@@ -73,7 +73,7 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 const CORNERS: [Corner, string, string][] = [['tl', '↖', 'Top left'], ['tr', '↗', 'Top right'], ['bl', '↙', 'Bottom left'], ['br', '↘', 'Bottom right']]
 const UNIT: Record<ResizeMode, string> = { none: '', long: 'px', mp: 'MP', pct: '%' }
 
-function FormatAndQuality({ opts, set, formats, hdrOk }: { opts: ExportOptions; set: (p: Partial<ExportOptions>) => void; formats: Set<ExportFormat>; hdrOk?: boolean }) {
+function FormatAndQuality({ opts, set, formats, hdrOk, estimate, headroom }: { opts: ExportOptions; set: (p: Partial<ExportOptions>) => void; formats: Set<ExportFormat>; hdrOk?: boolean; estimate?: ReactNode; headroom?: ReactNode }) {
   const lossy = opts.format === 'jpeg' || opts.format === 'webp' || opts.format === 'avif'
   return (
     <>
@@ -89,6 +89,7 @@ function FormatAndQuality({ opts, set, formats, hdrOk }: { opts: ExportOptions; 
             <input type="checkbox" aria-label="HDR (gain map)" checked={opts.hdr && !!hdrOk} disabled={!hdrOk || opts.space === 'gray'} onChange={(e) => set({ hdr: e.target.checked })} />
             <span>HDR (gain map)</span>
           </label>
+          {hdrOk && headroom}
           <p className="xo-note">{hdrOk ? 'Brighter highlights on HDR screens; looks normal elsewhere.' : 'Brighter highlights on HDR screens; looks normal elsewhere. RAW photos only (needs their extra highlight detail).'}</p>
         </>
       )}
@@ -98,6 +99,7 @@ function FormatAndQuality({ opts, set, formats, hdrOk }: { opts: ExportOptions; 
           <span className="xo-val">{opts.quality}</span>
         </Row>
       )}
+      {estimate}
     </>
   )
 }
@@ -173,13 +175,13 @@ function Rest({ opts, set, srcSize }: { opts: ExportOptions; set: (p: Partial<Ex
  * Desktop: every section. Phone (`compact`): Format and Quality, with the rest folded into one "More options" section
  * that scrolls inside the drawer.
  */
-export function ExportOptionsPanel({ opts, set, formats, compact, hdrOk, srcSize }: { opts: ExportOptions; set: (p: Partial<ExportOptions>) => void; formats: Set<ExportFormat>; compact?: boolean; hdrOk?: boolean; srcSize?: { w: number; h: number } | null }) {
+export function ExportOptionsPanel({ opts, set, formats, compact, hdrOk, srcSize, estimate, headroom }: { opts: ExportOptions; set: (p: Partial<ExportOptions>) => void; formats: Set<ExportFormat>; compact?: boolean; hdrOk?: boolean; srcSize?: { w: number; h: number } | null; /** The size estimate, under the quality. */ estimate?: ReactNode; /** The HDR headroom meter, by the HDR option. */ headroom?: ReactNode }) {
   const [more, setMore] = useState(false)
   if (!compact) {
     return (
       <div className="xo">
         <Section title="Format & quality">
-          <FormatAndQuality opts={opts} set={set} formats={formats} hdrOk={hdrOk} />
+          <FormatAndQuality opts={opts} set={set} formats={formats} hdrOk={hdrOk} estimate={estimate} headroom={headroom} />
         </Section>
         <Rest opts={opts} set={set} srcSize={srcSize} />
       </div>
@@ -187,7 +189,7 @@ export function ExportOptionsPanel({ opts, set, formats, compact, hdrOk, srcSize
   }
   return (
     <div className="xo xo-phone">
-      <FormatAndQuality opts={opts} set={set} formats={formats} hdrOk={hdrOk} />
+      <FormatAndQuality opts={opts} set={set} formats={formats} hdrOk={hdrOk} estimate={estimate} headroom={headroom} />
       <button className="imd-link xo-more" onClick={() => setMore((v) => !v)} aria-expanded={more}>
         More options <span>{more ? 'Hide' : 'Size, metadata, sharpen, name, watermark'}</span>
       </button>

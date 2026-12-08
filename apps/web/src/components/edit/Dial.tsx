@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Eye, type EyeState } from './Eye'
 import { ParamIcon } from './ParamIcon'
 
@@ -27,7 +27,7 @@ const fmtDefault = (v: number): string => (v > 0 ? `+${Math.round(v)}` : `${Math
  * A row of value chips (each shows its value, amber when changed) and one ruler dial for the chosen chip:
  * drag sideways (with momentum), scroll the wheel, use the arrow keys, double-click to reset.
  */
-export function ChipDial({ params, sel, onSel }: { params: DialParam[]; sel: string; onSel: (k: string) => void }) {
+export function ChipDial({ params, sel, onSel, graph }: { params: DialParam[]; sel: string; onSel: (k: string) => void; /** A helper graph of the chosen value, under the ruler. */ graph?: ReactNode }) {
   const p = params.find((x) => x.key === sel) ?? params[0]
   return (
     <div className="dl">
@@ -43,6 +43,7 @@ export function ChipDial({ params, sel, onSel }: { params: DialParam[]; sel: str
         })}
       </div>
       {p && <Ruler key={p.key} p={p} />}
+      {graph && <div className="dl-gfx">{graph}</div>}
     </div>
   )
 }

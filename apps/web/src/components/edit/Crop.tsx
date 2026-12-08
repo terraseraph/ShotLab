@@ -5,7 +5,8 @@ import { cropForAspect, fitCrop, mirror, orientedSize, refitForLens, setPersp, s
 import { Slider } from './Slider'
 import { touches } from './gesture'
 import type { DialParam } from './Dial'
-import { ParamIcon } from './ParamIcon'
+import { ParamIcon, paramColour } from './ParamIcon'
+import { FringeSplit, KeystoneGrid, LensGrid } from './graphs/optics-graphs'
 import './Crop.css'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -109,6 +110,7 @@ function PerspControls({ w, h, recipe, update, compact }: Common & { compact: bo
   return (
     <div className="cr-sec cr-persp">
       <h3>Perspective</h3>
+      <div className="cr-gfx"><KeystoneGrid v={val('v')} h={val('h')} rot={val('rot')} asp={val('asp')} sc={val('sc')} color={paramColour('pv')} /></div>
       {PERSP.map(slider)}
       <div className="cr-row">
         <button className={`tb ${constrained ? 'on' : ''}`} onClick={toggle} aria-pressed={constrained} title="Keep the crop inside the warped photo">
@@ -166,6 +168,10 @@ function LensControls({ w, h, recipe, update, compact }: Common & { compact: boo
   return (
     <div className="cr-sec cr-persp" data-lens>
       <h3>Lens</h3>
+      <div className="cr-gfx">
+        <LensGrid dist={val('dist')} corners={val('vig')} color={paramColour('ldist')} />
+        <FringeSplit caR={val('caR')} caB={val('caB')} color={paramColour('lcaR')} />
+      </div>
       {LENS_ROWS.map(slider)}
       <div className="cr-row">
         <button className="tb" onClick={reset} disabled={!any}>
