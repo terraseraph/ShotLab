@@ -180,13 +180,30 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   /** The new phone editor's Looks sheet: a tapped look is previewed and waits for "Use this look". */
   const [lookPend, setLookPend] = useState<{ id: string; look: Recipe; full?: boolean; name: string; recipe: Recipe } | null>(null)
   const patchRef = useRef<HTMLCanvasElement>(null)
-  /** The Detail tab's patch: 3x of the preview canvas' centre. */
+  /** The photo as shot, for the patch's Before half (decoded from beforeUrl). */
+  const beforeImg = useRef<HTMLImageElement | null>(null)
+  /** The Detail tab's patch: the preview canvas' centre at 3x, as shot on the left and edited on the right. */
   const drawPatch = (): void => {
     const pc = patchRef.current, cv = canvas.current
-    if (!pc || !cv || !cv.width) return
-    const sw = pc.width / 3, sh = pc.height / 3
-    pc.getContext('2d')?.drawImage(cv, (cv.width - sw) / 2, (cv.height - sh) / 2, sw, sh, 0, 0, pc.width, pc.height)
+    const g = pc?.getContext('2d')
+    if (!pc || !g || !cv || !cv.width) return
+    const hw = pc.width / 2, sw = hw / 3, sh = pc.height / 3
+    g.drawImage(cv, cv.width / 2 - sw, (cv.height - sh) / 2, sw, sh, 0, 0, hw, pc.height)
+    g.drawImage(cv, cv.width / 2, (cv.height - sh) / 2, sw, sh, hw, 0, hw, pc.height)
+    // ponytail: Before is the uncropped photo at load, so after a crop or rotate its centre can drift from After's.
+    const b = beforeImg.current
+    if (b?.complete && b.naturalWidth) {
+      const fx = b.naturalWidth / cv.width, fy = b.naturalHeight / cv.height
+      g.drawImage(b, b.naturalWidth / 2 - sw * fx, (b.naturalHeight - sh * fy) / 2, sw * fx, sh * fy, 0, 0, hw, pc.height)
+    }
   }
+  useEffect(() => {
+    if (!beforeUrl) return void (beforeImg.current = null)
+    const i = new Image()
+    i.onload = () => drawPatch()
+    i.src = beforeUrl
+    beforeImg.current = i
+  }, [beforeUrl]) // eslint-disable-line react-hooks/exhaustive-deps
   /** Top bar "Save preset": the name being typed (null = closed) and whether it keeps the whole edit. */
   const [presetName, setPresetName] = useState<string | null>(null)
   const [presetKind, setPresetKind] = useState<PresetKind>(DEFAULT_KIND)
@@ -278,7 +295,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [gradeW, setGradeW] = useState<'shadows' | 'midtones' | 'highlights' | 'global'>('global')
   const [curveCh, setCurveCh] = useState<'curve' | 'curveR' | 'curveG' | 'curveB'>('curve')
   const [curveDrag, setCurveDrag] = useState(false)
-  const [aiPanel, setAiPanel] = useState(false)
   // Crop group (phone editor): which of Crop | Perspective | Lens the strip shows, and the chosen setting in each
   const [lookSel, setLookSel] = useState('strength')
   const [lookNaming, setLookNaming] = useState<string | null>(null)
@@ -3189,12 +3205,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         )}
         {imGroup === 'detail' && !areaMode && denoiseChip && (
           <>
-            <button className={`mf-sw ${denoiseChip.on ? 'on' : ''}`} role="switch" aria-checked={denoiseChip.on} aria-label="Denoise" onClick={() => (denoiseChip.panel ? setAiPanel((v) => !v) : denoiseChip.onToggle?.())}>
-              <span className="tg" aria-hidden />
+            <div className="mf-dn-head">
               Denoise
-              {denoiseChip.status && <span className="st">{denoiseChip.status}</span>}
-            </button>
-            {aiPanel && denoiseChip.panel}
+              {denoiseChip.status && <span className="st">{denoiseChip.busy && <span className="spin" />}{denoiseChip.status}</span>}
+            </div>
+            {denoiseChip.panel}
           </>
         )}
         {imGroup === 'effects' && (

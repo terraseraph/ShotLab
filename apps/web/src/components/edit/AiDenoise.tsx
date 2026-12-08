@@ -95,6 +95,7 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
   const status =
     fastOn ? 'Fast'
     : !supported ? ''
+    : pct === 100 ? 'Checking'
     : pct !== null ? `${pct}%`
     : !on ? 'Off'
     : tooBig ? 'Too big?'
@@ -108,26 +109,27 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
   const Row = ({ children }: { children: React.ReactNode }) => <div className="ad-row">{children}</div>
   let panel: React.ReactNode
   if (supported === false) panel = null
-  else if (!on && wantBest && (!model.cached || model.error))
+  else if (!on && !fastOn && wantBest && (!model.cached || model.error))
     panel = (
       <>
-        <p className="ad-note">
-          One-time download of the AI model ({Math.round(info.bytes / 1e6)} MB, {info.licence}). It runs on this device; your photos aren't uploaded.
-          {!model.webgpu && ' No WebGPU here, so it would take minutes per photo.'}
-        </p>
-        {model.error && <p className="ad-note bad">{model.error}</p>}
         {pct !== null ? (
           <div className="ad-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
             <i style={{ width: `${pct}%` }} />
-            <span>Downloading… {pct}%</span>
+            <span>{pct === 100 ? <><span className="spin" /> Checking the download…</> : `Downloading… ${pct}%`}</span>
           </div>
         ) : (
           <Row>
             <button className="tb primary" onClick={() => void ai.downloadModel(which ?? 'rawnind').then(enable, () => undefined)}>
-              Download and turn on
+              Download {Math.round(info.bytes / 1e6)} MB and turn on
             </button>
           </Row>
         )}
+        {model.error && <p className="ad-note bad">{model.error}</p>}
+        <p className="ad-note">
+          One-time download; runs on this device, photos aren't uploaded.
+          {!window.isSecureContext && " This page isn't https, so the model can't be kept and downloads again next visit."}
+          {!model.webgpu && ' No WebGPU here: minutes per photo.'}
+        </p>
         <p className="ad-credit">
           {info.credit},{' '}
           <a href={info.licenceUrl} target="_blank" rel="noreferrer">{info.licence}</a>
@@ -156,7 +158,7 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
 
   const mode = on && supported ? 'best' : fastOn ? 'fast' : 'off'
   const chips = (
-    <Modes mode={mode} onOff={disable} onFast={() => (setWantBest(false), update(withFastDenoise))} onBest={() => (model.cached && !model.error ? enable() : setWantBest(true))} bestOff={supported === false} />
+    <Modes mode={mode} onOff={() => (setWantBest(false), disable())} onFast={() => (setWantBest(false), update(withFastDenoise))} onBest={() => (model.cached && !model.error ? enable() : setWantBest(true))} bestOff={supported === false} />
   )
   return { on: mode !== 'off', busy, status, title, panel: <div className="ad-box compact">{chips}{panel}</div> }
 }

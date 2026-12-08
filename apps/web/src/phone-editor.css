@@ -971,7 +971,14 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .mf-bands .bd::before { content: ''; position: absolute; left: 3px; right: 3px; top: 50%; height: 1px; background: rgba(255, 255, 255, 0.2); }
 .mf-bands .bd i { position: absolute; left: 24%; right: 24%; min-height: 2px; border-radius: 3px; background: var(--bc); }
 .mf-bands .bd.on { background: color-mix(in srgb, var(--bc) 16%, transparent); box-shadow: 0 0 0 1.5px var(--bc); }
-.mf-patch { flex: none; display: block; width: 120px; height: 66px; border-radius: 10px; background: #000; image-rendering: pixelated; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.mf-patch-wrap { position: relative; flex: 1; display: block; max-width: 330px; height: 80px; }
+.mf-patch { display: block; width: 100%; height: 100%; border-radius: 10px; background: #000; image-rendering: pixelated; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.mf-patch-wrap::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: rgba(255, 255, 255, 0.7); }
+.mf-patch-wrap i { position: absolute; bottom: 4px; padding: 1px 5px; border-radius: 4px; font-size: 10px; font-weight: 600; line-height: 1.4; font-style: normal; color: #fff; background: rgba(0, 0, 0, 0.55); pointer-events: none; }
+.mf-patch-wrap .b { left: 4px; }
+.mf-patch-wrap .a { right: 4px; }
+.mf-dn-head { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 6px; font-size: 14px; color: var(--text); }
+.mf-dn-head .st { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
 /* Looks sheet: the sticky "Use this look · Cancel" bar */
 .lk-confirm { position: sticky; bottom: -8px; z-index: 4; display: flex; align-items: center; gap: 8px; margin: 8px -4px 0; padding: 8px 10px; border-radius: 16px; background: rgba(28, 28, 34, 0.96); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 0 0 1.5px color-mix(in srgb, #b08cff 55%, transparent), 0 8px 26px rgba(0, 0, 0, 0.5); }
 .lk-confirm .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text); }

@@ -81,7 +81,13 @@ export function BandBars({ bands, sel, onPick }: { bands: { key: string; label: 
 
 /** The Detail tab's patch: a zoomed look at the photo's centre (Edit draws into it), so sharpen and noise can be judged. */
 export const DetailPatch = forwardRef<HTMLCanvasElement>(function DetailPatch(_p, ref) {
-  return <canvas ref={ref} className="mf-patch" width={240} height={132} role="img" aria-label="Zoomed patch of the photo centre" />
+  return (
+    <span className="mf-patch-wrap">
+      <canvas ref={ref} className="mf-patch" width={480} height={160} role="img" aria-label="Zoomed patch of the photo centre: before on the left, after on the right" />
+      <i className="b">Before</i>
+      <i className="a">After</i>
+    </span>
+  )
 })
 
 /** The grade wheel as a readout: where the chosen range's hue and amount point (it follows the strip's Hue and Amount). */
