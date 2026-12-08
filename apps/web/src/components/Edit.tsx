@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Shot } from '@shared/types'
-import { BASE_JPEG, BASE_RAW, MAX_LOCAL, SEG_GROUPS, hasShape, partShape, OBJ, clearObjMaps, objKey, centreColour, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type AreaMask, type AreaObj, type AreaPart, type AreaTap, type Radial, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
+import { BASE_JPEG, BASE_RAW, MAX_LOCAL, SEG_GROUPS, hasShape, partShape, OBJ, clearObjMaps, objKey, centreColour, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type AreaMask, type AreaObj, type AreaPart, type AreaRad, type AreaTap, type Radial, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
 import { api, aiEnabled, desktop, exportWhere, type AiState, type GradeJob, type GradeState, type Preset, type Version } from '../api'
 import { GradeGL, parseWorking, strokeMask, workingSampler, type Working } from '../grade/gl'
 import { Icon } from './Icon'
@@ -20,7 +20,7 @@ import { AreaActsCard, AreaSecondary, AreasCard, NewAreaCard } from './edit/Area
 import { AreaLooks, AreaPicker, MaskBar, MaskCombine, MaskTools, SEG_PART_CHOICES, areaEdits, areaKind, areaName, maskRows, nextAreaName, setRowOp, useMaskThumbs, type MaskRow, type NewArea } from './edit/Areas'
 import { Bulk } from './edit/Bulk'
 import { ObjectCard, samLine, useSamOnDemand } from './edit/ObjectSelect'
-import { MASK_COLOURS, MASK_TOOLS, MaskBusy, MaskHint, MaskTop, OpSwitch, PartsGrid, Sv, TOOL, ToolRow, useMaskColour, type HintId, type MaskToolId } from './edit/MaskUi'
+import { MASK_COLOURS, MASK_TOOLS, MaskBusy, MaskHint, MaskLegend, MaskTop, OpSwitch, PartsGrid, Sv, TOOL, ToolRow, useMaskColour, type HintId, type MaskToolId } from './edit/MaskUi'
 import { LayersList, dropLayer, layerPieces, toggleLayer, type LayerPiece } from './edit/Layers'
 import { syncObjMaps } from '../lab/ai/sam'
 import { MiniMap } from './edit/MiniMap'
@@ -180,6 +180,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   /** The new phone editor's Looks sheet: a tapped look is previewed and waits for "Use this look". */
   const [lookPend, setLookPend] = useState<{ id: string; look: Recipe; full?: boolean; name: string; recipe: Recipe } | null>(null)
   const patchRef = useRef<HTMLCanvasElement>(null)
+  /** The MASK card's ⓘ legend. */
+  const [maskInfo, setMaskInfo] = useState(false)
   /** The photo as shot, for the patch's Before half (decoded from beforeUrl). */
   const beforeImg = useRef<HTMLImageElement | null>(null)
   /** The Detail tab's patch: the preview canvas' centre at 3x, as shot on the left and edited on the right. */
@@ -754,6 +756,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
 
   // Reads the working image for heal source search.
   const sampler = useMemo(() => (work ? { sample: workingSampler(work), w: work.width, h: work.height } : null), [work])
+  /** A new mask radial at x, y: Match colour (sampled at its centre) and Stop at edges start on. */
+  const newRad = (x: number, y: number): AreaRad => ({ x, y, r: 0.2, feather: 60, edges: true, ...(sampler ? { match: 30, mc: centreColour(sampler.sample, sampler.w, sampler.h, x, y) } : {}) })
 
   // ---- saving and history
   const same = (a: Recipe, b: Recipe): boolean => JSON.stringify(a) === JSON.stringify(b)
@@ -1821,7 +1825,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       if (im) {
         const g = imGroup
         if (ov) return xCur && !imDrawer ? { params: xList, sel: xCur.key, setSel: setXSel } : null
-        if (imDrawer || picking || pointing || areaBuilding || atRoot) return null
+        if (imDrawer || maskInfo || picking || pointing || areaBuilding || atRoot) return null
         if (areaMode) {
           if (aLv === 'look') return lookCur ? { params: lookList, sel: lookCur.key, setSel: setLookSel } : null
           if (aLv !== 'area') return null
@@ -2037,7 +2041,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     if (how === 'radial' && im) {
       // phones: a radial mask in the middle, MASK open on Radial (Cancel takes the area away again)
       const ls = recipe.local ?? []
-      update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.5, r: 0.2, feather: 30, label: nextAreaName('Radial', ls), mask: { sens: 50, rad: { x: 0.5, y: 0.5, r: 0.2, feather: 60 } } }] }))
+      update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.5, r: 0.2, feather: 30, label: nextAreaName('Radial', ls), mask: { sens: 50, rad: newRad(0.5, 0.5) } }] }))
       setSel({ kind: 'local', i: ls.length })
       freshArea.current = ls.length
       setAdding('mrad')
@@ -2464,7 +2468,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     if (id !== 'mseg') lastMaskTool.current = id
     setMaskItem(null)
     setRepick(false)
-    if (id === 'mrad' && !hasShape(bm, 'rad')) setBuild((l) => ({ mask: { ...l.mask, rad: { x: 0.5, y: 0.5, r: 0.2, feather: 60 } } }))
+    if (id === 'mrad' && !hasShape(bm, 'rad')) setBuild((l) => ({ mask: { ...l.mask, rad: newRad(0.5, 0.5) } }))
     setAdding(id)
   }
   // a subject part toggles: all its classes in the mask, or none of them
@@ -2528,24 +2532,23 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     setRad({ match: 30, mc: centreColour(sampler.sample, sampler.w, sampler.h, brad.x, brad.y) })
   }
   const swatchRad = brad?.mc ? `rgb(${brad.mc.map((v) => Math.round(Math.sqrt(Math.max(0, Math.min(1, v))) * 255)).join(',')})` : undefined
-  const radOpts = adding === 'mrad' && brad && (
-    <div className="imb-rt-row imb-rt-sub" role="group" aria-label="Radial options">
-      <button className={`mt-tool mt-mode ${matchOn ? 'on' : ''}`} style={{ ['--c' as string]: TOOL.mrad.c }} onClick={toggleMatch} aria-pressed={matchOn} disabled={!sampler} title="Only where the colour is like the one under the radial's centre">
-        <i className="rg-sw" style={{ background: 'conic-gradient(#f55,#fc5,#5d7,#5bf,#a7f,#f55)' }} />
-        Match colour
+  // (in the row next to + Add / − Take away, short labels; the accessible names stay "Match colour" / "Stop at edges")
+  const radOpts = adding === 'mrad' && brad && [
+    <button key="match" className={`mt-tool mt-mode ro ${matchOn ? 'on' : ''}`} style={{ ['--c' as string]: TOOL.mrad.c }} onClick={toggleMatch} aria-pressed={matchOn} disabled={!sampler} aria-label="Match colour" title="Only where the colour is like the one under the radial's centre (Match on the dial: how close)">
+      <i className="rg-sw" style={{ background: 'conic-gradient(#f55,#fc5,#5d7,#5bf,#a7f,#f55)' }} />
+      Match
+    </button>,
+    matchOn && (
+      <button key="sw" className={`mt-tool mt-mode ro sw ${repick ? 'on' : ''}`} style={{ ['--c' as string]: TOOL.mrad.c }} onClick={() => setRepick(!repick)} aria-pressed={repick} aria-label="Match colour swatch: tap it, then tap the photo to pick again" title="Tap, then tap the photo to re-pick">
+        <i className="rg-sw" style={{ background: swatchRad }} />
+        {repick && 'Tap photo'}
       </button>
-      {matchOn && (
-        <button className={`mt-tool mt-mode ${repick ? 'on' : ''}`} style={{ ['--c' as string]: TOOL.mrad.c }} onClick={() => setRepick(!repick)} aria-pressed={repick} aria-label="Match colour swatch: tap it, then tap the photo to pick again" title="Tap, then tap the photo to re-pick">
-          <i className="rg-sw" style={{ background: swatchRad }} />
-          {repick ? 'Tap the photo' : 'Colour'}
-        </button>
-      )}
-      <button className={`mt-tool mt-mode ${edgesOn ? 'on' : ''}`} style={{ ['--c' as string]: '#3ecf7a' }} onClick={() => setRad({ edges: edgesOn ? undefined : true })} aria-pressed={edgesOn} title="Fill out from the radial's centre and stop where an edge is">
-        <Sv d="M4 20L10 4l4 10 6-4M4 20h16" size={13} />
-        Stop at edges
-      </button>
-    </div>
-  )
+    ),
+    <button key="edges" className={`mt-tool mt-mode ro ${edgesOn ? 'on' : ''}`} style={{ ['--c' as string]: '#3ecf7a' }} onClick={() => setRad({ edges: edgesOn ? undefined : true })} aria-pressed={edgesOn} aria-label="Stop at edges" title="Fill out from the radial's centre and stop where an edge is">
+      <Sv d="M4 20L10 4l4 10 6-4M4 20h16" size={13} />
+      Edges
+    </button>
+  ]
   // Layers: the pieces of the area being built (the chips at the top of the photo) and, in the Layers sheet, every area's
   const pcs = layerPieces(bm).filter((x) => !(x.at === 'obj' && objWait(bm)))
   const tapClash = !!tapsOp && (tapsOp === 'sub') !== takeAway
@@ -2586,16 +2589,18 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const hintLine: string | undefined =
     handLine ? handLine : adding === 'mobj'
       ? samMsg && (sam.failed || sam.error || !sam.cached || sam.downloading !== null) ? samMsg : objOut ? 'Tap what to leave out' : objPts === 0 ? (takeAway ? 'Tap the thing to take away' : 'Tap the thing you want') : objPts === 1 ? 'Got it. Tap a missed bit to add it' : 'Too much? Switch to − Take away and tap it'
-      : (adding === 'mrange' && rangeTab === 'col') || (adding === 'mrad' && repick) ? 'tap the photo to pick the colour' : undefined
+      : adding === 'mrange' && rangeTab === 'col' ? 'tap the photo to pick the colour' : undefined
   const hintBusy = adding === 'mobj' && sam.cached && sam.busy > 0 ? 'Finding its outline…' : null
   const maskHintEl = <MaskHint row tool={hintTool} line={hintLine} flash={flash} busy={hintBusy} colour={maskColour} onColour={setMaskColour} />
   const maskBusyEl = hintBusy ? <MaskBusy busy={hintBusy} /> : null
   const maskTopEl = <MaskTop name={buildI !== null ? areaName(recipe.local![buildI], buildI) : 'New area'} colour={maskColour} onColour={cycleMaskColour} pieces={pcs} fresh={freshPiece} onOpen={() => setImDrawer('layers')} onChip={(p) => buildI !== null && editPiece(buildI, p)} />
   // the line under the tools: Tools (from Parts), the + Add | − Take away switch, and what Smart keeps to
+  // the tool's how-to is behind the card's ⓘ; the pill shows only live messages (coaching, "+ Added", busy)
+  const maskPill = !!(flash || hintLine || hintBusy)
   const maskCtx = (
     <>
       {ctxChips}
-      {maskHintEl}
+      {maskPill ? maskHintEl : radOpts}
     </>
   )
   // What the Areas list does (the phone's sheet and the desktop panel)
@@ -3155,14 +3160,14 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     card: <NewAreaCard full={nAreas >= MAX_LOCAL} subject={needSeg ? segState : 'ready'} onPick={newArea} />
   }
   const lvMask: StackLevel = {
-    id: 'mask', label: 'Mask', color: STACK_HUE.mask, onBack: goArea,
+    id: 'mask', label: 'Mask', color: STACK_HUE.mask, onBack: goArea, info: () => setMaskInfo(true),
     card: (
       <MaskTools
         sub={maskCtx}
         card={
           <>
             {adding === 'mrange' && <div className="imb-rt-row imb-rt-sub" role="group" aria-label="Range">{rangeTabs}{rangeRemove}</div>}
-            {radOpts}
+            <MaskLegend open={maskInfo} onClose={() => setMaskInfo(false)} colour={maskColour} onColour={setMaskColour} />
             {adding === 'mseg' && <div className="imb-rt-row">{partsGrid}</div>}
             <MaskBar onCancel={maskCancel} onDone={() => (setAdding(null), setAreaView(buildI !== null ? 'area' : 'list'))} onUndo={maskUndo} onRedo={maskRedo} canUndo={maskPast.current.length > 0} canRedo={maskFuture.current.length > 0} />
           </>
@@ -3513,7 +3518,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   ]
   const stackLevels: StackLevel[] = ov ? ovLevels : areaMode ? areaLevels : atRoot ? [lvEdit] : imGroup === 'looks' ? [lvEdit, lvLook({ kind: 'photo' })] : imGroup === 'retouch' ? [lvEdit, lvRetouch] : imGroup === 'crop' ? [lvEdit, lvCrop, ...(cropSeg === 'persp' ? [lvPersp] : cropSeg === 'lens' ? [lvLens] : [])] : [lvEdit, lvAdjust, ...(sub === 'mixer' ? [lvMixer] : sub === 'grade' ? [lvGrade] : [])]
   const stackEl = <MenuStack levels={stackLevels} off={!!imDrawer} compact={curveDrag && imGroup === 'curve'} />
-  const pFinal = ov ? xCur : areaBuilding ? buildP : imCurP ?? cropCur ?? lookCur ?? (areaMode ? null : imLocalP)
+  const pFinal = ov ? xCur : areaBuilding ? (maskInfo ? null : buildP) : imCurP ?? cropCur ?? lookCur ?? (areaMode ? null : imLocalP)
   const imBottom = (
     <ImBottom
       p={pFinal}
@@ -4037,7 +4042,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               hidden={im && mmIdle}
             />
           )}
-          {im && !ov && areaBuilding && buildP && !imDrawer && (
+          {im && !ov && areaBuilding && buildP && !imDrawer && !maskInfo && (
             <ImStrip
               params={buildParams}
               sel={buildP.key}
@@ -4116,7 +4121,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               bottom={(stage.current?.clientHeight ?? 500) - 52}
             />
           )}
-          {im && !ov && areaBuilding && !imDrawer && maskBusyEl}
+          {im && !ov && areaBuilding && !imDrawer && !maskInfo && maskBusyEl}
           {im && splitOn && (
             <button className="badge chipx lit im-split-x" onPointerDown={(e) => e.stopPropagation()} onClick={() => setSplitOn(false)}>
               Close compare

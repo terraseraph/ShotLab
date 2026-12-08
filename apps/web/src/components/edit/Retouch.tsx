@@ -542,7 +542,7 @@ export function RetouchOverlay(o: OverlayProps) {
   )
   /** The Radial tool on empty photo: a new circle there (the area's own radial if it has none), now the picked one. */
   const addRadial = (b: number, x: number, y: number): void => {
-    const m0 = o.recipe.local?.[b]?.mask ?? {}, m1 = addShape(m0, 'rad', { x, y, r: 0.2, feather: 60 })
+    const m0 = o.recipe.local?.[b]?.mask ?? {}, m1 = addShape(m0, 'rad', { x, y, r: 0.2, feather: 60, edges: true, ...(o.sampler ? { match: 30, mc: centreColour(o.sampler.sample, o.sampler.w, o.sampler.h, x, y) } : {}) })
     if (m1 === m0) return
     setArea(b, (l) => ({ ...l, mask: m1 }))
     o.onMaskItem?.({ kind: 'rad', i: 0, pi: hasShape(m0, 'rad') ? m1.parts!.length - 1 : undefined })

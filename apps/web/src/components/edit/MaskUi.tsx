@@ -67,6 +67,7 @@ const LEGEND: { g: ReactNode; c: string; t: ReactNode }[] = [
   { g: '−', c: '#ff5a5f', t: <><b>Takes away</b> from it (red).</> },
   { g: '∩', c: '#6aa8ff', t: <><b>Only where both</b> overlap, such as a radial and a colour. The first piece always adds; − and ∩ need a piece before them.</> },
   { g: <Sv d="M4 18c4-8 12-8 16 0M12 6v4" />, c: '#f2b134', t: <><b>Sensitivity</b> says how easily it stops at edges.</> },
+  { g: <Sv d={TOOL.mrad.d} />, c: '#3ecf7a', t: <><b>Match</b> and <b>Edges</b> (Radial, on to start): keeps to colours like its centre (how close: Match on the dial; tap the swatch, then the photo, to pick again) and stops at edges.</> },
   { g: <Sv d="M5 19c8 0 14-6 14-14-8 0-14 6-14 14z" />, c: '#9fd0ff', t: <><b>Feather</b> softens the edge.</> }
 ]
 
@@ -85,10 +86,20 @@ export function MaskHint({ tool, line, flash, colour, onColour, inline = false, 
         <motion.span key={`${tool}-${flash ?? line ?? ''}`} className="mh-t" role="status" initial={{ opacity: 0, transform: 'translateY(6px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }}>
           {flash ? <b>{flash}</b> : <><b>{t.name}</b> {line ?? t.hint}</>}
         </motion.span>
-        <button className="mh-i" onClick={() => setInfo(true)} aria-label="What the marks mean">i</button>
+        {!row && <button className="mh-i" onClick={() => setInfo(true)} aria-label="What the marks mean">i</button>}
       </div>
       {busy && !row && <MaskBusy busy={busy} />}
-      <ImDrawer open={info} title="Marking an area" onClose={() => setInfo(false)} start={1}>
+      {!row && <MaskLegend open={info} onClose={() => setInfo(false)} colour={colour} onColour={onColour} />}
+    </>
+  )
+}
+
+/** The ⓘ legend for marking an area: what the marks mean, and the mask colour on the photo. (The phone's MASK card opens
+ *  it from the ⓘ on its header.) */
+export function MaskLegend({ open, onClose, colour, onColour }: { open: boolean; onClose: () => void; colour: number; onColour: (i: number) => void }) {
+  return (
+    <>
+      <ImDrawer open={open} title="Marking an area" onClose={onClose} start={1}>
         <div className="mlegend-col" role="radiogroup" aria-label="Mask colour on the photo">
           <span>Mask colour</span>
           {MASK_COLOURS.map((m, n) => (

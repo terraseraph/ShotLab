@@ -19,6 +19,8 @@ export interface StackLevel {
   onBack: () => void
   /** Shows the "Reset this" icon on the card. */
   reset?: () => void
+  /** Shows an ⓘ on the card (what this level's marks and tools mean). */
+  info?: () => void
 }
 
 export interface StackTool {
@@ -236,6 +238,9 @@ export function MenuStack({ levels, off = false, compact = false }: { levels: St
                   ))}
                 </span>
                 <span className="fl" />
+                {front.info && (
+                  <button className="inf" onClick={front.info} aria-label="What this means" title="What this means">i</button>
+                )}
                 {front.reset && (
                   <button className="rst" onClick={front.reset} aria-label="Reset this" title="Reset this">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5" /></svg>
