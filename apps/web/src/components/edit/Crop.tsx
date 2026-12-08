@@ -5,6 +5,7 @@ import { cropForAspect, fitCrop, mirror, orientedSize, refitForLens, setPersp, s
 import { Slider } from './Slider'
 import { touches } from './gesture'
 import type { DialParam } from './Dial'
+import { ParamIcon } from './ParamIcon'
 import './Crop.css'
 
 type Rect = { x: number; y: number; w: number; h: number }
@@ -82,7 +83,7 @@ function PerspControls({ w, h, recipe, update, compact }: Common & { compact: bo
   const any = !!g?.persp
   const one = PERSP.find((x) => x.k === pk)!
   const slider = (x: (typeof PERSP)[number]) => (
-    <Slider key={x.k} label={x.label} value={val(x.k)} min={x.min} max={x.max} step={x.k === 'rot' ? 0.1 : 1} reset={x.reset} fmt={x.fmt} onChange={(v) => set(x.k, v)} />
+    <Slider key={x.k} label={x.label} value={val(x.k)} min={x.min} max={x.max} step={x.k === 'rot' ? 0.1 : 1} reset={x.reset} fmt={x.fmt} onChange={(v) => set(x.k, v)} icon={compact ? undefined : PERSP_KEYS[x.k]} />
   )
   if (compact)
     return (
@@ -111,7 +112,7 @@ function PerspControls({ w, h, recipe, update, compact }: Common & { compact: bo
       {PERSP.map(slider)}
       <div className="cr-row">
         <button className={`tb ${constrained ? 'on' : ''}`} onClick={toggle} aria-pressed={constrained} title="Keep the crop inside the warped photo">
-          Constrain crop
+          <ParamIcon k="constrain" size={14} />Constrain crop
         </button>
         <button className="tb" onClick={reset} disabled={!any}>
           Reset
@@ -123,7 +124,7 @@ function PerspControls({ w, h, recipe, update, compact }: Common & { compact: bo
 
 const LENS_ROWS: { k: keyof Lens; label: string }[] = [
   { k: 'dist', label: 'Distortion' },
-  { k: 'vig', label: 'Vignetting' },
+  { k: 'vig', label: 'Corners' },
   { k: 'caR', label: 'Red/Cyan fringe' },
   { k: 'caB', label: 'Blue/Yellow fringe' }
 ]
@@ -143,7 +144,7 @@ function LensControls({ w, h, recipe, update, compact }: Common & { compact: boo
       return n
     })
   const any = !!recipe.lens
-  const slider = (x: (typeof LENS_ROWS)[number]) => <Slider key={x.k} label={x.label} value={val(x.k)} min={-100} max={100} step={1} reset={0} fmt={(v) => signed(Math.round(v))} onChange={(v) => set(x.k, v)} />
+  const slider = (x: (typeof LENS_ROWS)[number]) => <Slider key={x.k} label={x.label} value={val(x.k)} min={-100} max={100} step={1} reset={0} fmt={(v) => signed(Math.round(v))} onChange={(v) => set(x.k, v)} icon={compact ? undefined : LENS_KEYS[x.k]} />
   if (compact)
     return (
       <div className="cr-persp compact" data-lens>
@@ -186,13 +187,24 @@ export function cropParams(seg: CropSeg, w: number, h: number, recipe: Recipe, u
     return [{ key: 'straighten', label: 'Straighten', value: g?.angle ?? 0, min: -45, max: 45, step: 0.1, fmt: (v) => `${signed(v, 1)}°`, onChange: (v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v, r.lens))) }]
   if (seg === 'persp')
     return PERSP.map((x) => ({ key: PERSP_KEYS[x.k], label: x.label, value: g?.persp?.[x.k] ?? x.reset, min: x.min, max: x.max, step: x.k === 'rot' ? 0.1 : 1, reset: x.reset, fmt: x.fmt, onChange: (v) => setPerspVal(update, w, h, x.k, v) }))
-  return LENS_ROWS.map((x) => ({ key: LENS_KEYS[x.k], label: x.k === 'vig' ? 'Corners' : x.label, value: recipe.lens?.[x.k] ?? 0, min: -100, max: 100, onChange: (v) => setLensVal(update, w, h, x.k, v) }))
+  return LENS_ROWS.map((x) => ({ key: LENS_KEYS[x.k], label: x.label, value: recipe.lens?.[x.k] ?? 0, min: -100, max: 100, onChange: (v) => setLensVal(update, w, h, x.k, v) }))
 }
 
 /** The Constrain crop toggle, as a tool chip at the end of the Perspective settings. */
 export const cropConstrainTool = (w: number, h: number, recipe: Recipe, update: Upd) => ({
   key: 'constrain', label: 'Constrain crop', on: recipe.geometry?.constrain !== false, run: () => toggleConstrain(update, w, h)
 })
+
+/** An aspect chip: the little frame of its ratio (dashed for Free) in the chip's own colour, then its name. */
+function AspectChip({ a, original, on, onPick }: { a: (typeof ASPECTS)[number]; original: number; on: boolean; onPick: () => void }) {
+  const r = a.value === null ? 1 : a.value === 'original' ? original : a.value
+  return (
+    <button className={`cr-asp ${on ? 'on' : ''}`} style={{ ['--ac' as string]: a.c }} onClick={onPick} aria-pressed={on}>
+      <i className={`ar ${a.value === null ? 'free' : ''}`} style={a.value === null ? undefined : { width: r >= 1 ? 14 : 14 * r, height: r >= 1 ? 14 / r : 14 }} aria-hidden />
+      {a.label}
+    </button>
+  )
+}
 
 /** Rotate, flip and the aspect chips in one scrolling row (used by both phone editors). */
 export function CropRow({ w, h, recipe, update }: Common) {
@@ -226,10 +238,7 @@ export function CropRow({ w, h, recipe, update }: Common) {
       </button>
       <span className="cr-sep" aria-hidden />
       {ASPECTS.map((a) => (
-        <button key={a.label} className={`cr-asp ${chosen(a.value) ? 'on' : ''}`} style={{ ['--ac' as string]: a.c }} onClick={() => pick(a.value)}>
-          <i className={`ar ${a.value === null ? 'free' : ''}`} style={a.value === null ? undefined : (() => { const r = a.value === 'original' ? original : a.value; return { width: r >= 1 ? 14 : 14 * r, height: r >= 1 ? 14 / r : 14 } })()} aria-hidden />
-          {a.label}
-        </button>
+        <AspectChip key={a.label} a={a} original={original} on={chosen(a.value)} onPick={() => pick(a.value)} />
       ))}
     </div>
   )
@@ -283,14 +292,12 @@ export function CropPanel({ w, h, recipe, update, compact = false }: Common & { 
         <h3>Aspect</h3>
         <div className="cr-chips">
           {ASPECTS.map((a) => (
-            <button key={a.label} className={`chip ${chosen(a.value) ? 'on' : ''}`} onClick={() => pick(a.value)}>
-              {a.label}
-            </button>
+            <AspectChip key={a.label} a={a} original={original} on={chosen(a.value)} onPick={() => pick(a.value)} />
           ))}
         </div>
       </div>
       <div className="cr-sec">
-        <Slider label="Straighten" value={g?.angle ?? 0} min={-45} max={45} step={0.1} fmt={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`} onChange={(v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v, r.lens)))} />
+        <Slider label="Straighten" icon="straighten" value={g?.angle ?? 0} min={-45} max={45} step={0.1} fmt={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}°`} onChange={(v) => update((r) => setGeo(r, straighten(r.geometry, w, h, v, r.lens)))} />
       </div>
       <PerspControls w={w} h={h} recipe={recipe} update={update} compact={false} />
       <LensControls w={w} h={h} recipe={recipe} update={update} compact={false} />

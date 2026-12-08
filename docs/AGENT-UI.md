@@ -285,7 +285,7 @@ The layout is a three-column grid: tool rail | photo | tool sheet (340 px), with
   - ⓘ `button.inf[aria-label="What this means"]` (`aria-expanded`) where the tool has how-to text (Adjust › Effects, Retouch, Crop, Export): opens `p.ed-info` under the header. The panels themselves carry no static how-to captions.
   - Reset icon `button.rst[aria-label="Reset this"]` (shown once something changed; on Adjust it resets the current tab only).
   - Close: `[aria-label="Close"]` or Esc.
-  - **Adjust** is one sheet with a tab strip `[role=tablist][aria-label="Adjust"] [role=tab]`: **Light, Colour, Detail, Effects, Curve** (`aria-selected`; a dot = has edits; the last tab is remembered in `shotlab.edit.adjustTab`). Light / Colour / Detail show what the old desktop panels showed; Effects = Glow, Halation, Fringe, Vignette (+ Midpoint, Vignette feather), Grain (+ Size, Roughness) and Tonal focus (`[role=radiogroup][aria-label="Tonal range to keep"]`); Curve = the phone's channel chips (RGB / R / G / B) and curve graph, plus the four parametric sliders. Detail keeps Sharpen (+ Masking), Texture, Clarity, Dehaze, Noise, Colour noise and the AI Denoise controls.
+  - **Adjust** is one sheet with a tab strip `[role=tablist][aria-label="Adjust"] [role=tab]`: **Light, Colour, Detail, Effects, Curve** (`aria-selected`; a dot = has edits; the last tab is remembered in `shotlab.edit.adjustTab`). The tabs now hold the same values as the phone's (the phone's lists, as Dial chips or Sliders, each with its ParamIcon; Slider rows show the icon before the label). **Light**: the `.mf-hist` ToneHist on top (Blacks / Shadows / Highlights / Whites shaded; the Dial's chosen value lights its region). **Colour**: Pick white balance, Temp, Tint, Vibrance, Saturation, then two accordions `.ep-group` **Mixer** (`ParamIcon mixer`, orange) and **Grade** (`ParamIcon grade`, magenta), each with an edited dot `.dot`. Mixer: `.mf-bands` BandBars (band swatches; tapping one focuses its slider), `.mf-chips[aria-label="Mixer channel"]` Hue / Saturation / Luminance (default Saturation), the 8 band sliders. Grade: `.mf-chips[aria-label="Tonal range"]` **Global** (default) / Shadows / Midtones / Highlights, the `.mf-wheel` GradeWheel, then Hue (0…360, reset 30), Amount, Lum (±100) and Balance (±100). **Detail**: the `.mf-patch` DetailPatch (Before | After, centre at 3x), `.mf-dn-head` "Denoise" with its status (and spinner), the Off | Fast | Best chips `.ad-chip` (always shown) with the model download button right under them, then Sharpen (+ Masking), Texture, Clarity, Dehaze, Noise, Colour noise and "Denoise" (the amount, only while it is on), then the model note, "Clear AI cache" and the licence line. **Effects**: Tonal focus chips `.mf-chips[aria-label="Tonal focus"]` Off / Shadows / Mids / Highlights, then Glow, Halation, Fringe, Vignette, Grain (+ Size, Roughness only while Grain is above 0), Midpoint and Vignette feather (only while Vignette is not 0), Flare (+ Flare size while above 0; the source is the draggable `button.flare-dot` on the photo while this tab is open), and Focus darken / Focus grey while Tonal focus is on. **Curve** = the phone's channel chips (RGB / R / G / B) and curve graph, plus the four parametric sliders.
   - **Auto** (`.ed-sheet.t-ai`): the AI bar hosted in the sheet (same content as the phone's Auto drawer: ask box, Auto edit, Quick fix, suggestions). While it is open the bottom AI bar under the photo is hidden (one `input[aria-label="Ask AI"]` at a time; key A focuses whichever is shown).
 - **Top bar, left `.ed-title`:**
   - File name.
@@ -481,15 +481,15 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 | | Contrast, Highlights, Shadows, Whites, Blacks | ±100 |
 | Colour | Temp, Tint, Vibrance, Saturation | ±100 |
 | | Pick white balance | button `.wb-pick` or key W, then click a white or grey spot |
-| | Colour mixer | tabs Hue / Saturation / Luminance; one slider per band: Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta |
-| | Colour grade | per Shadows/Midtones/Highlights/Global: Hue 0…360 (reset 30), Amount 0…100 and Lum ±100 (recipe `grade.<range>.lum`, `grade.global`); then Balance ±100. The classic editor shows only the three ranges' Hue and Amount |
+| | Mixer (desktop accordion "Mixer"; was "Colour mixer") | tabs Hue / Saturation / Luminance; one slider per band: Red, Orange, Yellow, Green, Aqua, Blue, Purple, Magenta |
+| | Grade (desktop accordion "Grade"; was "Colour grade") | per Shadows/Midtones/Highlights/Global: Hue 0…360 (reset 30), Amount 0…100 and Lum ±100 (recipe `grade.<range>.lum`, `grade.global`); then Balance ±100. The classic phone editor shows only the three ranges' Hue and Amount (its accordions are still "Colour mixer" / "Colour grade") |
 | Detail | Sharpen 0…100 (Masking 0…100 appears while Sharpen > 0), Texture, Clarity, Dehaze | |
 | | Noise 0…100, Colour noise 0…100 | reset is the photo's default (RAW colour noise: 25) |
 | Effects | Glow, Halation, Fringe | 0…100 |
 | | Vignette | ±100; while it's not 0: Midpoint 0…100 (reset 50), Vignette feather 0…100 (reset 50) |
 | | Grain | Amount 0…100 (0 removes it); while it's above 0: Size 0…100 (reset 50), Roughness 0…100 (reset 50). Same look at any export size |
 | | Tonal focus | Off / Shadows / Midtones / Highlights, then "Darken the rest" (reset 60) and "Desaturate the rest" (reset 80) |
-| | Flare | Amount 0…100; while above 0: Size 0…100 (reset 50) and, on a phone, a source dot to drag on the photo |
+| | Flare | Amount 0…100; while above 0: Size 0…100 (reset 50) and a source dot to drag on the photo (phone and desktop) |
 
 - **Where these sit:**
   - Desktop: Adjust is one sheet; Detail and Effects are separate tabs of its strip (as on the phone).
@@ -535,8 +535,8 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 
 ### Crop (`Crop.tsx`)
 - **Desktop panel:** (content padded 14px each side so slider values fit; no horizontal scroll)
-  - Aspect chips `button.chip`: Free, Original, 1:1, 4:5, 5:4, 2:3, 3:2, 9:16, 16:9.
-  - "Straighten" −45…45° (step 0.1).
+  - Aspect chips `button.cr-asp` (each with its ratio frame `i.ar`, dashed for Free; `aria-pressed`): Free, Original, 1:1, 4:5, 5:4, 2:3, 3:2, 9:16, 16:9.
+  - "Straighten" −45…45° (step 0.1). Every Crop slider shows its ParamIcon (straighten, pv, ph, prot, pasp, psc, ldist, lvig, lcaR, lcaB); "Constrain crop" has the `constrain` icon.
   - "⟲ Left", "⟳ Right", "⇋ Flip H", "⇵ Flip V".
   - **Perspective** `.cr-persp`: sliders Vertical, Horizontal (−100…100), Rotate (−45…45°, step 0.1), Aspect
     (−100…100), Scale (50…150 %, double-click resets to 100). Below them `button.tb` "Constrain crop"
@@ -544,7 +544,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     turn it back on) and "Reset"
     (enabled once any value is set). Holding a perspective slider shows a fine grid `.cr-grid` over the frame.
   - **Lens** `.cr-persp[data-lens]` (below Perspective, same grid while a slider is held): sliders Distortion,
-    Vignetting, Red/Cyan fringe, Blue/Yellow fringe (each −100…100, double-click resets to 0) and `button.tb` "Reset".
+    Corners (was "Vignetting"), Red/Cyan fringe, Blue/Yellow fringe (each −100…100, double-click resets to 0) and `button.tb` "Reset".
     Positive Distortion corrects barrel (the frame crops in); negative corrects pincushion and the crop is refitted.
 - **Phone panel (new editor):** the Crop group uses the same setting strip, corner dial / arc slider and photo swipes as Light etc.
   - Crop is a **level of the stack** (see §7): the card holds `CropRow` and the links **Perspective** / **Lens**, which are deeper levels (the old Crop | Perspective | Lens switch in the top bar is gone). Straighten is on the strip / dial in CROP; Vertical, Horizontal, Aspect, Rotate, Scale in PERSPECTIVE (strip order: Vertical, Horizontal, Rotate, Aspect, Scale); Distortion, Corners, Red/Cyan fringe, Blue/Yellow fringe in LENS. "Constrain crop" is the switch on the PERSPECTIVE card.
@@ -568,7 +568,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - New phone editor: Edit › Retouch (a level of the stack). This is the whole photo only (Areas is its own level).
   - Classic phone editor: dock "Local".
 - **Tools:**
-  - Desktop: `.rt-tools button.tb` "Spot fix", "Dodge", "Burn".
+  - Desktop: `.rt-tools button.tb` "Spot fix", "Dodge", "Burn", each with its ParamIcon (rtSpot, rtDodge, rtBurn) in its colour.
   - Phone: `button.mt-tool` in a row above the slider.
   - A tool's button is disabled once it hits its limit.
 - **Spot fix:**
@@ -830,8 +830,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 - **Modes: Off | Fast | Best** (`.ad-chips[role=group][aria-label="Denoise"] .ad-chip`, `aria-pressed`). **Fast** is a GPU filter in the grade
   (any photo or video, nothing to download, replaces the manual Noise sliders). **Best** is the AI model (photos only).
 - **Desktop:**
-  - Detail sheet: switch `input[role=switch][aria-label="Denoise"]` (status beside it), then the chips. Choosing Best the first time asks
-    "Download and turn on" / "Cancel".
+  - Detail sheet: the same Denoise block as the new phone editor (`.mf-dn-head` + `.ad-chip` Off | Fast | Best always visible; no switch any more). Choosing Best the first time shows the `button.tb.primary` "Download n MB and turn on" right under the chips (also while Fast is on). The model note, "Clear AI cache" and the licence / source line follow the sliders (`.ad-box.ad-extras`). The "Denoise" amount is a slider in the list. The bottom bar's `Denoise` status is unchanged.
   - Progress: `.ad-progress[role=progressbar]` (download, then "Denoising on the GPU… n of N" tiles).
   - "Amount" 1…100 (default 50).
   - Also a "Denoise" chip `button.ab-denoise` at the left of the AI bar.

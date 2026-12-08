@@ -17,6 +17,8 @@ interface Props {
   update: (fn: (r: Recipe) => Recipe) => void
   /** ShotLab: the AI bar's small popover: the download offered straight away, shorter notes. */
   compact?: boolean
+  /** The desktop Detail tab: only what the shared Denoise chips (useDenoiseChip's panel) don't have: model note, Clear AI cache, licence line. */
+  extras?: boolean
 }
 
 /** AI Denoise on (as Camera Raw does, it sets manual noise reduction to 0). */
@@ -109,7 +111,7 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
   const Row = ({ children }: { children: React.ReactNode }) => <div className="ad-row">{children}</div>
   let panel: React.ReactNode
   if (supported === false) panel = null
-  else if (!on && !fastOn && wantBest && (!model.cached || model.error))
+  else if (!on && wantBest && (!model.cached || model.error))
     panel = (
       <>
         {pct !== null ? (
@@ -165,7 +167,7 @@ export function useDenoiseChip(shotId: number | null, recipe: Recipe, update: (f
 
 const fmtMs = (ms: number): string => (ms >= 60_000 ? `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s` : `${(ms / 1000).toFixed(1)} s`)
 
-export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
+export function AiDenoise({ shotId, recipe, update, compact = false, extras = false }: Props) {
   const [, bump] = useState(0)
   const [which, setWhich] = useState<AiModelId | null | undefined>(undefined)
   const supported = which === undefined ? null : which !== null
@@ -229,6 +231,43 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
       /* shown from model.error */
     }
   }
+
+  const clearRow = (
+    <div className="ad-clear-row">
+      {clearing === 'ask' ? (
+        <>
+          <span className="ad-note">Clear every saved AI result?</span>
+          <button className="ad-clear" onClick={() => void clearCache()}>Yes</button>
+          <button className="ad-clear" onClick={() => setClearing(null)}>No</button>
+        </>
+      ) : (
+        <button className="ad-clear" onClick={() => setClearing('ask')} disabled={cacheBytes === 0}>
+          Clear AI cache{cacheBytes ? ` (${mb(cacheBytes)})` : ''}
+        </button>
+      )}
+      {clearing === 'done' && <span className="ad-note">Cleared.</span>}
+    </div>
+  )
+  const credit = (
+    <p className="ad-credit">
+      {info.credit},{' '}
+      <a href={info.licenceUrl} target="_blank" rel="noreferrer">
+        {info.licence}
+      </a>{' '}
+      ·{' '}
+      <a href={info.source} target="_blank" rel="noreferrer">
+        source
+      </a>
+    </p>
+  )
+  if (extras)
+    return (
+      <div className="ad-box compact ad-extras">
+        {supported && !fastOn && <p className="ad-note ad-model">{info.note}</p>}
+        {clearRow}
+        {credit}
+      </div>
+    )
 
   return (
     <div className={`ad-box ${compact ? 'compact' : ''}`}>
@@ -317,32 +356,9 @@ export function AiDenoise({ shotId, recipe, update, compact = false }: Props) {
         </>
       )}
 
-      {/* Clear the saved AI results (all photos). Two clicks: asks first, since the next denoise runs the model again. */}
-      <div className="ad-clear-row">
-        {clearing === 'ask' ? (
-          <>
-            <span className="ad-note">Clear every saved AI result?</span>
-            <button className="ad-clear" onClick={() => void clearCache()}>Yes</button>
-            <button className="ad-clear" onClick={() => setClearing(null)}>No</button>
-          </>
-        ) : (
-          <button className="ad-clear" onClick={() => setClearing('ask')} disabled={cacheBytes === 0}>
-            Clear AI cache{cacheBytes ? ` (${mb(cacheBytes)})` : ''}
-          </button>
-        )}
-        {clearing === 'done' && <span className="ad-note">Cleared.</span>}
-      </div>
+      {clearRow}
 
-      <p className="ad-credit">
-        {info.credit},{' '}
-        <a href={info.licenceUrl} target="_blank" rel="noreferrer">
-          {info.licence}
-        </a>{' '}
-        ·{' '}
-        <a href={info.source} target="_blank" rel="noreferrer">
-          source
-        </a>
-      </p>
+      {credit}
     </div>
   )
 }

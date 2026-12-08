@@ -133,7 +133,6 @@ const toolHue = (t: Tool): string => RAIL.find((r) => r.id === (t === 'light' ||
 const PIN_KEY = 'shotdrop.edit.pinOutlines'
 const ADJ_NAMES: Record<SliderGroup, string> = { light: 'Light', colour: 'Colour', detail: 'Detail', effects: 'Effects', curve: 'Curve' }
 /** What the Adjust tab Detail keeps; the Effects tab has the rest of the old "Detail & effects" panel. */
-const FX_KEYS = ['glow', 'halation', 'fringe', 'vignette', 'midpoint', 'feather', 'grain', 'grainSize', 'grainRough']
 const TF_NOTE = 'Keeps one tonal range in full colour and sinks the rest toward dark grey. Highlights gives a lit-only, low-key look.'
 /** ShotLab: the phone editor: 'new' (the strip, curved slider and group bar) or 'classic' (the dock and sheets). */
 const PHONE_UI_KEY = 'shotlab.edit.phoneEditor'
@@ -197,6 +196,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   /** The new phone editor's Looks sheet: a tapped look is previewed and waits for "Use this look". */
   const [lookPend, setLookPend] = useState<{ id: string; look: Recipe; full?: boolean; name: string; recipe: Recipe } | null>(null)
   const patchRef = useRef<HTMLCanvasElement>(null)
+  const mixRef = useRef<HTMLDivElement>(null)
   /** The MASK card's ⓘ legend. */
   const [maskInfo, setMaskInfo] = useState(false)
   /** The photo as shot, for the patch's Before half (decoded from beforeUrl). */
@@ -379,7 +379,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const closeTip = useCallback(() => setImTip(false), [])
   useEffect(() => setImDim(false), [imGroup, imSel])
   useEffect(() => { if (imDrawer !== 'looks') setLookPend(null) }, [imDrawer])
-  useEffect(drawPatch, [hist, imGroup, adjSub]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(drawPatch, [hist, imGroup, adjSub, tool, adjTab]) // eslint-disable-line react-hooks/exhaustive-deps
   const offVals = useRef<Record<string, number>>({})
   // Areas: the bar, strip and gestures edit the selected area (a local) instead of the whole photo.
   const [areaMode, setAreaMode] = useState(false)
@@ -1108,8 +1108,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     curve: paraP.map(imWrap),
     // Vignette's Midpoint and Feather only while there is a vignette, grouped under it (like Tonal focus's two).
     effects: [
-      ...params.detail.filter((p) => ['glow', 'halation', 'fringe', 'vignette', 'grain', 'grainSize', 'grainRough'].includes(p.key)),
+      ...params.detail.filter((p) => ['glow', 'halation', 'fringe', 'vignette'].includes(p.key)),
       ...(recipe.vignette?.amount ? params.detail.filter((p) => p.key === 'midpoint' || p.key === 'feather').map((p) => ({ ...p, sub: true })) : []),
+      ...params.detail.filter((p) => ['grain', 'grainSize', 'grainRough'].includes(p.key)),
       ...flareP,
       // Tonal focus itself is a setting (chips on the card); its two values only while it's on
       ...focusParams.filter((p) => p.key !== 'focus').map((p) => ({ ...p, sub: false, label: p.key === 'focusDarken' ? 'Focus darken' : 'Focus grey', eye: p.key === 'focusDarken' && fr ? eyeFor(FOCUS_MODE[fr.range], 0, `${fr.range} (focus)`) : undefined }))
@@ -2376,7 +2377,26 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       {mobile && <p className="tf-note">{TF_NOTE}</p>}
     </section>
   )
+  const slidersOf = (ps: DialParam[]): React.ReactNode => ps.map((x) => <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} />)
+  // Desktop Colour tab: the phone's Mixer (bands bars, channel chips, the 8 bands) and Grade (Global/Shadows/Midtones/Highlights, wheel, Hue/Amount/Lum, Balance)
   const mixerGrade = (
+    <>
+      <Group title="Mixer" icon="mixer" hue={STACK_HUE.mixer} dot={Object.keys(hslSrc ?? {}).length > 0}>
+        <BandBars bands={mixList.map((p) => ({ key: p.key, label: p.label, value: p.value }))} sel="" onPick={(k) => mixRef.current?.querySelector<HTMLInputElement>(`input[aria-label="${BAND_LABEL[k as HslBand]}"]`)?.focus()} />
+        <MfChips label="Mixer channel" value={mixCh} options={[{ id: 'h', label: 'Hue', icon: 'hue' }, { id: 's', label: 'Saturation', icon: 'saturation' }, { id: 'l', label: 'Luminance', icon: 'gLum' }]} onPick={setMixCh} />
+        <div className="ed-sliders" ref={mixRef}>{slidersOf(mixList)}</div>
+      </Group>
+      <Group title="Grade" icon="grade" hue={STACK_HUE.grade} dot={Object.keys(gradeSrc ?? {}).length > 0}>
+        <MfChips label="Tonal range" value={gradeW} options={[{ id: 'global', label: 'Global', icon: 'global' }, { id: 'shadows', label: 'Shadows', icon: 'shadows' }, { id: 'midtones', label: 'Midtones', icon: 'midtones' }, { id: 'highlights', label: 'Highlights', icon: 'highlights' }]} onPick={setGradeW} />
+        <div className="mf-row">
+          <GradeWheel hue={gWheel?.hue ?? 30} amount={gWheel?.sat ?? 0} lum={gWheel?.lum ?? 0} />
+        </div>
+        <div className="ed-sliders">{slidersOf(gradeList)}</div>
+      </Group>
+    </>
+  )
+  // Classic phone panels (not the new phone editor): the old accordions
+  const mobileMixerGrade = (
     <>
       <Group title="Colour mixer" count={Object.keys(recipe.hsl ?? {}).length}>
         <Mixer recipe={recipe} onChange={setHsl} eye={(b) => eyeFor(1, HSL_CENTERS[b], `${BAND_LABEL[b].toLowerCase()} (mixer)`)} />
@@ -2856,7 +2876,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <Group key={g} title={title} count={imParams[g].filter((x) => x.value !== (x.reset ?? 0)).length} open={g === 'light'}>
               <div className="ed-sliders">
                 {imParams[g].map((x) => (
-                  <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} />
+                  <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} />
                 ))}
               </div>
               {g === 'colour' && areaMixer}
@@ -2947,7 +2967,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           />
           <div className="ed-sliders">
             {imWhole.curve.map((x) => (
-              <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} />
+              <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} />
             ))}
           </div>
         </div>
@@ -2955,11 +2975,31 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     if (t === 'crop') return work ? <CropPanel w={work.width} h={work.height} recipe={recipe} update={update} compact={mobile} /> : null
     if (t === 'light' || t === 'colour' || t === 'detail' || t === 'effects') {
       // phones keep the old three panels ("Detail & effects" in one); the desktop's Adjust tabs split the effects off
-      const list = mobile ? params[t as 'light'] : t === 'light' || t === 'colour' ? params[t] : params.detail.filter((p) => (t === 'effects') === FX_KEYS.includes(p.key))
+      const list = mobile ? params[t as 'light'] : imWhole[t]
       return (
         <>
           {/* ShotLab */}
-          {t === 'detail' && shot && <AiDenoise shotId={shot.id} recipe={recipe} update={update} />}
+          {t === 'light' && !mobile && hist && hist.bins.length > 0 && <ToneHist bins={hist.bins} sel={view === 'dial' ? dialSel.light! : ''} />}
+          {t === 'detail' && !mobile && (
+            <>
+              <div className="mf-row">
+                <DetailPatch ref={patchRef} />
+              </div>
+              {denoiseChip && (
+                <>
+                  <div className="mf-dn-head">
+                    Denoise
+                    {denoiseChip.status && <span className="st">{denoiseChip.busy && <span className="spin" />}{denoiseChip.status}</span>}
+                  </div>
+                  {denoiseChip.panel}
+                </>
+              )}
+            </>
+          )}
+          {t === 'detail' && mobile && shot && <AiDenoise shotId={shot.id} recipe={recipe} update={update} />}
+          {t === 'effects' && !mobile && (
+            <MfChips label="Tonal focus" value={fr ? fr.range : 'off'} options={[{ id: 'off', label: 'Off', icon: 'none' }, { id: 'shadows', label: 'Shadows', icon: 'shadows' }, { id: 'midtones', label: 'Mids', icon: 'midtones' }, { id: 'highlights', label: 'Highlights', icon: 'highlights' }]} onPick={(r) => setFocus(r === 'off' ? null : { range: r })} />
+          )}
           {t === 'colour' && (
             <div className="wb-pick-row">
               <button className={`tb wb-pick ${picking ? 'on' : ''}`} disabled={!work} onClick={() => setPicking((v) => !v)} aria-pressed={picking} title="Click something on the photo that should be white or grey (W)">
@@ -2976,12 +3016,14 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           ) : (
             <div className="ed-sliders">
               {list.map((x) => (
-                <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} />
+                <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} icon={x.key} />
               ))}
             </div>
           )}
-          {t === (mobile ? 'detail' : 'effects') && tonalFocus}
-          {t === 'colour' && mixerGrade}
+          {t === 'detail' && !mobile && shot && <AiDenoise extras shotId={shot.id} recipe={recipe} update={update} />}
+          {t === 'detail' && mobile && tonalFocus}
+          {t === 'colour' && !mobile && mixerGrade}
+          {t === 'colour' && mobile && mobileMixerGrade}
         </>
       )
     }
@@ -3136,7 +3178,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               <svg className="ed-sheet-i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={hdrIcon} /></svg>
             )}
             <span className="ed-sheet-t">{mobile ? TITLES[tool] : (RAIL.find((r) => r.id === tool)?.label ?? TITLES[tool])}</span>
-            {hdrN > 0 && <span className="ed-count">{hdrN} changed</span>}
+            {hdrN > 0 && <span className="ed-count" title={`${hdrN} changed`} aria-label={`${hdrN} changed`}>{hdrN}</span>}
             <span className="ed-sheet-sp" />
             {(tool === 'light' || tool === 'colour' || tool === 'detail' || (tool === 'adjust' && adjTab !== 'curve')) && (
               <div className="seg ed-view" role="radiogroup" aria-label="Control style">
@@ -4080,7 +4122,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <img className="edit-thumb" src={api.thumbUrl(shot)} alt="" aria-hidden />
             <canvas ref={canvas} className="edit-gl" aria-label={`${shot.name}, edited preview`} />
             {detail.layer}
-            {im && !areaMode && !atRoot && imGroup === 'effects' && !imDrawer && !!work && (recipe.flare ?? 0) > 0 && !before && !splitOn && (
+            {(im ? !areaMode && !atRoot && imGroup === 'effects' && !imDrawer : !mobile && tool === 'adjust' && adjTab === 'effects') && !!work && (recipe.flare ?? 0) > 0 && !before && !splitOn && (
               <FlareHandle canvas={canvas} x={recipe.flareX ?? FLARE_AT[0]} y={recipe.flareY ?? FLARE_AT[1]} zoom={zoom.s} onMove={(x, y) => update((r) => ({ ...r, flareX: +x.toFixed(3), flareY: +y.toFixed(3) }))} />
             )}
             {work && pins.length > 0 && !before && !splitOn && (
@@ -4406,12 +4448,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
 }
 
 /** A collapsible sub-section inside a sheet, with a changed count. */
-function Group({ title, count = 0, open: start = false, children }: { title: string; count?: number; open?: boolean; children: React.ReactNode }) {
+function Group({ title, count = 0, open: start = false, icon, hue: tint, dot, children }: { title: string; count?: number; open?: boolean; /** A ParamIcon key and its colour (the tab's tint), and an edited dot. */ icon?: string; hue?: string; dot?: boolean; children: React.ReactNode }) {
   const [open, setOpen] = useState(start)
   return (
     <section className={`ep-group ${open ? 'open' : ''}`}>
-      <button className="ep-group-h" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span>{title}{count > 0 && <em className="ed-count">{count}</em>}</span>
+      <button className="ep-group-h" onClick={() => setOpen((o) => !o)} aria-expanded={open} style={tint ? { color: tint } : undefined}>
+        <span>{icon && <ParamIcon k={icon} size={15} color={tint} />}{title}{count > 0 && <em className="ed-count">{count}</em>}{dot && <i className="dot" />}</span>
         <Icon name="chevron" size={14} />
       </button>
       <AnimatePresence initial={false}>

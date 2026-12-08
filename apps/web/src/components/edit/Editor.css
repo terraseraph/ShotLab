@@ -248,6 +248,7 @@
 .show-eye.sl-eye { width: 20px; height: 20px; margin-left: 4px; vertical-align: middle; display: inline-grid; }
 .show-eye.on { color: var(--accent); background: var(--accent-dim); }
 .ep-sl-label { display: inline-flex; align-items: center; }
+.ep-sl-label .sl-ic { flex: none; margin-right: 6px; }
 .ep-wheel-h { display: flex; align-items: center; gap: 7px; }
 .show-eye.wheel-eye { margin-left: auto; }
 .dl-readout > span { display: inline-flex; align-items: center; }
@@ -435,3 +436,17 @@
 .ed:not(.mobile) .ab.inline .ab-pop { position: static; max-height: none; overflow: visible; padding: 0; background: none; backdrop-filter: none; border: 0; box-shadow: none; }
 .ed:not(.mobile) .ab.inline .ab-groups { max-height: none; overflow: visible; margin-top: 4px; }
 .ed:not(.mobile) .ab.inline .ab-chip { height: 34px; }
+.ep-group-h .dot { display: inline-block; width: 6px; height: 6px; margin-left: 7px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+.ep-group-h > span { display: inline-flex; align-items: center; gap: 7px; }
+.ep-group-h > span .dot { margin-left: 0; }
+/* desktop Adjust: the phone's graph, patch, chips and Denoise head, inset like the dials and sliders */
+.ed-sheet-b > .mf-hist, .ed-sheet-b > .mf-row, .ed-sheet-b > .mf-chips, .ed-sheet-b > .mf-dn-head, .ed-sheet-b > .ad-box { margin: 0 14px 12px; }
+.ed-sheet-b > .mf-dn-head { margin-bottom: 4px; }
+.ed-sheet-b > .mf-hist { margin-top: 0; }
+.ed-sheet-b > .ad-box.compact { padding: 0; }
+.ed-sheet-b > .ad-box.ad-extras { gap: 6px; }
+.ed-sheet-b > .ad-box.ad-extras { border: 0; background: none; margin-top: 14px; }
+
+/* the header's "N changed" never squeezes the title */
+.ed-count { white-space: nowrap; flex: none; }
+.ed-sheet-t { flex: none; }

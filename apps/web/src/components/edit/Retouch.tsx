@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import { addShape, centreColour, hasShape, partShape, MAX_AREA_PAINT, MAX_AREA_TAPS, MAX_LOCAL, MAX_SPOTS, MAX_STROKE_PATHS, MAX_STROKES, planSpot, snapSpot, type AreaMask, type AreaObj, type AreaPaint, type AreaRad, type AreaTap, type Radial, type Recipe, type Sampler, type Spot, type Stroke } from '@shared/grade'
 import { Icon } from '../Icon'
 import { Slider } from './Slider'
+import { ParamIcon } from './ParamIcon'
 import { touches } from './gesture'
 import { areaKind, nextAreaName } from './Areas'
 import { affineOf, type GeoView } from '@shotlab/grade/geometry'
@@ -146,13 +147,13 @@ export function RetouchPanel(p: PanelProps) {
           </button>
         )}
         <button className={`tb ${p.adding === 'spot' ? 'on' : ''}`} disabled={spots.length >= MAX_SPOTS} onClick={() => p.setAdding(p.adding === 'spot' ? null : 'spot')}>
-          <Icon name="plus" size={13} /> Spot fix
+          <ParamIcon k="rtSpot" size={14} /> Spot fix
         </button>
         <button className={`tb ${p.adding === 'dodge' ? 'on' : ''}`} disabled={strokes.length >= MAX_STROKES} onClick={() => p.setAdding(p.adding === 'dodge' ? null : 'dodge')} title="Brush to lighten">
-          <span className="rt-sw dodge" /> Dodge
+          <ParamIcon k="rtDodge" size={14} /> Dodge
         </button>
         <button className={`tb ${p.adding === 'burn' ? 'on' : ''}`} disabled={strokes.length >= MAX_STROKES} onClick={() => p.setAdding(p.adding === 'burn' ? null : 'burn')} title="Brush to darken">
-          <span className="rt-sw burn" /> Burn
+          <ParamIcon k="rtBurn" size={14} /> Burn
         </button>
       </div>
       {p.adding === 'radial' && <p className="rt-hint">Click the photo to place a local adjustment.</p>}
