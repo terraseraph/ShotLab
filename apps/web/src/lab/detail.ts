@@ -8,6 +8,7 @@ import { rawInfo, rawRegion } from './raw/raw'
 import * as ai from './ai/ai'
 import { heicToJpeg, isHeic } from './heic'
 import { blocksFor, MAX_REGION_BLOCKS, type Rect } from './ai/plan'
+import { ensureSeg, recipeNeedsSeg } from './segment'
 import { apronFor, crop, gpuLimits, sourceRect, toWorking } from './tiles'
 
 /**
@@ -240,6 +241,7 @@ export interface DetailResult {
  * fires. Only the latest region is kept by the caller: the result is a plain canvas, so older ones are just dropped.
  */
 export async function renderDetail(id: number, recipe: Recipe, vis: Rect4, viewport: { w: number; h: number }, signal: AbortSignal): Promise<DetailResult | null> {
+  if (recipeNeedsSeg(recipe)) await ensureSeg().catch(() => undefined)
   const work = await workingImage(id)
   const full = await fullSizeOf(id, work)
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError')

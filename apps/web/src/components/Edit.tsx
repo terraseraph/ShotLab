@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Shot } from '@shared/types'
-import { BASE_JPEG, BASE_RAW, MAX_LOCAL, SEG_GROUPS, hasShape, partShape, OBJ, clearObjMaps, objKey, setSeg, centreColour, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type AreaMask, type AreaObj, type AreaPart, type AreaTap, type Radial, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
+import { BASE_JPEG, BASE_RAW, MAX_LOCAL, SEG_GROUPS, hasShape, partShape, OBJ, clearObjMaps, objKey, centreColour, denoiseOf, SHOW_MODES, HSL_BANDS, HSL_CENTERS, lookOf, neutralFrom, prepare, sanitize, scaleLook, withLook, type Focus, type FocusRange, type HslBand, type AreaMask, type AreaObj, type AreaPart, type AreaTap, type Radial, type Recipe, type RecipeMeta, type Wheel } from '@shared/grade'
 import { api, aiEnabled, desktop, exportWhere, type AiState, type GradeJob, type GradeState, type Preset, type Version } from '../api'
 import { GradeGL, parseWorking, strokeMask, workingSampler, type Working } from '../grade/gl'
 import { Icon } from './Icon'
@@ -14,7 +14,7 @@ import { LooksPanel, POP_KEY, withVignette, type AiLook, type WB } from './edit/
 import { LOOKS, TONES, withPop, type Tone } from '@shared/looks'
 import { DEFAULT_KIND, EditsPanel, SaveKind, type PresetKind } from './edit/EditsPanel'
 import { RetouchOverlay, RetouchPanel, setSlot, shapesOf, slotOf, type Adding, type Brush, type MaskItem, type Sel } from './edit/Retouch'
-import { segmentPhoto } from '../lab/segment'
+import { ensureSeg, recipeNeedsSeg, setSegPhoto } from '../lab/segment'
 import { headroomFor, toSdw1, type Linear16 } from '../lab/decode'
 import { AreaActsCard, AreaSecondary, AreasCard, NewAreaCard } from './edit/AreaLevels'
 import { AreaLooks, AreaPicker, MaskBar, MaskCombine, MaskTools, SEG_PART_CHOICES, areaEdits, areaKind, areaName, maskRows, nextAreaName, setRowOp, useMaskThumbs, type MaskRow, type NewArea } from './edit/Areas'
@@ -674,15 +674,20 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     const t = setTimeout(measure, 120)
     return () => clearTimeout(t)
   }, [prepared, work, maskVer, glGen, show, geo, vig, clipShown, segVer, clipAuto, maskColour])
+  // The subject segmenter loads only when something needs it: the Parts tool is open, or an area uses its parts (the
+  // assistant naming parts makes such an area). Export and zoom render wait for it themselves (lab/segment ensureSeg).
+  const needSeg = !isVideo && (adding === 'mseg' || recipeNeedsSeg(recipe))
   useEffect(() => {
-    if (!work || isVideo) return // video: static areas only (no per-frame object masks yet)
-    let live = true
-    setSeg(null)
+    setSegPhoto(isVideo ? null : (work as Parameters<typeof setSegPhoto>[0])) // video: static areas only (no per-frame object masks yet)
     setSegState('loading')
-    segmentPhoto(work)
-      .then((m) => {
+    setSegVer((v) => v + 1)
+  }, [work, isVideo])
+  useEffect(() => {
+    if (!work || !needSeg) return
+    let live = true
+    ensureSeg()
+      .then(() => {
         if (!live) return
-        setSeg(m)
         setSegState('ready')
         setSegVer((v) => v + 1)
       })
@@ -693,7 +698,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     return () => {
       live = false
     }
-  }, [work, isVideo])
+  }, [work, needSeg])
 
   // Select object: another photo has other maps; then every prompt set in the recipe gets its map (decoded on this device
   // once the model is here: the encoder's embeddings are cached per photo).
@@ -3131,7 +3136,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   }
   const lvNewArea: StackLevel = {
     id: 'newarea', label: 'New area', color: AREA_HUE, onBack: () => setAreaView('new'),
-    card: <NewAreaCard full={nAreas >= MAX_LOCAL} subject={segState} onPick={newArea} />
+    card: <NewAreaCard full={nAreas >= MAX_LOCAL} subject={needSeg ? segState : 'ready'} onPick={newArea} />
   }
   const lvMask: StackLevel = {
     id: 'mask', label: 'Mask', color: STACK_HUE.mask, onBack: goArea,

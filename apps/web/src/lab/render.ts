@@ -7,6 +7,7 @@ import type { Encoder } from './encode'
 import type { Camera } from './exif'
 import { spacesFor, targetSize, type ExportFormat, type ExportOptions } from './export-options'
 import { gpuLimits, needsTiles, renderTiles } from './tiles'
+import { ensureSeg, recipeNeedsSeg } from './segment'
 
 export type { ExportFormat }
 
@@ -70,6 +71,8 @@ export async function renderPhoto(id: number, recipe: Recipe, o: ExportOptions, 
   const deep = bits === 16
   // Only a space this format can carry (sanitizeExport enforces it for saved options; this guards a stale choice)
   const space = spacesFor(o.format, o.bits).includes(o.space) ? o.space : 'srgb'
+  // an area that uses the subject parts needs them before anything is drawn (the editor loads them on demand)
+  if (recipeNeedsSeg(recipe)) await ensureSeg().catch(() => undefined)
   let img = await decodeLinear(id, Infinity)
   // AI Denoise replaces the develop before anything else (computed now if this photo has no result yet).
   if (recipe.denoise?.ai) img = await aiFullImage(id, img, recipe.denoise.ai)

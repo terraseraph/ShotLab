@@ -1,9 +1,10 @@
 // ShotLab: subject selection. Google's MediaPipe selfie-multiclass segmenter, run on the device: it labels each pixel
 // background, hair, body skin, face skin, clothes or other, which areas can then use (AreaMask.seg). The runtime (~15 MB)
-// and the model (~16 MB) download once, when the editor opens, and are cached by the browser; the photo never leaves.
+// and the model (~16 MB) download once, the first time something needs the parts (the Parts tool, an area that uses them, an
+// export of one), and are cached by the browser; the photo never leaves.
 import type { ImageSegmenter } from '@mediapipe/tasks-vision'
 import { shrinkWorking, workingSampler, type Working } from '@shotlab/grade/gl'
-import type { SegMap } from '@shotlab/grade'
+import { SEG, setSeg, type AreaMask, type Recipe, type SegMap } from '@shotlab/grade'
 
 const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.3.0/wasm'
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'
@@ -49,4 +50,29 @@ export async function segmentPhoto(work: Working): Promise<SegMap> {
   const out: SegMap = { w: m.width, h: m.height, data: m.getAsUint8Array().slice() }
   r.close()
   return out
+}
+
+/** Whether this mask (or one inside it) selects segmenter parts (not Sky or Object: those don't use the map). */
+export const maskNeedsSeg = (m: AreaMask | undefined): boolean => !!m && (!!m.seg?.length || !!m.parts?.some(maskNeedsSeg))
+export const recipeNeedsSeg = (r: Recipe): boolean => !!r.local?.some((l) => !l.off && maskNeedsSeg(l.mask))
+
+// The open photo (set by the editor) and its one segmentation run, so the editor, an export and a zoom render share it.
+let cur: { work: Working; run: Promise<void> | null } | null = null
+export function setSegPhoto(work: Working | null): void {
+  if (cur?.work === work) return
+  cur = work ? { work, run: null } : null
+  setSeg(null) // another photo: the old labels don't fit
+}
+/** Segments the open photo once (SEG.map is set when it resolves). Resolves at once with no open photo or when done already. */
+export function ensureSeg(): Promise<void> {
+  const c = cur
+  if (!c || SEG.map) return Promise.resolve()
+  c.run ??= segmentPhoto(c.work).then(
+    (m) => void (cur === c && setSeg(m)),
+    (e) => {
+      c.run = null // a failed load can be tried again
+      throw e
+    }
+  )
+  return c.run
 }
