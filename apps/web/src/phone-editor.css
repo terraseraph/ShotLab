@@ -816,6 +816,8 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .mf-head .rst:active { color: var(--c); background: color-mix(in srgb, var(--c) 18%, transparent); }
 .mf-head .inf { width: 22px; height: 22px; margin-right: 4px; border-radius: 50%; display: grid; place-items: center; font: italic 700 13px/1 Georgia, serif; color: #111; background: #e8e8e8; }
 .mf-head .inf:active { background: var(--c); }
+.mf-head .del { width: 26px; height: 24px; margin-right: 6px; border-radius: 8px; display: grid; place-items: center; color: #ff6b6b; background: rgba(255, 90, 95, 0.14); }
+.mf-head .del:active { background: rgba(255, 90, 95, 0.32); }
 .mrow { display: flex; }
 .mtool { position: relative; flex: 1; min-width: 0; height: 52px; border-radius: 13px; display: grid; place-items: center; align-content: center; gap: 2px; font-size: 10px; color: var(--muted); }
 .mtool.on { color: var(--c); }

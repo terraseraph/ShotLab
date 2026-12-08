@@ -21,6 +21,8 @@ export interface StackLevel {
   reset?: () => void
   /** Shows an ⓘ on the card (what this level's marks and tools mean). */
   info?: () => void
+  /** Shows a red trash on the card header: deletes what's picked on the photo (e.g. MASK's selected radial). */
+  del?: { label: string; run: () => void }
 }
 
 export interface StackTool {
@@ -238,6 +240,11 @@ export function MenuStack({ levels, off = false, compact = false }: { levels: St
                   ))}
                 </span>
                 <span className="fl" />
+                {front.del && (
+                  <button className="del" onClick={front.del.run} aria-label={front.del.label} title={front.del.label}>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                  </button>
+                )}
                 {front.info && (
                   <button className="inf" onClick={front.info} aria-label="What this means" title="What this means">i</button>
                 )}

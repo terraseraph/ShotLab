@@ -2542,7 +2542,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     }
   }
   // Hand: the picked marker's Delete, and + / − (object points, and the piece it belongs to)
-  const hit = adding === 'mhand' ? maskItem : null
+  const hit = adding === 'mhand' || ((adding === 'mrad' || adding === 'mgrad') && (maskItem?.kind === 'rad' || maskItem?.kind === 'grad')) ? maskItem : null
   const hitRow = hit ? maskRows(bm).find((r) => r.id === (hit.kind === 'tap' ? 'taps' : hit.kind === 'paint' ? 'paint' : hit.kind === 'obj' ? 'obj' : hit.pi !== undefined ? `p${hit.pi}` : hit.kind)) : undefined
   const hitHere = !!hit && (hit.kind === 'tap' ? !!bm?.taps?.[hit.i] : hit.kind === 'paint' ? !!bm?.paint?.[hit.i] : hit.kind === 'obj' ? !!bm?.obj?.pts[hit.i] : hit.kind === 'rad' ? !!slotOf(bm, hit.pi)?.rad : !!slotOf(bm, hit.pi)?.grad)
   const hitTake = !hit ? false : hit.kind === 'obj' ? bm?.obj?.pts[hit.i]?.[2] === 0 : hit.kind === 'paint' ? !!bm?.paint?.[hit.i]?.erase : hitRow?.op === 'sub'
@@ -2574,7 +2574,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       <Icon name="trash" size={16} />
     </button>
   ] : [
-    <OpSwitch key="op" take={takeAway} disabled={takeOff} onChange={onOp} />,
+    // Radial / Gradient with one picked: + / − flips that piece (the first piece always adds) and the next ones
+    hitHere && hit?.kind !== 'tap' && hitRow && !hitRow.first
+      ? <OpSwitch key="op" take={hitTake} onChange={(t) => (hitFlip(t), setTakeAway(t))} />
+      : <OpSwitch key="op" take={takeAway} disabled={takeOff} onChange={onOp} />,
+    // desktop has room for the picked piece's Delete in the row (the phone's is on the MASK header)
+    ...(!im && hitHere ? [<button key="del" className="mt-act" onClick={hitDelete} aria-label="Delete the selected marker" title="Delete"><Icon name="trash" size={16} /></button>] : []),
     ...(brushMode?.on ? [modeChip('Colour', brushMode.col, () => setMode({ col: !brushMode.col })), modeChip('Edges', brushMode.edge, () => setMode({ edge: !brushMode.edge }))] : [])
   ]
   // The mask's tools: the Radial tool brings a radial (centred) if the mask has none; Subject swaps the row for its parts.
@@ -3394,6 +3399,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   }
   const lvMask: StackLevel = {
     id: 'mask', label: 'Mask', color: STACK_HUE.mask, onBack: goArea, info: () => setMaskInfo(true),
+    del: hitHere && adding !== 'mhand' ? { label: 'Delete the selected marker', run: hitDelete } : undefined,
     card: (
       <MaskTools
         sub={maskCtx}
@@ -4227,6 +4233,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                   setMaskItem(it)
                   // the strip shows the picked one's Sensitivity
                   if (it && (it.kind === 'tap' || it.kind === 'paint')) setLocalParam('sens')
+                  // a radial picked or added: its Match (how close the colour must be) is on the dial first
+                  else if (it?.kind === 'rad') setLocalParam('rmatch')
                 }}
                 // ShotLab: while a local moves or changes size, what it affects shows in red (index among the visible locals)
                 onActive={(a) => {
