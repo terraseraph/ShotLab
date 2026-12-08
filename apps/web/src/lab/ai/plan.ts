@@ -80,5 +80,5 @@ export function unionOf(rs: Rect[]): Rect {
   return { x, y, w: Math.max(...rs.map((r) => r.x + r.w)) - x, h: Math.max(...rs.map((r) => r.y + r.h)) - y }
 }
 
-/** More blocks than this (~1.4 s each on a desktop GPU) and a zoomed region keeps the preview instead. */
+/** More blocks than this (~0.1 s each on a desktop GPU) and a zoomed region keeps the preview instead. */
 export const MAX_REGION_BLOCKS = 16

@@ -14,6 +14,8 @@ export type AiRequest =
   | { id: number; op: 'config'; nafnetUrl: string }
   | { id: number; op: 'status'; model?: AiModelId }
   | { id: number; op: 'download'; model?: AiModelId }
+  /** Creates the model's session now (shader compile, ~2 s), so the first run after it doesn't pay for it. */
+  | { id: number; op: 'warm'; model: AiModelId }
   /** Stops request `target` at its next tile (it answers with an error). */
   | { id: number; op: 'cancel'; target: number }
   | { id: number; op: 'run'; key: string; file: Blob; headroom?: boolean }
@@ -303,6 +305,9 @@ self.onmessage = async (e: MessageEvent<AiRequest>) => {
       post({ id: r.id, kind: 'status', cached, webgpu: !!(navigator as Navigator & { gpu?: unknown }).gpu })
     } else if (r.op === 'download') {
       await (r.model === 'nafnet' ? nafnetBytes(r.id) : model(r.id))
+      post({ id: r.id, kind: 'done' })
+    } else if (r.op === 'warm') {
+      if (r.model === 'nafnet' ? !!memNafnet || (await has(nafnetFile())) : !!memModel || (await has(MODEL))) await getSession(r.id, r.model)
       post({ id: r.id, kind: 'done' })
     } else if (r.op === 'runImage') {
       await runImage(r.id, r.width, r.height, r.data, r.headroom)

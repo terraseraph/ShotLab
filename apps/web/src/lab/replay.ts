@@ -35,7 +35,7 @@ export interface Recording {
 const PATCHED = new Set(['recipe'])
 const KEY = 'replays'
 /** The scene keys left open when recording stops from a menu (cut off, with the tap that opened them). */
-const MENUS = ['imMore', 'exportMenu']
+const MENUS = ['exportMenu']
 /** Marks the recording / playback controls themselves: pointers on them aren't recorded. */
 export const UI_ATTR = 'data-replay-ui'
 

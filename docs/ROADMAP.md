@@ -119,8 +119,9 @@ Open for AI Denoise:
       feathered across the overlap), WebGPU first, wasm fallback; the result (16-bit linear) is cached in OPFS under the file +
       `~nafnet<format>`, so old SCUNet results are never reused. Detail tab: "Photo model (NAFNet)" note, Amount blends original and denoised.
 - [x] **Photo model, fast preview:** NAFNet runs on the working image shrunk to 2048 (`decode.startPreview`; cached under `key@2048`): DSC_2664 (ISO 12800 JPEG, 5568x3712, RTX, WebGPU)
-      model download ~10 s, then preview (15 tiles) **~4 s**; full-size run on export (117 tiles) **~14 s** (SCUNet: ~155 s); zoomed region at ~500% (blocks of 384 px,
-      `ai.denoiseRegion`, more than 16 blocks keeps the preview) **~21 s**. At Amount 50 the grain drops visibly but stays faintly; Fast 50 is far blurrier. RawNIND keeps its one full-size run
+      model download ~10 s, then preview (15 tiles) **~4 s**; full-size run on export (117 tiles) **~14 s** (SCUNet: ~155 s); zoomed region at ~500% (blocks of 384 px + 64 px context = one 512 tile each,
+      `ai.denoiseRegion`, more than 16 blocks keeps the preview) **0.2-0.6 s for 2-6 blocks** once the model session exists (~0.1 s a tile; the earlier
+      ~21 s was the first run paying the model download and the ~2 s session start: `ai.warmModel` now starts the session when a result comes from the cache, first zoom ~0.5 s) At Amount 50 the grain drops visibly but stays faintly; Fast 50 is far blurrier. RawNIND keeps its one full-size run
 - [x] Run on a real phone (RAW photos; Terra confirmed 2026-12-07)
 - [ ] Check more photos and cameras for artifacts (a faint vertical texture showed in one dark crop in the spike)
 
@@ -237,9 +238,18 @@ Optional, website:
 
 ## Phase 7: video
 
-- [ ] WebCodecs decode, grading each frame through `gl.ts`, WebCodecs encode, MP4 muxing, all in the browser and hardware-accelerated
-- [ ] Keyframes (ShotDrop's VideoBar), video export
+- [x] Mediabunny (MPL-2.0) + WebCodecs decode, each frame graded through `gl.ts` on an off-screen `GradeGL`, WebCodecs encode, MP4 muxing with the source audio, all in the browser (`lab/video/`)
+- [x] Timeline with scrub, trim handles and live playback; video EXPORT stack (H.264 / HEVC, Original / 1080p / 720p, Quality on the dial, progress and cancel, phones capped at 1080p)
+- [x] One grade for the clip: Adjust, Looks, static Areas and Crop; Retouch, Auto, AI Denoise (Best) and HDR are photo-only
+- [ ] Key frames (values over time; ShotDrop's VideoBar is gone, to be redone for the stack), per-frame object masks, HDR video
 - [ ] ffmpeg.wasm only as a fallback for codecs WebCodecs can't decode (e.g. ProRes)
+
+## Phone editor: the stacked menu (design: [PLAN-menu-stack.md](PLAN-menu-stack.md))
+
+- [x] Stages 1-5: MenuStack levels (EDIT, ADJUST tabs, MIXER, GRADE, LOOK, AREAS, NEW AREA, AREA n, MASK, RETOUCH, CROP, PERSPECTIVE, LENS), every
+      value on the strip and dial, EXPORT and PHOTO stacks, second-finger gesture rule, dead code and drawers removed (2026-12-08)
+- [x] Denoise Fast | Best on photos, video timeline and Export stack, Hand tool and Layers sheet in the mask level
+- [ ] Areas lack Curve, Effects, noise reduction and lens; video key frames; reel driver and Haiku walkthrough for the final UI
 
 ## Phase 8: ship
 

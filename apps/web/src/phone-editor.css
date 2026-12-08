@@ -234,15 +234,6 @@
 .imb-eye-sp { width: 32px; flex: none; margin-left: auto; }
 .imb-panel { padding: 6px 0 2px; }
 .imb-panel .cr-panel.compact { padding: 0 10px; }
-.imb-bar { display: flex; padding: 2px 4px 6px; }
-.imb-gw { flex: 1; display: flex; align-items: stretch; min-width: 0; }
-.imb-bar button { position: relative; flex: 1; min-width: 0; height: 50px; border-radius: 12px; display: grid; place-items: center; align-content: center; gap: 2px; font-size: 9.5px; color: var(--muted); transition: color 0.2s, background 0.2s; }
-.imb-bar button.on { color: var(--accent); }
-/* the chosen group's highlight (it glides between groups) */
-.imb-hl { position: absolute; inset: 0; border-radius: inherit; background: var(--accent-dim); z-index: -1; }
-.imb-bar button { isolation: isolate; }
-.imb-bar .sep { width: 1px; margin: 12px 1px; background: var(--line-2); flex: none; }
-.imb-bar .dot { position: absolute; top: 5px; right: calc(50% - 15px); width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 
 /* the sliders */
 .ims-arc { position: relative; height: 64px; touch-action: none; }
@@ -300,16 +291,7 @@
 .ed.mobile.im .im-back { margin-right: 4px; color: var(--text); }
 .im-cmp.on { color: var(--accent); background: var(--accent-dim); }
 .ed-canvas-actions.im-hide { display: none; }
-.im-more-wrap { position: relative; }
 .im-more.on { color: var(--accent); background: var(--accent-dim); }
-.im-more-scrim { position: fixed; inset: 0; z-index: 49; }
-.im-more-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: min(300px, calc(100vw - 16px)); display: grid; gap: 2px; padding: 8px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line-2); box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5); transform-origin: top right; }
-.im-more-menu > button { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 40px; padding: 0 10px; border-radius: 8px; color: var(--text); font-size: 13.5px; text-align: left; }
-.im-more-menu > button:disabled { opacity: 0.4; }
-.im-more-menu > button:active:not(:disabled) { background: var(--panel-2); }
-.im-more-head { display: flex; align-items: center; gap: 8px; padding: 4px 10px 8px; border-bottom: 1px solid var(--line); margin-bottom: 4px; min-width: 0; }
-.im-more-head b { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.im-more-row { padding: 2px 8px 6px; }
 /* new editor: Retouch tools and the selected item's actions above the slider */
 .imb-rt { display: flex; flex-direction: column; gap: 6px; padding: 8px 0 0; }
 .imb-rt-row { display: flex; gap: 6px; overflow-x: auto; padding: 0 10px; scrollbar-width: none; }
@@ -346,7 +328,6 @@
 .lk-pill.knob.changed b { color: var(--pc); }
 .lk-pill.knob.on { border-color: var(--pc); background: color-mix(in srgb, var(--pc) 14%, transparent); color: var(--text); }
 /* the bar's Edits button: its count */
-.imb-bar .cnt { position: absolute; top: 2px; left: calc(50% + 2px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: grid; place-items: center; font-size: 9.5px; font-weight: 700; color: var(--accent-ink); background: var(--accent); }
 /* drawers holding classic panels */
 .imd-panel { padding-top: 2px; }
 /* the histogram, when switched on from the menu: top centre, clear of the strip */
@@ -364,7 +345,6 @@
 .ed.mobile.im .ed-top-actions .ed-mini { min-width: 32px; padding: 0 6px; }
 .ed.mobile.im .ed-dn .ab-dn-s { display: none; }
 .ed.mobile.im .ed-export-wrap { flex: none; }
-.ed.mobile.im .im-more-wrap { margin-left: auto; }
 /* what the chosen setting does: a short line above the readout for a moment */
 .imb-desc { position: absolute; left: 50%; bottom: calc(100% + 8px); z-index: 6; max-width: calc(100% - 24px); margin: 0; padding: 6px 12px; border-radius: 999px; background: rgba(10, 10, 12, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.86); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* strip tools (they act instead of holding a value) */
@@ -392,17 +372,8 @@
 .ed.im .imb-desc { position: fixed; top: calc(env(safe-area-inset-top) + 62px); bottom: auto; }
 /* Areas: the switch between editing the whole photo and an area, at the top of the photo */
 /* a sheet (ImDrawer, incl. the pieces and legend ones) covers the photo: the scope pill must not float over its first row */
-.ed:has(.imd) .im-scope { visibility: hidden; }
-.im-scope { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; padding: 3px; border-radius: 999px; background: rgba(10, 10, 12, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.08); isolation: isolate; }
-.im-scope button { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px; border: 0; border-radius: 999px; background: none; color: rgba(255, 255, 255, 0.7); font: inherit; font-size: 13px; white-space: nowrap; }
-.im-scope button.on { color: #111; font-weight: 600; }
-.im-scope .hl { position: absolute; inset: 0; border-radius: 999px; background: var(--accent); }
-.im-scope button > span:not(.hl), .im-scope b { position: relative; }
-.im-scope b { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: rgba(255, 255, 255, 0.16); font-size: 11px; line-height: 18px; text-align: center; }
-.im-scope button.on b { background: rgba(0, 0, 0, 0.18); }
 .ed.im .imb-desc { position: absolute; top: auto; bottom: calc(100% + 64px); z-index: 30; background: rgba(10, 10, 12, 0.9); }
 .ed.im .ed-minimap { top: 52px; }
-.imb-bar button.dis { opacity: 0.28; }
 /* Areas: a swipe anywhere on the photo adjusts; only an area's handles and outline take a touch */
 .rt-overlay.pass { pointer-events: none; }
 @media (pointer: coarse) {
@@ -440,10 +411,6 @@
 
 /* ---- Areas, phase 1 ---- */
 /* the switch steps aside (fades and shrinks a touch) while the setting's one-liner takes its place, and while a mask is built */
-.im-scope { transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
-.im-scope.away { opacity: 0; transform: translateX(-50%) scale(0.94); pointer-events: none; }
-.im-scope .nm { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
-.im-scope .chev { position: relative; margin-left: -2px; }
 /* the chosen setting keeps its name in the strip (you always know what a swipe changes); hidden only while dragging */
 /* building a mask: Cancel / name / Done in place of the group bar */
 .imb-maskbar { display: flex; align-items: center; gap: 8px; height: 58px; padding: 0 10px calc(env(safe-area-inset-bottom)); }
@@ -466,7 +433,7 @@
 /* a dodge or burn stroke just painted shows for a moment, then fades */
 .rt-stroke.flash { stroke-dasharray: none; animation: db-flash 0.9s ease-out forwards; }
 @keyframes db-flash { from { opacity: 0.55; } to { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .rt-taps .tp-ring { animation: none; opacity: 0; } .rt-stroke.flash { animation: none; opacity: 0.4; } .im-scope { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .rt-taps .tp-ring { animation: none; opacity: 0; } .rt-stroke.flash { animation: none; opacity: 0.4; } }
 /* the Areas sheet */
 .ap { display: grid; gap: 8px; padding: 4px 2px 12px; }
 .ap-row { display: flex; align-items: center; gap: 4px; border-radius: 14px; background: rgba(255, 255, 255, 0.03); border: 1px solid transparent; }
@@ -500,10 +467,6 @@
 .imb-maskbar .mid { display: flex; justify-content: center; gap: 6px; }
 .imb-maskbar .ic { width: 44px; padding: 0; justify-content: center; }
 .imb-maskbar .ic:disabled { opacity: 0.3; }
-.im-masktitle { position: absolute; top: 8px; left: 50%; z-index: 5; padding: 0 16px; height: 36px; display: flex; align-items: center; border-radius: 999px; background: rgba(10, 10, 12, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(240, 180, 58, 0.45); color: var(--muted); font-size: 13px; white-space: nowrap; pointer-events: none; }
-.im-masktitle b { color: var(--text); font-weight: 600; margin-right: 4px; }
-.im-masktitle { transition: opacity 0.18s ease; }
-.im-masktitle.away { opacity: 0 !important; }
 .ap-row { flex-wrap: wrap; }
 .ap-ic.is-on { color: var(--accent); }
 .ap-acts { flex-basis: 100%; display: flex; gap: 6px; padding: 0 8px 10px 72px; flex-wrap: wrap; }
@@ -553,9 +516,6 @@
 .ims.left .ims-i { transform-origin: left center; }
 @media (prefers-reduced-motion: reduce) { .ims-i { scale: 1; } }
 /* the area's own button in the bar: a bar button like the rest, in its own colour, set apart */
-.imb-area { color: #6fd1c3 !important; }
-.imb-area .t { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.imb-area.on .imb-hl { background: rgba(111, 209, 195, 0.16); }
 /* the eye's "Showing what … affects" label: under the Whole photo / Areas switch, not behind it */
 .ed.im .edit-showing { left: 50%; top: 58px; transform: translateX(-50%); z-index: 5; white-space: nowrap; }
 /* Select subject: the parts */
@@ -567,15 +527,6 @@
 .ap-tile:disabled { opacity: 0.55; }
 .ed.im .edit-picking { top: 58px; z-index: 5; }
 /* the Photo / Areas switch in the top bar: two compact buttons, icon over a small label */
-.im-scope.top { position: relative; top: auto; left: auto; transform: none; flex: none; display: flex; gap: 0; padding: 2px; margin: 0 4px 0 auto; border-radius: 12px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--line); backdrop-filter: none; -webkit-backdrop-filter: none; }
-.im-scope.top button { flex-direction: column; justify-content: center; gap: 1px; width: 40px; height: 36px; padding: 0 2px; border-radius: 10px; font-size: 9.5px; line-height: 1; color: var(--muted); }
-.im-scope.top button.on { color: #111; font-weight: 600; }
-.im-scope.top .hl { border-radius: 10px; }
-.im-scope.top svg { position: relative; }
-.im-scope.top .t { position: relative; max-width: 38px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.im-scope.top button.more { width: 26px; color: var(--muted); }
-.im-scope.top b { position: absolute; top: 1px; right: 1px; min-width: 13px; height: 13px; padding: 0 3px; border-radius: 7px; font-size: 9px; line-height: 13px; background: var(--accent); color: #111; }
-.im-scope.top.away { opacity: 0.35; transform: none; pointer-events: none; }
 /* nothing sits over the top of the photo now: the eye's and the picker's labels go back up */
 .ed.im .edit-showing, .ed.im .edit-picking { top: 10px; }
 /* the corner slider's readout, inside its curve (kept within ~95px of the corner, clear of the ruler): the eye and the
@@ -601,9 +552,9 @@
 .ed.im-clean .edit-hist, .ed.im-clean .pin-overlay, .ed.im-clean .edit-showing, .ed.im-clean .im-split-x { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.25s ease; }
 .ed .ed-top, .ed .imb, .ed .ims-corner { transition: opacity 0.25s ease; }
 /* Ghost UI: while two fingers zoom or pan, all the chrome goes fully transparent (and untouchable); it comes back ~200 ms after the lift */
-.ed.im .ed-top, .ed.im .imb, .ed.im .ims, .ed.im .ims-corner, .ed.im .imc-read, .ed.im .im-scope, .ed.im .ed-minimap, .ed.im .edit-hist, .ed.im .mh, .ed.im .im-clipchip, .ed.im .ims-edits { transition: opacity 0.25s ease 0.2s; }
-.ed.im-ghost .vt, .ed.im-ghost .ed-top, .ed.im-ghost .imb, .ed.im-ghost .ims, .ed.im-ghost .ims-corner, .ed.im-ghost .imc-read, .ed.im-ghost .im-scope, .ed.im-ghost .ed-minimap, .ed.im-ghost .edit-hist, .ed.im-ghost .mh, .ed.im-ghost .im-clipchip, .ed.im-ghost .ims-edits { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.12s ease; }
-@media (prefers-reduced-motion: reduce) { .ed.im .ed-top, .ed.im .imb, .ed.im .ims, .ed.im .ims-corner, .ed.im .imc-read, .ed.im .im-scope, .ed.im .ed-minimap, .ed.im .edit-hist, .ed.im .mh, .ed.im .im-clipchip, .ed.im .ims-edits { transition: none !important; } }
+.ed.im .ed-top, .ed.im .imb, .ed.im .ims, .ed.im .ims-corner, .ed.im .imc-read, .ed.im .ed-minimap, .ed.im .edit-hist, .ed.im .mh, .ed.im .im-clipchip, .ed.im .ims-edits { transition: opacity 0.25s ease 0.2s; }
+.ed.im-ghost .vt, .ed.im-ghost .ed-top, .ed.im-ghost .imb, .ed.im-ghost .ims, .ed.im-ghost .ims-corner, .ed.im-ghost .imc-read, .ed.im-ghost .ed-minimap, .ed.im-ghost .edit-hist, .ed.im-ghost .mh, .ed.im-ghost .im-clipchip, .ed.im-ghost .ims-edits { opacity: 0 !important; pointer-events: none !important; transition: opacity 0.12s ease; }
+@media (prefers-reduced-motion: reduce) { .ed.im .ed-top, .ed.im .imb, .ed.im .ims, .ed.im .ims-corner, .ed.im .imc-read, .ed.im .ed-minimap, .ed.im .edit-hist, .ed.im .mh, .ed.im .im-clipchip, .ed.im .ims-edits { transition: none !important; } }
 /* Crop group: the Crop | Perspective | Lens switch lives in the top bar, centred between the back / undo cluster and Export */
 .im-clean-x { position: fixed; inset: 0; z-index: 90; background: transparent; border: 0; padding: 0; }
 /* clipping: a note while a tone setting blows out or crushes the photo, or the stripes' legend */
@@ -627,9 +578,6 @@
 button.im-clipchip.warn { font: inherit; font-size: 11.5px; color: var(--text); text-align: left; cursor: pointer; }
 button.im-clipchip.warn:active { transform: scale(0.98); }
 /* the Photo / Areas switch at the photo's bottom corner, opposite the slider; the clipping note sits above it */
-.im-scope.top.bottom { position: absolute; top: auto; bottom: 10px; margin: 0; z-index: 6; background: rgba(10, 10, 12, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
-.im-scope.bottom.at-left { left: 10px; }
-.im-scope.bottom.at-right { right: 10px; left: auto; }
 .ed.im .im-clipchip { bottom: 58px; }
 .ed.im.im-pos-left .im-clipchip { left: auto; right: 10px; }
 
@@ -814,10 +762,6 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .lyr .modes button.on.sub { background: rgba(255, 90, 95, 0.16); color: var(--m-sub); }
 .lyr .modes button.on.int { background: rgba(106, 168, 255, 0.16); color: var(--m-int); }
 /* the bar in area mode: the gap becomes a round amber + with its label */
-.imb-gw.newgap { justify-content: center; }
-.imb-bar .imb-new { flex: none; width: 76px; margin: 0 -18px; color: #fff; }
-.imb-new i { width: 30px; height: 30px; border-radius: 15px; background: var(--accent); color: #1a1205; display: grid; place-items: center; }
-.imb-new .t { font-size: 9.5px; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .mpc { animation: none !important; } }
 /* the hint pill lives in the context row, right of the + Add | − Take away switch (text wraps to two lines, swatch and ⓘ stay) */
 .mh.row { position: static; transform: none; flex: 1 1 0; min-width: 0; max-width: none; width: auto; margin: 0; height: 36px; padding: 0 5px 0 7px; gap: 5px; font-size: 11.5px; white-space: normal; border-radius: 12px; }
@@ -901,12 +845,11 @@ button.im-clipchip.warn:active { transform: scale(0.98); }
 .ed.mobile.im .ed-stage { position: relative; padding: 0; gap: 0; }
 .ed.mobile.im .ed-top { position: absolute; z-index: 12; top: 0; left: 0; right: 0; min-height: 44px; padding: calc(env(safe-area-inset-top) + 4px) 8px 0; pointer-events: none; }
 .ed.mobile.im .ed-top-actions { gap: 6px; }
-.ed.mobile.im .ed-top-actions > *, .ed.mobile.im .ed-top-actions .ed-mini, .ed.mobile.im .ed-export-wrap, .ed.mobile.im .im-more-wrap { pointer-events: auto; }
+.ed.mobile.im .ed-top-actions > *, .ed.mobile.im .ed-top-actions .ed-mini, .ed.mobile.im .ed-export-wrap { pointer-events: auto; }
 .ed.mobile.im .ed-top-actions .ed-mini { height: 36px; min-width: 36px; border-radius: 18px; color: var(--text); background: rgba(14, 14, 16, 0.5); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.08); }
 .ed.mobile.im .ed-top-actions .ed-mini:disabled { opacity: 0.4; }
 .ed.mobile.im .ed-export-split { box-shadow: 0 2px 10px rgba(0, 0, 0, 0.45); border-radius: 18px; }
 .ed.mobile.im .ed-export-menu, .ed.mobile.im .ed-save-pop { top: 48px; }
-.ed.mobile.im .im-scope { top: 52px; }
 .ed.mobile.im .ims-fine, .ed.mobile.im .im-split-x { top: 52px; }
 .ed.mobile.im .ed-minimap, .ed.mobile.im.im-pos-right .ed-minimap { top: 56px; }
 /* the dial and the setting strip sit above the stack: --stack-h is its height (set by MenuStack) */

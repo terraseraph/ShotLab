@@ -104,6 +104,14 @@ export function downloadModel(which: AiModelId = 'rawnind'): Promise<void> {
   )
 }
 
+/** Starts the model's session ahead of the first run (the worker only does it when the file is already on the device), for a photo whose result came from the cache: zooming would otherwise pay ~2 s for it. */
+export function warmModel(which: AiModelId): void {
+  if (lowMemory() || warmed[which]) return
+  warmed[which] = true
+  send({ op: 'warm', model: which }, () => undefined)
+}
+const warmed: Partial<Record<AiModelId, true>> = {}
+
 // ---- results
 const states = new Map<string, AiState>()
 const results = new Map<string, Linear16>()
@@ -192,6 +200,7 @@ export function denoise(key: string, file: Blob, headroom = 1, load?: () => Prom
       stored.headroom = headroom
       remember(k, stored)
       states.set(slot, { phase: 'ready', backend: 'cache', ms: 0 })
+      if (load) warmModel('nafnet')
       emit()
       return stored
     }
@@ -253,9 +262,6 @@ const cropOf = (img: Linear16, r: Rect): Linear16 => {
   for (let y = 0; y < r.h; y++) data.set(img.data.subarray(((r.y + y) * img.width + r.x) * 3, ((r.y + y) * img.width + r.x + r.w) * 3), y * r.w * 3)
   return { width: r.w, height: r.h, raw: img.raw, data, headroom: img.headroom }
 }
-
-/** Whether every block of `want` is already computed. */
-export const hasBlocks = (key: string, headroom: number, want: Block[]): boolean => want.every((b) => blocks.has(bk(key, headroom, b)))
 
 /**
  * Denoises the blocks of `want` that aren't computed yet, one model run each on the block plus 64 px of context, and keeps them

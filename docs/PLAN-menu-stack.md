@@ -3,6 +3,9 @@
 Written 2026-12-08. Based on a code inventory of every phone control (432: 60 menus, 263 settings, 109 values) and
 StoryLab's stacked menu (`StoryLab` commit 4437c4e). Mockup of the stack: `Design-mockups/shotlab-stack/`.
 
+**Status (2026-12-08): stages 1-5 are done** and shipped on the new phone editor. The current behaviour and selectors are in
+`docs/AGENT-UI.md` §7; this file is the design record. Open follow-ups are listed at the end.
+
 ## The three kinds, and where each one lives
 
 | Kind | What it is | Where it lives |
@@ -111,10 +114,26 @@ PHOTO  (top-bar ⋯)
 
 ## Staged build
 
-1. `MenuStack` component (levels, strips, breadcrumb, colours, spring motion) with EDIT as the root and
-   ADJUST (tabs), Retouch, Crop (+ PERSPECTIVE, LENS) as levels. Old drawers still reachable.
-2. Values everywhere on the dial: MIXER, GRADE, LOOK, Denoise Amount, Tonal focus as a setting; remove the Edits
-   drawer's sliders (Edits becomes history: what changed, tap to jump to it).
-3. Areas: AREAS › NEW AREA / AREA n › MASK replaces the Photo/Areas pill, the area bar, the area sheets.
-4. EXPORT and PHOTO stacks replace the ▾ menu, the Export drawer and the ⋯ menu.
-5. Remove the old drawers and switches; update AGENT-UI.md; rerun the Haiku walkthrough; refresh the reel driver.
+1. Done. `MenuStack` component (levels, strips, breadcrumb, colours, spring motion) with EDIT as the root and
+   ADJUST (tabs), Retouch, Crop (+ PERSPECTIVE, LENS) as levels.
+2. Done. Values everywhere on the dial: MIXER, GRADE, LOOK, Denoise Amount, Tonal focus as a setting; the Edits drawer
+   became a history (what changed, tap to jump to it, eye to switch off).
+3. Done. Areas: AREAS › NEW AREA / AREA n › MASK replaced the Photo/Areas pill, the area bar and the area sheets. A second
+   finger now cancels any one-finger action (`edit/gesture.ts`).
+4. Done. EXPORT and PHOTO stacks replaced the ▾ menu, the Export drawer and the ⋯ menu. Also: the AREA n level is the area's own
+   Adjust (Light, Colour, Detail), photo Denoise Fast | Best, video (timeline, trim, Export stack).
+5. Done. Dead code removed: the group bar (`ImBottom`'s `nav.imb-bar`), the Photo | Areas pill and mask-title CSS, the ⋯ popover
+   CSS, `imMore`, the unused `VideoBar.tsx`, SCUNet leftovers (none remained in code). The old drawers that are still reachable
+   are only the long lists (Looks, Auto, Edits, Versions, Layers). The desktop editor and the classic phone editor keep their
+   own panels untouched. `docs/AGENT-UI.md` is current and ends with the selector changes for automation; the reel driver
+   (`.claude/reels/v7/driver.cjs`, untracked) still needs its selectors moved (listed there).
+
+## Open follow-ups
+
+- **Areas lack some of the photo's tools:** an area has Light, Colour and Detail only. No Curve, Effects (glow, halation,
+  grain, flare...), noise reduction or lens for an area: the area renderer has nothing for them yet.
+- **Video key frames:** a clip has one grade for its whole length. Values over time (set at a frame, ease to the next) and
+  automatic key frames by scene change are not built. Retouch and Auto are hidden on video.
+- Batch "Chosen" needs the gallery's Select mode, which the editor on a phone does not have: it shows a hint while empty.
+- Export watermark has no live preview on the photo.
+- The Haiku walkthrough and the reel driver have not been rerun on the final UI.

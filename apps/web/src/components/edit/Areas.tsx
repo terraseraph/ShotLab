@@ -274,13 +274,6 @@ export function MaskBar(o: { onCancel: () => void; onDone: () => void; onUndo: (
   )
 }
 
-/** Building a mask: what's being built, where the Whole photo / Areas switch was. */
-export const MaskTitle = ({ name, away }: { name: string; away?: boolean }) => (
-  <motion.div className={`im-masktitle ${away ? 'away' : ''}`} initial={{ opacity: 0, transform: 'translate(-50%, -6px)' }} animate={{ opacity: 1, transform: 'translate(-50%, 0px)' }} transition={{ duration: 0.2 }}>
-    <b>{name}</b> · mask
-  </motion.div>
-)
-
 /** The mask's tools in one row, and (sub) the active tool's modes in one more. */
 export const MaskTools = ({ children, sub, card }: { children: ReactNode; sub?: ReactNode; card?: ReactNode }) => (
   <div className="imb-rt">

@@ -270,11 +270,6 @@ export async function aiModelOf(id: number): Promise<AiModelId | null> {
   return m
 }
 
-/** Whether AI Denoise can run on this photo (Bayer RAWs: RawNIND; JPEG, PNG, WebP, HEIC and other RAWs: NAFNet). */
-export async function aiSupported(id: number): Promise<boolean> {
-  return (await aiModelOf(id)) !== null
-}
-
 /** Whether AI Denoise on this photo looks like it fits this device's memory (phones: large photos may not). */
 export async function aiFits(id: number): Promise<{ fits: boolean; needed: number; budget: number }> {
   const src = source()
@@ -308,7 +303,7 @@ function startPreview(id: number, plain: Linear16): Promise<Linear16> {
   const key = aiKey(id), pk = previewKey(key, plain)
   return source().read(entry(id).photo).then((f) => ai.denoise(pk, f, plain.headroom ?? 1, () => Promise.resolve(previewInput(plain)), key))
 }
-/** The model's preview input: the working image, at most PREVIEW_EDGE (tiles cost ~1.4 s each on a desktop GPU: 35 at 3072, 15 at 2048). */
+/** The model's preview input: the working image, at most PREVIEW_EDGE (tiles cost ~0.1 s each on a desktop GPU once the model is loaded: 35 at 3072, 15 at 2048). */
 export const PREVIEW_EDGE = 2048
 const previewInput = (plain: Linear16): Linear16 => {
   const s = shrinkLinear(plain, PREVIEW_EDGE)

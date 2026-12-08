@@ -23,8 +23,6 @@ export const IM_GROUPS: { id: ImGroupId; label: string; icon: string }[] = [
   { id: 'crop', label: 'Crop', icon: 'M7 3v14h14M3 7h14v14' },
   { id: 'ai', label: 'Auto', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
 ]
-/** Editing an area, these groups (whole-photo only, and Effects, whose place the area's own shape takes) make way for the area's button. */
-const AREA_HIDES: ImGroupId[] = ['effects', 'retouch', 'crop', 'ai']
 /** Groups with a list of settings (the others open a panel or a drawer). */
 export const SLIDER_GROUPS: ImGroupId[] = ['light', 'colour', 'detail', 'effects', 'curve']
 
@@ -589,35 +587,20 @@ function CornerSlider({ p, side, onDrag, rest, swiping = false }: { p: DialParam
 }
 
 // ---------------------------------------------------------------- the bottom panel
-export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos, onSlide, dots, hint, area, onNew, bar, stack, noRead = false, holdDesc = false, swiping = false }: {
-  group: ImGroupId
-  onGroup: (g: ImGroupId | 'more') => void
+export function ImBottom({ p, top, pos, onPos, onSlide, hint, stack, noRead = false, holdDesc = false, swiping = false }: {
   /** The chosen setting (slider groups). */
   p: DialParam | null
-  /** Retouch / Crop: their own controls in place of the readout and slider. */
-  panel: ReactNode
   /** Retouch: its tools and actions, above the readout and slider. */
   top?: ReactNode
-  /** How many edits: shown on the bar's Edits button. */
-  editCount: number
   pos: SliderPos
   onPos: () => void
   onSlide: (on: boolean) => void
-  /** Groups with edits (a dot on their button). */
-  dots: Partial<Record<ImGroupId, boolean>>
   hint?: string
-  /** Editing an area: the groups that don't apply give their room to one button for the area itself (its shape and
-   *  actions, or a new area); the rest keep their places. */
-  area?: { label: string; on: boolean; isNew: boolean; onClick: () => void }
-  /** Editing an area: the empty gap between the groups and the area's button becomes "+ New area". */
-  onNew?: () => void
   /** A swipe on the photo is changing the value (the corner slider's readout follows the knob meanwhile). */
   swiping?: boolean
   /** Swiping up / down through the settings: the one-liner stays up (and follows), and goes half a second after. */
   holdDesc?: boolean
-  /** Replaces the group bar (building a mask: Cancel / Done). */
-  bar?: ReactNode
-  /** The stacked menu (MenuStack) in place of the group bar, outside area mode. */
+  /** The stacked menu (MenuStack). */
   stack?: ReactNode
   /** The EDIT root: nothing chosen, so no readout row. */
   noRead?: boolean
@@ -634,7 +617,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
     const t = setTimeout(() => setDesc(null), 500)
     return () => clearTimeout(t)
   }, [pk, holdDesc])
-  const descOn = !!desc && !panel && !step
+  const descOn = !!desc && !step
   return (
     <div className="imb" onPointerDown={(e) => e.stopPropagation()}>
       <AnimatePresence>
@@ -644,7 +627,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
           </motion.p>
         )}
       </AnimatePresence>
-      {p && pos !== 'center' && !panel && (
+      {p && pos !== 'center' && (
         <CornerSlider
           p={p}
           side={pos}
@@ -668,7 +651,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
           }
         />
       )}
-      {panel ?? (
+      {(
         <>
           {top}
           {!(p && pos !== 'center') && !noRead && <div className="imb-read">
@@ -699,54 +682,7 @@ export function ImBottom({ group, onGroup, p, panel, top, editCount, pos, onPos,
           {!p && top && pos === 'center' && <div className="ims-arc" aria-hidden />}
         </>
       )}
-      {bar ?? stack ?? <nav className="imb-bar" aria-label="Edit groups">
-        {IM_GROUPS.map((g) =>
-          area && AREA_HIDES.includes(g.id) ? (
-            // the groups that don't apply leave their room empty (nothing else moves); the last holds the area's button
-            g.id === AREA_HIDES[AREA_HIDES.length - 1] ? (
-              <span key="area" className="imb-gw area">
-                <span className="sep" aria-hidden />
-                {!area.isNew && (
-                  <button className={`imb-area ${area.on ? 'on' : ''}`} onClick={area.onClick} aria-pressed={area.on} aria-label={`${area.label}: its shape and actions`}>
-                    {area.on && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
-                    <Svg d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" />
-                    <span className="t">{area.label}</span>
-                  </button>
-                )}
-              </span>
-            ) : g.id === AREA_HIDES[1] ? (
-              // the gap: a round amber + with its label
-              <span key={g.id} className="imb-gw newgap">
-                {onNew && (
-                  <button className="imb-new" onClick={onNew} aria-label="New area">
-                    <i><Svg d="M12 5v14M5 12h14" size={18} /></i>
-                    <span className="t">New area</span>
-                  </button>
-                )}
-              </span>
-            ) : (
-              <span key={g.id} className="imb-gw" aria-hidden />
-            )
-          ) : (
-            <span key={g.id} className="imb-gw">
-              <button onClick={() => onGroup(g.id)} aria-pressed={g.id === group} className={g.id === group ? 'on' : ''}>
-                {g.id === group && <motion.span layoutId="imb-bar-hl" className="imb-hl" transition={{ type: 'spring', visualDuration: 0.28, bounce: 0.18 }} />}
-                <Svg d={g.icon} />
-                {g.label}
-                {dots[g.id] && <i className="dot" />}
-              </button>
-              {g.id === 'looks' && <span className="sep" aria-hidden />}
-            </span>
-          )
-        )}
-        <span className="imb-gw">
-          <button onClick={() => onGroup('more')} aria-label={`Edits: ${editCount}`}>
-            <Svg d="M4 6h2M10 6h10M4 12h2M10 12h10M4 18h2M10 18h10" />
-            Edits
-            {editCount > 0 && <b className="cnt">{editCount}</b>}
-          </button>
-        </span>
-      </nav>}
+      {stack}
       <AnimatePresence>{step && p && <Stepper key={p.key} p={p} x={step.x} y={step.y} onClose={() => setStep(null)} />}</AnimatePresence>
     </div>
   )

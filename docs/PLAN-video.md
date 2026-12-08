@@ -1,8 +1,8 @@
 # Plan: video in the web app
 
-Written 2026-12-08. Today the web app accepts video files, but every video call in `apps/web/src/api.ts`
-(`video`, `setVideo`, `autoKeys`, `exportVideo`) is a "later" stub; `components/edit/VideoBar.tsx` (scrub + key
-frames) came over from ShotDrop. Roadmap phase 7.
+Written 2026-12-08. **Status: phases 1-3 are built** (open and preview, timeline with trim and live playback, Export stack,
+static areas); `lab/video/` holds the engine and `components/edit/Clip.tsx` the timeline and the video Export card. The old
+ShotDrop `VideoBar.tsx` is deleted. **Open: phase 4 (key frames, below), per-frame object masks, HDR video.** Roadmap phase 7.
 
 ## What "video" means here
 

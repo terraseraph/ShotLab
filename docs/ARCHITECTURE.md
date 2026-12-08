@@ -20,7 +20,8 @@ The server only hands out static files. Nothing is uploaded and no image work ru
 | Live preview | GPU, WebGL2 (`gl.ts`) | Same engine as Electron, so the same speed as ShotDrop |
 | RAW decode | WASM in a Web Worker (`shotdrop-raw`) | About 1.5–2× native; embedded preview shown first |
 | Export | GPU render, tiled; encoder in a worker | One pipeline for preview and export |
-| Video | WebCodecs + WebGL | Hardware decode/encode; no server ffmpeg |
+| Video | WebCodecs (Mediabunny) + WebGL | Hardware decode/encode; no server ffmpeg. See Video engine |
+| AI Denoise, Select object | ONNX Runtime Web in a worker (WebGPU, else wasm) | Models download once to Cache Storage. See AI models |
 | Drive / Dropbox | Their HTTP APIs, called from the browser | Tokens in IndexedDB |
 | AI | Provider API, called from the browser with the user's key | Optional proxy later |
 | FTP / SFTP | Desktop app (Node), or an optional byte relay | Browsers can't open raw TCP sockets |
@@ -65,6 +66,56 @@ stays sRGB (`set_space(0)`, byte-identical to before) for JPEG/PNG/HEIC and old 
 
 The develop deliberately reproduces ShotDrop's `dcraw_emu -4 -o 1 -w [-h]` output so recipes look the same in both apps
 (`BASE_RAW` in `packages/grade` assumes that scale). `scripts/raw-check.mjs` measures the match.
+
+## Phone editor: the stacked menu
+
+The new phone editor (`components/Edit.tsx` with `im` true, the default; `phoneEditor = 'classic'` keeps the old dock) has one
+navigation model, `components/edit/MenuStack.tsx`. There are three kinds of thing (`docs/PLAN-menu-stack.md`):
+
+- **Menu**: a *level* in the stack. The front card is full size, the levels behind shrink to lit strips (tap one to go back), and
+  older ones fold into a breadcrumb pill, so the photo keeps at least 55% of the height. A level is a `StackLevel` (id, label,
+  colour, `card`, optional `minis` for its parent strip, `onBack`); `Edit.tsx` builds the list for the current state
+  (`stackLevels`: the editing levels, `areaLevels` for Areas, `ovLevels` for the Export and Photo stacks).
+- **Setting** (on/off, one of a few, an action): chips, segmented controls and switches on the front card (`StackBits.tsx`).
+- **Value** (a number): never on the card. It is a `DialParam` on the setting strip (`ImStrip`) with the corner dial
+  (`ImBottom` / `CornerSlider`), the photo swipes (`Touch.ts`) or the typed stepper.
+
+Sheets (`ImDrawer`) are only for long lists: Looks, Auto chat, Edits history, Versions, Layers. The root is EDIT (Looks, Adjust,
+Areas, Retouch, Crop, Auto, Edits); Export (hold or the split button) and Photo (the top-bar dots) replace the editing stack
+and return to it exactly as it was. Gestures live in `edit/gesture.ts` (a window-level tracker: a second finger cancels the first
+finger's action and the gesture stays pinch / pan until every finger is up). The desktop editor and the classic phone editor
+keep their own rail, panels and dock; they share the same `recipe`, `DialParam` lists and the mask UI.
+
+## Video engine
+
+`lab/video/video.ts` (the editor imports it through `components/edit/videoEngine.ts`; pure maths in `plan.ts`, colour in
+`colour.ts`). Mediabunny (MPL-2.0, loaded on first use) demuxes and muxes MP4 / MOV and drives WebCodecs: a frame is decoded from
+the nearest key frame, uploaded to an off-screen `GradeGL` and graded with the same recipe path as a photo, so looks match.
+`frameAt` gives the editor's working frame; `play` / `stop` run a live playback of the trimmed range (an HTMLVideoElement feeding
+the grader); `exportVideo` decodes the trimmed range, grades, encodes (H.264, HEVC where the browser can) and writes an MP4 with the
+source audio (copied when MP4 can hold it, else AAC). A clip has one grade for its whole length; the trim is `recipe.video.trim`.
+The UI is the timeline `.vt` (`Clip.tsx`) and the video variant of the EXPORT stack (`VideoXCard`). Phones cap the output at 1080p.
+Not done: key frames (values over time), per-frame object masks, HDR video.
+
+## AI models
+
+All run on the device in `lab/ai/denoise-worker.ts` (one worker, one job at a time, `lab/ai/ai.ts` is the page side) with ONNX
+Runtime Web: WebGPU first, WebAssembly fallback. Model files are checked by SHA-256 and kept in Cache Storage; results are kept in
+OPFS (`lab/ai/cache.ts`, keyed by model, format and the file).
+
+| Model | Used for | Size and host |
+|---|---|---|
+| RawNIND UtNet2 (CC BY 4.0) | AI Denoise "Best" on Bayer RAWs, tiled by `native/shotlab-raw` | 31 MB, Hugging Face mirror |
+| NAFNet width32, SIDD (MIT) | "Best" on every other photo (JPEG, PNG, WebP, HEIC, X-Trans and small RAWs) | 117 MB, ShotLab's S3 bucket `shotlab-models` (`NAFNET_URL` in `lab/ai/model.ts`) |
+| SlimSAM-77 (Apache-2.0) | Select object (Areas) | 14 MB, Hugging Face |
+
+Denoise has three modes (`AiDenoise.tsx`): Off, **Fast** (a GPU filter in the grade, any photo or video, nothing to download) and
+**Best** (the model; photos only, asks before the one-time download). NAFNet takes exactly 512 px tiles (`lab/ai/plan.ts`):
+the full-size run uses 512 px tiles overlapping by 64, feathered; the editor's preview runs on the working image shrunk to 2048
+(`decode.startPreview`); a **zoomed region** (`detail.ts` `withAi`, `ai.denoiseRegion`) runs on a fixed grid of 384 px blocks, each
+with 64 px of context so one block is exactly one 512 tile (about 0.1 s each on a desktop GPU). Blocks are kept per photo, so
+panning costs nothing, and a full-size result, when it exists, is cropped instead. A region touching more than 16 blocks keeps the
+preview. The NAFNet session is created ahead of the first zoom (`ai.warmModel`) when a photo's result came from the cache.
 
 ## Tiled export
 

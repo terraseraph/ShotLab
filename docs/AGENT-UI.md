@@ -320,7 +320,7 @@ The layout is a three-column grid: tool rail | photo | tool sheet (340 px), with
 
 ## 7. Editor on a phone (new immersive editor, the default)
 
-At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-menu-stack.md`):
+At **360×740 to 390×844**, from top to bottom (the stacked menu, `docs/PLAN-menu-stack.md`, all five stages done). The page keeps `scrollWidth` equal to the screen width at 360:
 
 ```
 ┌──────────────────────────────────────────┐
@@ -336,13 +336,13 @@ At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-men
 └──────────────────────────────────────────┘
 ```
 
-**The stack** (`edit/MenuStack.tsx`, in the bottom panel `.imb` where the group bar used to be). Levels, each its own colour. The photo (`.edit-zoom`, aspect set by `--ar` on `.edit-canvas`) is top-aligned under the slim top bar at every depth, never vertically centred (it recentres only while cropping). Strip pills show their name fully or not at all (`.ims.names`), never a clipped letter; every strip pill has an icon (`.ims-i .ic svg`). Chips (`MfChips`) carry an icon in their own colour (`ParamIcon` key) or a colour dot:
+**The stack** (`edit/MenuStack.tsx`, in the bottom panel `.imb`). Levels, each its own colour. The photo (`.edit-zoom`, aspect set by `--ar` on `.edit-canvas`) is top-aligned under the slim top bar at every depth, never vertically centred (it recentres only while cropping). Strip pills show their name fully or not at all (`.ims.names`), never a clipped letter; every strip pill has an icon (`.ims-i .ic svg`). Chips (`MfChips`) carry an icon in their own colour (`ParamIcon` key) or a colour dot:
 
 | Level | Front card holds | Reached by |
 |---|---|---|
 | **EDIT** (root) | `nav[aria-label="Edit menu"]`: buttons **Looks ▤, Adjust, Areas, Retouch, Crop, Auto ▤, Edits ▤** (▤ = opens a drawer, a ⌄ chevron `.opn .chev` = opens a deeper level, a dot `i.has` / `i.dot` = has edits, never "opens"; every tool, tab, chip and strip pill has its own colour icon, `style --tc`) | start state |
 | **LOOK** | `.mf-chips` Tones as `button.mf-chip[role=radio]` (Corrected, Warmer, Golden, …); `.mf-acts` buttons **Save as my look** (opens `form.mf-name`: `input[aria-label="Look name"]`, Save / Cancel; saves the look only), **Remove look** (takes the look off and returns to EDIT), **Browse looks ▤** (reopens the Looks sheet). Strength, Pop (built-in looks only) and Vignette (looks that have one) are values on the strip/dial (keys `strength`, `pop`, `vignette`; none for a whole-edit preset). Code: `lvLook(target)` takes `{kind:'photo'}` or `{kind:'area', i}` so the area look can reuse it | Looks ▤ › pick a look in the sheet (a tap only previews it and shows the sticky bar `.lk-confirm[aria-label="Use this look?"]` with `button.mf-btn.go` **Use this look** and **Cancel**; Use this look applies it, closes the sheet and pushes LOOK; Cancel or closing the sheet drops the preview and keeps the previous look; tones and the already-applied look still act at once); Edits ▤ › the Look row |
-| **ADJUST** | `[role=tablist][aria-label="Adjust"]` with `[role=tab]` **Light, Colour, Detail, Effects, Curve** (switch in place; the last tab is remembered, `shotlab.edit.adjustTab`). Each `[role=tab]` has an icon (own colour). Per tab, under the tabs: **Light** `.mf-hist[role=img]` live histogram with the four tone regions shaded (Blacks, Shadows, Highlights, Whites; the strip's chosen one is lit); **Colour** `button.mf-link` **Mixer ⌄**, **Grade ⌄** (dot = has edits) and `.mf-tt` the Temp / Tint gradients with a marker; **Detail** `canvas.mf-patch` the photo's centre at 3x (Sharpen / noise check); **Detail** `button.mf-sw[role=switch][aria-label="AI Denoise"]` (any photo may ask to download its model first; video shows the "works on photos, not video" note); **Effects** `[role=radiogroup][aria-label="Tonal focus"]` chips Off / Shadows / Mids / Highlights (`[role=radio]`, `aria-checked`), plus the hint "Drag the flare source on the photo." while Flare > 0; **Curve** `[role=radiogroup][aria-label="Curve channel"]` chips RGB / R / G / B and the graph `svg.mf-curve` | Edit › Adjust |
+| **ADJUST** | `[role=tablist][aria-label="Adjust"]` with `[role=tab]` **Light, Colour, Detail, Effects, Curve** (switch in place; the last tab is remembered, `shotlab.edit.adjustTab`). Each `[role=tab]` has an icon (own colour). Per tab, under the tabs: **Light** `.mf-hist[role=img]` live histogram with the four tone regions shaded (Blacks, Shadows, Highlights, Whites; the strip's chosen one is lit); **Colour** `button.mf-link` **Mixer ⌄**, **Grade ⌄** (dot = has edits) and `.mf-tt` the Temp / Tint gradients with a marker; **Detail** `canvas.mf-patch` the photo's centre at 3x (Sharpen / noise check); **Detail** `button.mf-sw[role=switch][aria-label="Denoise"]` and its Off | Fast | Best chips (Best may ask to download its model first; video shows "Best works on photos, not video"); **Effects** `[role=radiogroup][aria-label="Tonal focus"]` chips Off / Shadows / Mids / Highlights (`[role=radio]`, `aria-checked`), plus the hint "Drag the flare source on the photo." while Flare > 0; **Curve** `[role=radiogroup][aria-label="Curve channel"]` chips RGB / R / G / B and the graph `svg.mf-curve` | Edit › Adjust |
 | **RETOUCH** | the old Retouch tool row (Spot fix / Dodge / Burn chips, Heal / Fill, item actions) | Edit › Retouch |
 | **CROP** | `CropRow` (rotate, flip, aspect chips `.cr-asp`, each with a little frame `i.ar` of its ratio) + `button.mf-link` **Perspective ⌄**, **Lens ⌄** | Edit › Crop |
 | **PERSPECTIVE** | `button.mf-sw[role=switch]` "Constrain crop" (`aria-checked`) | Crop › Perspective |
@@ -359,12 +359,11 @@ At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-men
 - **Captions:** the phone stack's cards carry no static how-to text ("swipe the photo", "pick a group"). Text on a card is only a live readout (output size, trim, estimate, progress), a blocker or error, a confirmation, or the mask hint pill. How-to lives in the mask ⓘ legend (`button.mh-i`; it also says the first piece always adds) and the gesture tip (⋯ › View › Gestures help), which also covers typing a value and the flare dot.
 - **Curve graph** (`svg.mf-curve`, 120 px tall; `circle.pt[data-pt]` are the points, 2 to 5): tap an empty place to add a point, drag a point to move it (touch target 48 px; the ends move up and down only), double-tap an interior point to remove it. Edits write `curve` (RGB), `curveR`, `curveG`, `curveB` (a straight line removes the key). Strip values on the Curve tab: **Shadows, Darks, Lights, Highlights** (±100, `curvePara`). While a finger is on the graph the strips behind the card hide (`MenuStack` `compact`) so the photo keeps 55%.
 - **Flare:** Effects strip **Flare** (0…100) and, while it is above 0, **Flare size** (0…100, reset 50; recipe `flareSize`). The source is a dot `button.flare-dot[aria-label="Flare source: drag to move"]` on the photo (48 px target; writes `flareX`, `flareY`). Vignette's **Midpoint** and **Vignette feather** show only while Vignette is not 0; Grain's **Size** and **Roughness** only while Grain is above 0; **Focus darken** and **Focus grey** only while Tonal focus is not Off.
-- **AI Denoise** on a phone: the switch above; while it is on the Detail strip gets **AI amount** (1…100, reset 50).
+- **Denoise** on a phone (photos and video): the Detail tab has `button.mf-sw[role=switch][aria-label="Denoise"]` (with a status text); tapping it opens `.ad-box` with chips `[role=group][aria-label="Denoise"] .ad-chip` **Off | Fast | Best** (`aria-pressed`). Fast is a GPU filter, nothing to download, any photo or video. Best is the AI model, photos only (a video shows "Best works on photos, not video"), and asks before its one-time download (RawNIND 31 MB for Bayer RAWs, NAFNet 117 MB for everything else). While Fast or Best is on the Detail strip gets **Denoise** (key `aiDn`, 1…100, reset 50). The top-bar `button.ed-dn` opens the same chips in `.ed-dn-pop`.
 - At the EDIT root nothing is chosen: no setting strip, no dial, no readout row, photo swipes do nothing (a tap on the photo
   still dims nothing). Inside a level the strip, dial and swipes show that level's values exactly as the groups did
   (Straighten for CROP, Vertical… for PERSPECTIVE, Distortion… for LENS; same param keys as in §10).
-- Looks and Auto open drawers; **Looks** is now a browse list only: picking a look closes it and opens LOOK. **Areas** pushes the AREAS level (see the table). The Photo | Areas scope pill, the area bar, the group bar and the New area / Areas / Mixer & grade drawers are gone on phones; the breadcrumb and strips say where you are (Edit › Areas › <area> › Mask). Going back from AREAS (strip "Back to Edit") leaves area mode.
-  **Edits ▤** (root only) opens the Edits history drawer.
+- **Looks**, **Auto**, **Edits** (and **Layers**, **Versions** from inside the stack) open drawers, because they are long lists. **Looks** is a browse list only: picking a look closes it and opens LOOK. **Areas** pushes the AREAS level (see the table). The breadcrumb and strips say where you are (Edit › Areas › <area> › Mask). Going back from AREAS (strip "Back to Edit") leaves area mode. **Edits ▤** (root only) opens the Edits history drawer.
 - **Going back:** tap a strip `button.mstrip[aria-label="Back to <Level>"]` (e.g. "Back to Edit", "Back to Crop"), or the
   breadcrumb pill `.mpocket` (`button.mcrumb[aria-label="Back to <Level>"]`) that older levels fold into, or press **Escape**,
   or the phone's **Back** (each level past the root holds one history entry: `popstate` pops one level; with a drawer open
@@ -382,8 +381,8 @@ At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-men
 | Back (done) | `[aria-label="Done: back to the photos"]`. The whole top row is a slim overlay on the photo (round, blurred icons with a soft shadow); the photo starts at the top of the screen |
 | Undo / Redo | `[aria-label="Undo"]`, `[aria-label="Redo"]` |
 | Compare | `button.im-cmp[aria-label="Hold to see the original"]`: shows the original only while pressed (pointerdown/up) |
-| AI Denoise | `button.ed-dn` (photos; its aria-label describes the state). See §11 |
-| Export | `.ed-export-go` ("Export JPEG"): a **tap** exports now with the saved options (a download in a browser). **Press and hold** (~400 ms) it, or tap `.ed-export-more[aria-label="Share and export options"]` (the ▾ / share icon), to replace the EDIT stack with the EXPORT stack (below). The ▾ popover and the Export drawer are gone on the new phone editor (the classic editor keeps them) |
+| Denoise | `button.ed-dn` (its aria-label describes the state; opens `.ed-dn-pop` with Off \| Fast \| Best when a choice is needed). See §11 |
+| Export | `.ed-export-go` ("Export JPEG"): a **tap** exports now with the saved options (a download in a browser). **Press and hold** (~400 ms) it, or tap `.ed-export-more[aria-label="Share and export options"]` (the ▾ / share icon), to replace the EDIT stack with the EXPORT stack (below). There is no ▾ popover or Export drawer on the new phone editor (the classic editor has them) |
 | More | `.im-more[aria-label="More"]` (⋯) replaces the stack with the PHOTO stack (below); tap it again to close |
 
 **EXPORT stack** (hold Export or tap ▾). The levels are `.mstack` cards; the first strip `button.mstrip[aria-label="Back to Edit"]` returns to the editing stack exactly as you left it (also Escape / Android Back). Breadcrumb: Edit › EXPORT › SIZE | FINISH › WATERMARK | BATCH | MORE.
@@ -401,17 +400,13 @@ At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-men
 - **VIEW** card: switch "Histogram", chips `[aria-label="Clipping warnings"]` Off | Warn | While sliding | Always, chips `[aria-label="Slider side"]` Left | Centre | Right, buttons Full screen, Hide controls (restore with `[aria-label="Show the controls"]`), Gestures help (goes to Adjust with the gesture tip), Classic editor, Record actions ▤ ("Stop recording" while recording).
 - Edits ▤ lives on the EDIT root only. Close the Versions drawer with `.imd-scrim` near the top (`{ x: 180, y: 30 }`); drawers animate out, wait about 0.5 s.
 
-**Scope switch:** gone on phones (stage 3). The stack's strips and breadcrumb (`Edit › Areas › Radial 1 › Mask`) say whether you are on the whole photo or in an area; "Back to Edit" returns to the whole photo.
-
 **Setting strip** `.ims`:
 - Starts 56 px below the top of the photo area (under the slim top bar); also in area mode (while building a mask the layers pill is in the top bar itself and the strip starts at 56 px).
 - Only the round icon of a pill takes touches (`.ims-i .ic`); the name that opens beside it for ~1.5 s after a tap does not, so a swipe that starts over it still changes the value. The Range settings have their own icons: From `rlo`, To `rhi`, Smooth `rsoft` (Range, for colour, `rrange`).
 - Pills `button.ims-i[aria-label="<Label> <value>"][aria-pressed]`, for example `"Exposure +0"`.
 - **Tap a pill** to select that setting.
 - **Tap the selected pill again** to switch the setting off or on. Its value is kept.
-- The Colour tab adds `[aria-label="White balance picker"]` (outside Mixer and Grade). Mixer and Grade are levels now (for an area too); the "Mixer & grade" drawer is gone on phones.
-
-**Group bar** `nav.imb-bar[aria-label="Edit groups"]`: no longer shown on the new phone editor (the stack replaces it everywhere, areas included; `button.imb-new` and `[aria-label="<name>: its shape and actions"]` are gone).
+- The Colour tab adds `[aria-label="White balance picker"]` (outside Mixer and Grade). Mixer and Grade are levels (for an area too).
 
 **Setting a value exactly (the reliable way on a phone)**
 1. Tap the readout: `[aria-label="<Label> <value>: tap to type"]`.
@@ -430,17 +425,18 @@ At **390×844**, from top to bottom (the stacked menu, stage 1 of `docs/PLAN-men
   - Lifting the finger more than 44 px above the track gives fine mode (×0.12).
 
 **Drawers** `div.imd[role=dialog][aria-label=<title>]`
-- Titles: Looks (also the area's look picker), Auto, Edits, Export, Layers, Marking an area.
+- Titles: Looks (also the area's look picker), Auto, Edits, Versions, Layers, Marking an area (the mask legend). Export, Photo and Areas are stack levels, not drawers.
 - Snap heights are 36 / 50 / 92 % of the screen. Drag the handle `.imd-h` to resize.
 - **Close:** tap the clear scrim `.imd-scrim` above the drawer, or drag the handle more than 90 px below the lowest snap.
 - **Edits drawer = history** (`ImHistory`, `.imh`): sections (`h3.imd-t`) Look, Light, Colour, Detail, Effects, Curve, Areas, Crop, Retouch, only the ones with changes; empty: "Nothing changed yet" (`.imd-none`). Each `.imh-r` row has `button.imh-main` (`[aria-label="<Label> <value>: go to it"]`: closes the drawer and jumps to that level with the value selected: Adjust tab + strip value, LOOK, CROP / PERSPECTIVE / LENS value, Retouch item, Area) and, where it can be switched off, `button.imh-eye` `[aria-label="Switch <Label> off|on"]` (`aria-pressed`; off shows "<value> off" and the row dims; Look, values, Areas and Retouch marks have it; Mixer, Grade, Curve, Crop rows don't). **No sliders and no Reset all in it.** After the list: "Layers ›" (with areas) and links "Looks ›", "AI ›", "Switch to the classic editor ›". Curve and Mixer/Grade rows jump to Adjust › Colour for now.
 
 **Photo gestures:** touch only, see §15.
 - One finger sideways changes the value; up/down picks the setting.
-- Two fingers pinch and pan. The new phone editor lets the photo go past its edges: at any zoom it can be panned out by 35% of the stage width / height (`OVERPAN`), with rubber-band resistance while the fingers are down and a spring back when they lift; zoom runs from 0.55 (below fit) to 8. The classic editor and desktop keep the photo inside its frame (no pan at fit, pan only within the zoomed image).
+- Two fingers pinch and pan. A second finger cancels whatever the first finger started (the second-finger rule, §15). The new phone editor lets the photo go past its edges: at any zoom it can be panned out by 35% of the stage width / height (`OVERPAN`), with rubber-band resistance while the fingers are down and a spring back when they lift; zoom runs from 0.55 (below fit) to 8. The classic editor and desktop keep the photo inside its frame (no pan at fit, pan only within the zoomed image).
 - Crop mode has its own pan rules: on the photo the one-finger swipe is the strip's value (a frame move needs a ~300 ms hold on the frame, handles move at once), two fingers still pinch and pan, double-tap Fit / 100% is off, and the corner handles move the crop at once.
 - Tap dims or undims the controls; in AREAS / NEW AREA a tap on an area on the photo opens it (AREA n); in AREA n it switches to that area.
 - Double-tap zooms.
+- The **Hand** tool (first in the MASK tool row) pans the photo with one finger and grabs markers; it never adds to the mask. Layers ▤ (the pill in the top bar while a mask is built, or Areas › Layers) is the long list of every area and its pieces.
 - There is no swipe to the next photo. Leave with Back.
 
 ## 8. Editor on a phone (classic editor)
@@ -605,7 +601,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 ### Areas (local adjustments and masks)
 - **Opening it:**
   - Desktop: rail "Areas" (Alt+5).
-  - New phone editor: Edit › **Areas** pushes the AREAS level (see the stack table in §7): a chip per area, + New area, Layers ▤. A tap on a chip opens AREA n; a long press goes to its MASK; "+ New area" opens NEW AREA, whose tool tiles go straight into MASK. The old `[aria-label="Edit areas"]` pill, the area bar and the New area / Areas sheets are gone on phones. The desktop Areas panel below (`.ap-row`, `AreaPicker`) is unchanged.
+  - New phone editor: Edit › **Areas** pushes the AREAS level (see the stack table in §7): a chip per area, + New area, Layers ▤. A tap on a chip opens AREA n; a long press goes to its MASK; "+ New area" opens NEW AREA, whose tool tiles go straight into MASK. The desktop Areas panel below (`.ap-row`, `AreaPicker`) is unchanged.
   - The classic phone editor has no Areas.
 - **Area list:** `.ap-row`, each with:
   - `[aria-label="Edit <name>"]`.
@@ -829,17 +825,19 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   says which one the open photo uses: "Photo model (NAFNet)" or "RAW model (RawNIND)".
 - On first use of a model it asks first ("Downloads the NAFNet model once (117 MB, from ShotLab, MIT)", credit line
   below) and downloads only after the tap (it is big). It runs on WebGPU, else on the CPU, which takes minutes.
+- **Modes: Off | Fast | Best** (`.ad-chips[role=group][aria-label="Denoise"] .ad-chip`, `aria-pressed`). **Fast** is a GPU filter in the grade
+  (any photo or video, nothing to download, replaces the manual Noise sliders). **Best** is the AI model (photos only).
 - **Desktop:**
-  - Detail sheet: switch `input[role=switch][aria-label="AI Denoise"]`. Turning it on the first time asks
+  - Detail sheet: switch `input[role=switch][aria-label="Denoise"]` (status beside it), then the chips. Choosing Best the first time asks
     "Download and turn on" / "Cancel".
   - Progress: `.ad-progress[role=progressbar]` (download, then "Denoising on the GPU… n of N" tiles).
   - "Amount" 1…100 (default 50).
   - Also a "Denoise" chip `button.ab-denoise` at the left of the AI bar.
-- **Phone:**
-  - Top-bar button `button.ed-dn`. Its aria-label is the state, e.g. "AI Denoise: removes noise…" or
-    "AI Denoise is on (50)…". It glows when the photo is at ISO 3200 or higher.
-  - It opens `.ed-dn-pop[aria-label="AI Denoise"]` when a choice is needed: "Download and turn on", "Try anyway",
-    "Turn off".
+- **Phone (new editor):** the Detail tab switch and chips (§7) and the top-bar `button.ed-dn`, which glows when the photo is at ISO 3200 or
+  higher and opens `.ed-dn-pop[aria-label="AI Denoise"]` when a choice is needed: "Download and turn on", "Try anyway", "Turn off".
+- **Zooming with Best on:** the preview is a 2048 px result. Zoomed past that, the visible region is denoised from the full-size
+  picture in 384 px blocks (kept per photo): 2-6 blocks take about 0.2-0.6 s on a desktop GPU, so the full-detail canvas
+  (`.edit-detail[data-detail="ready"]`) still shows the denoised pixels. A region of more than 16 blocks keeps the preview.
 
 ## 12. Undo, versions, presets, copy/paste, export, batch
 
@@ -872,7 +870,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     - "Batch apply / export…".
     - "Record actions…".
     - On phones, the classic/new editor switch.
-  - Export sheet (desktop rail "Export"; phone "Export" drawer):
+  - Export sheet (desktop rail "Export", and the classic phone editor's "Export" drawer; the new phone editor uses the EXPORT stack in §7):
     - Preview `img[alt="Export preview"]`.
     - `[aria-label="Export format"]` JPEG / TIFF, and `[aria-label="TIFF bit depth"]` 8/16-bit.
     - `[aria-label="Colour space"]`: JPEG offers sRGB (default) / Display P3 / Adobe RGB / Grayscale; PNG the first three; TIFF
@@ -890,10 +888,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - `[aria-label="How to apply"]`: Match / Look only.
   - "Apply to N", then "Export N (JPEG)".
   - A progress bar and "Stop".
-- **Video:**
-  - "Export video (MP4)".
-  - VideoBar: "Previous frame" / "Next frame", `input[aria-label="Frame to edit"]`, "This frame" (up to 6 key frames),
-    "Auto-pick".
+- **Video:** "Export video (MP4)" (desktop sheet) or the video EXPORT stack (see the Video section below).
 
 ### Video (a shot that is one video file; `components/edit/Clip.tsx`, engine in `lab/video/`)
 
@@ -1028,7 +1023,7 @@ Keys are ignored while typing in an input, textarea or select.
 |---|---|
 | One finger, sideways | changes the selected setting. It counts as a swipe after 10 px; about 1.5 photo widths cover the full range. Drift more than 70 px up or down while sliding for **fine mode** (×0.2, "FINE" badge) |
 | One finger, up/down | picks the previous or next setting, one per 34 px |
-| Two fingers | pinch zoom (0.55×–8×) and pan. A second finger cancels any one-finger action. The photo can be panned past its edges by up to 35% of the stage in each direction at any zoom (Fit included); beyond that it resists like rubber and, when the fingers lift, springs back (0.32 s) to the allowed range. While two fingers are down the whole chrome (top bar, strip, dial, scope switch, hint pill, bar, minimap) is fully transparent and untouchable (`.ed.im-ghost`); it fades back 200 ms after the lift (not for value swipes: the dial stays). One finger never pans on a touch screen, so there is no one-finger ghosting |
+| Two fingers | pinch zoom (0.55×–8×) and pan. A second finger cancels any one-finger action. The photo can be panned past its edges by up to 35% of the stage in each direction at any zoom (Fit included); beyond that it resists like rubber and, when the fingers lift, springs back (0.32 s) to the allowed range. While two fingers are down the whole chrome (top bar, strip, dial, hint pill, stack, minimap) is fully transparent and untouchable (`.ed.im-ghost`); it fades back 200 ms after the lift (not for value swipes: the dial stays). One finger never pans on a touch screen, so there is no one-finger ghosting |
 | Second finger, anywhere | **A second finger cancels whatever one finger started** (`edit/gesture.ts`, a window-level tracker, so it works whichever element holds the first finger). The gesture becomes pinch / pan at once, and it stays that way until every finger is up: the corner dial and setting strip ignore new touches (and pill clicks) meanwhile, and the finger left after a pinch is ignored when it lifts (no tap), so a new action needs a fresh touch. Cancelled: a dial / strip drag or photo value swipe goes back to the value it started from; a brush, smart brush, erase, dodge or burn stroke preview, an object box and a half-made tap or radial / gradient are dropped; a dragged handle (radial, gradient, Hand marker, spot, crop frame or handle) goes back to where it began. None of it leaves an undo entry (the autosave also waits while any finger is down). One finger is provisional until it lifts: tap seeds, object points, radial drops, spot fixes and Hand tap-selects commit on pointerup, and only if the finger moved less than 10 px; strokes commit on pointerup |
 | Tap | fires after a 320 ms wait. Dims or undims the controls; in area mode, selects the area under the finger |
 | Double-tap | two taps within 350 ms and 40 px: Fit ↔ zoom (at least 2× or 100%) at that point |
@@ -1114,6 +1109,11 @@ These were tested in the new phone editor with Light/Exposure selected:
 |---|---|
 | `shotlab.edit.phoneEditor` | `new` / `classic` |
 | `shotlab.edit.sliderPos` | `right` / `left` / `center` |
+| `shotlab.edit.adjustTab` | last Adjust tab (light, colour, detail, effects, curve) |
+| `shotlab.edit.maskColour` | mask overlay colour 0 to 3 |
+| `shotlab.edit.imHistogram` | `1` = histogram on |
+| `shotlab.video.export` | video export format, size and quality |
+| `shotlab.model.nafnet` | optional NAFNet model URL override (also `?model=<url>`) |
 | `shotlab.edit.gestureTipShown` | set to `3` for no tip pill |
 | `shotlab.edit.swipeUsed` | set to `3` for no swipe hint |
 | `shotlab.edit.clipWarnings` | clipping display mode |
@@ -1140,3 +1140,24 @@ These were tested in the new phone editor with Light/Exposure selected:
   - The install and update prompts appear only in production builds, so they can cover controls on the live site but
     not on the dev server.
   - Microsoft Clarity analytics loads in dev as well. That is harmless.
+
+## Selector changes for automation
+
+For scripts written against the old phone editor (the reel driver `.claude/reels/v7/driver.cjs` is untracked and was not edited; these are the
+selectors in it that no longer match, with what to use now). Section 7 has the full tables.
+
+| Old (reel driver) | Now |
+|---|---|
+| `nav.imb-bar button` (group bar: Looks, Light, Colour, Detail, Effects, Retouch, Crop, Auto, Edits) | the EDIT root `nav[aria-label="Edit menu"] button`: Looks, Adjust, Areas, Retouch, Crop, Auto, Edits. Light / Colour / Detail / Effects / Curve are now `[role=tablist][aria-label="Adjust"] [role=tab]` inside Adjust. A group is no longer a one-tap switch: tap the tool, then the tab |
+| `nav.imb-bar button[aria-label*="shape and actions"]` | gone. The area's actions are AREA n › `button.ma-more` (⋯), then `.ma-act` buttons (Hide, Show, Rename, Duplicate, Delete); its mask is `button[aria-label="Edit mask"]` |
+| `.im-scope button[aria-label^="Area:"]`, `[aria-label^="Edit areas"]` (the Photo / Areas pill) | gone. Edit › Areas (`nav[aria-label="Edit menu"]`), then an area chip `button.ma-main[aria-label="Open <name>"]` |
+| `[aria-label="Edit the whole photo"]` | the strip `button.mstrip[aria-label="Back to Edit"]` (leaves area mode) |
+| `.imd .ap-row`, `.imd [aria-label="More for <name>"]`, `.imd .ap-acts`, `.imd [aria-label="Edit <name>"]` (Areas drawer) | no drawer. AREAS level `.ma-row` chips; Rename is `form.mf-name input[aria-label="Area name"]` after the ⋯ level's Rename |
+| `.imd button.ap-new`, `.imd .ap-tile` | `button[aria-label="New area"]` in AREAS, then `.na-grid button.ap-tile[aria-label=<tool>]` (one tap makes the area and opens MASK) |
+| `.imd button.ap-combine` (Combine areas) | not on the new phone editor (desktop Areas panel only) |
+| `.im-more` then `.im-more-menu [role=menuitem]` | `.im-more[aria-label="More"]` now opens the PHOTO stack: `.mf-btn` buttons (Compare, Reset all, Versions, Save as my look) and the View level (Histogram, Full screen, Gestures help, Classic editor, Record actions) |
+| `.ed-export-more` popover and the Export drawer `.imd[aria-label="Export"]` | hold `.ed-export-go` or tap `.ed-export-more`: the EXPORT stack (`button.mstrip[aria-label="Back to Edit"]` returns) |
+| `.imd[aria-label="Looks"]` (picking a look applied it) | still a drawer, but a tap only previews: confirm with `.lk-confirm button.mf-btn.go` "Use this look", which opens the LOOK level |
+| `button.mt-tool`, `button.mt-mode` in the Retouch / mask rows | Retouch tools are still `button.mt-tool` in the RETOUCH level; the mask tools are the `.mtools` row in MASK (Hand first), with `button[aria-label^="Hand"]`; the Add / Take away switch is `.mseg` |
+| `button:not(.im-back)` "Done" | MASK `.imb-maskbar` **Done** (returns to AREA n); Cancel discards the mask |
+| AI Denoise switch `aria-label="AI Denoise"` | `aria-label="Denoise"` with Off / Fast / Best chips |

@@ -288,12 +288,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imDrawer, setImDrawer] = useState<null | 'edits' | 'looks' | 'ai' | 'versions' | 'arealook' | 'layers'>(null)
   const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'right'); return v === 'center' || v === 'left' ? v : 'right' })
   const [imSliding, setImSliding] = useState(false)
-  const [imMore, setImMore] = useState(false)
   // The EXPORT and PHOTO stacks (top-bar Export hold / ▾, and ⋯): they replace the EDIT stack until you go back.
   const [ovl, setOvl] = useState<null | 'x' | 'x-size' | 'x-finish' | 'x-wm' | 'x-batch' | 'x-more' | 'p' | 'p-view'>(null)
   const [xSel, setXSel] = useState('')
   const holdX = useRef<{ t?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false })
-  useEffect(() => { if (!imMore) setImAsk(false) }, [imMore, ovl])
+  useEffect(() => setImAsk(false), [ovl])
   // A tap on the photo dims the strip and the Edits button; choosing a group or a setting brings them back.
   const [imDim, setImDim] = useState(false)
   // The zoom minimap shows while zooming or panning and fades a moment after (the new phone editor: less clutter).
@@ -455,7 +454,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     areaOff.current = {}
     setSel(null)
     setImAsk(false)
-    setImMore(false)
     setImRoot(true)
   }
   const resetLook = (r: Recipe): void => {
@@ -1827,7 +1825,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const recorder = useRef<{ r: Recorder; shotId: number; shotName: string; name?: string } | null>(null)
   const scene: Scene = {
     recipe, zoom, tool, more, view, dialSel, before, splitOn, split, show, sel, adding, localParam, picking,
-    applied, strength, appliedFull, imGroup, imRoot, cropSeg, imSel, imDrawer, imSliding, imDim, imClean, imHist, imMore, exportMenu, areaMode,
+    applied, strength, appliedFull, imGroup, imRoot, cropSeg, imSel, imDrawer, imSliding, imDim, imClean, imHist, exportMenu, areaMode,
     hud: touch.hud
   }
   const sceneRef = useRef(scene)
@@ -1839,7 +1837,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     recipe: setRecipe, zoom: setZoom, tool: setToolState, more: setMore, view: setViewState, dialSel: setDialSel, before: setBefore,
     splitOn: setSplitOn, split: setSplit, show: setShow, sel: setSel, adding: setAdding, localParam: setLocalParam, picking: setPicking,
     applied: setApplied, strength: setStrength, appliedFull: setAppliedFull, imGroup: setImGroup, imRoot: setImRoot, cropSeg: setCropSeg, imSel: setImSel, imDrawer: setImDrawer,
-    imSliding: setImSliding, imDim: setImDim, imClean: setImClean, imHist: setImHist, imMore: setImMore, exportMenu: setExportMenu,
+    imSliding: setImSliding, imDim: setImDim, imClean: setImClean, imHist: setImHist, exportMenu: setExportMenu,
     areaMode: setAreaMode, hud: touch.force
   }
   /** Sets editor state from a recording (the recipe too, but never saved: playback doesn't touch the photo's edit). */
@@ -1853,9 +1851,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     setRecOpen(false)
     if (from) {
       if (from.shotId !== shot.id) return toast(`Recorded on ${from.shotName}: open that photo to carry it on`)
-      applyScene({ ...endScene(from), imMore: false, exportMenu: false })
+      applyScene({ ...endScene(from), exportMenu: false })
     }
-    setImMore(false)
     setExportMenu(false)
     recorder.current = { r: new Recorder(root, from), shotId: shot.id, shotName: shot.name, name: from && !from.unfinished ? from.name : undefined }
     setRecSince(Date.now() - (from?.dur ?? 0))
@@ -1899,14 +1896,13 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     if (rec.shotId !== shotId) return toast(`Recorded on ${rec.shotName}: open that photo to play it`)
     if (!work) return
     setRecOpen(false)
-    setPlaying({ rec, opts, before: { ...sceneRef.current, imMore: false, exportMenu: false } })
+    setPlaying({ rec, opts, before: { ...sceneRef.current, exportMenu: false } })
   }
   const closePlayer = (): void => {
     if (playing) applyScene(playing.before)
     setPlaying(null)
   }
   const openRecordings = (): void => {
-    setImMore(false)
     setExportMenu(false)
     if (recorder.current) void stopRecording()
     else setRecOpen(true)
@@ -3330,7 +3326,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     card: null
   }
   // ---- the EXPORT and PHOTO stacks (top-bar Export hold / chevron, and the dots): same MenuStack, in front of a strip that goes back to editing
-  const openX = (): void => (setImMore(false), setXSel(''), setOvl('x'))
+  const openX = (): void => (setXSel(''), setOvl('x'))
   const holdGo = im ? {
     onPointerDown: () => { holdX.current.fired = false; holdX.current.t = setTimeout(() => { holdX.current.fired = true; navigator.vibrate?.(10); openX() }, 400) },
     onPointerUp: () => clearTimeout(holdX.current.t),
@@ -3500,16 +3496,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const pFinal = ov ? xCur : areaBuilding ? buildP : imCurP ?? cropCur ?? lookCur ?? (areaMode ? null : imLocalP)
   const imBottom = (
     <ImBottom
-      group={imGroup}
-      onGroup={(g) => {
-        if (g === 'more') return setImDrawer('edits')
-        if (g === 'looks' || g === 'ai') return setImDrawer(g)
-        setShow(null)
-        setImGroup(g)
-      }}
       p={pFinal}
-      panel={null}
-      editCount={imEditCount}
       top={imGroup === 'retouch' && !atRoot && !areaMode ? <></> : undefined}
       stack={stackEl}
       noRead={ov ? !xCur : atRoot || (areaMode && !pFinal)}
@@ -3519,15 +3506,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       onSlide={setImSliding}
       holdDesc={touch.hud?.mode === 'sel'}
       swiping={touch.hud?.mode === 'val'}
-      dots={{
-        looks: !!(applied && applied !== 'natural'),
-        light: imParams.light.some((p) => p.value !== (p.reset ?? 0)),
-        colour: imParams.colour.some((p) => p.value !== (p.reset ?? 0)),
-        detail: imParams.detail.some((p) => p.value !== (p.reset ?? 0)),
-        effects: imParams.effects.some((p) => p.value !== (p.reset ?? 0)),
-        retouch: (recipe.spots?.length ?? 0) + (recipe.strokes?.length ?? 0) > 0,
-        crop: changed.crop > 0
-      }}
     />
   )
   const dnGlow = mobile && !!work?.raw && !!denoiseChip && !denoiseChip.on && (iso ?? 0) >= DN_ISO && !!shot && !dnSeen.includes(shot.id)
