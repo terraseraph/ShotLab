@@ -79,7 +79,7 @@ export function NewAreaCard({ full, subject, onPick }: { full: boolean; subject:
     <>
       <div className="na na-grid" role="group" aria-label="How to mark the area">
         {NEW.map((n, k) => (
-          <motion.button key={n.id} className="ap-tile" disabled={full} onClick={() => (navigator.vibrate?.(5), onPick(n.id))} aria-label={n.title} initial={{ opacity: 0, transform: 'translateY(8px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ delay: k * 0.025, duration: 0.18 }}>
+          <motion.button key={n.id} className="ap-tile" disabled={full} onClick={() => (navigator.vibrate?.(5), onPick(n.id))} aria-label={n.title} title={n.text} initial={{ opacity: 0, transform: 'translateY(8px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ delay: k * 0.025, duration: 0.18 }}>
             <span className="bub" style={{ background: `color-mix(in srgb, ${n.c} 17%, transparent)`, color: n.c }}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={n.d} /></svg>
             </span>

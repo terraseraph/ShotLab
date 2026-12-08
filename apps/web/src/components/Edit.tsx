@@ -364,6 +364,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [areaMode, setAreaMode] = useState(false)
   // The stacked menu's Areas levels: the list (AREAS), NEW AREA, or inside the chosen area (AREA n, its Adjust or its Look); MASK is `adding`.
   const [areaView, setAreaView] = useState<'list' | 'new' | 'area' | 'look' | 'acts'>('list')
+  // Desktop Areas panel: Layers list, the area's Look picker and its ⋯ actions open inline
+  const [deskLayers, setDeskLayers] = useState(false)
+  const [deskLook, setDeskLook] = useState(false)
+  const [deskActs, setDeskActs] = useState(false)
   const areaTabs = useRef<Record<number, SliderGroup>>({})
   const areaOff = useRef<Record<number, Record<string, number>>>({})
   const [, bumpOff] = useState(0)
@@ -1006,6 +1010,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const areaThumbs = useMaskThumbs(!mobile && tool === 'areas' ? recipe.local ?? [] : [], sampler)
   // building a selected area: taps select, the brush adds or erases (the photo takes one finger; no swipes)
   const areaBuilding = areasOn && (adding === 'select' || adding === 'paint' || adding === 'erase' || adding === 'mrad' || adding === 'mgrad' || adding === 'mseg' || adding === 'mrange' || adding === 'mobj' || adding === 'mhand')
+  useEffect(() => (setDeskLayers(false), setDeskLook(false), setDeskActs(false)), [areaI, areaBuilding])
   // Which Areas level is in front (MASK while a mask is built; a chosen area that is gone drops back to the list)
   const aLv: 'list' | 'new' | 'area' | 'look' | 'acts' | 'mask' = areaBuilding ? 'mask' : areaView === 'new' ? 'new' : areaI === null ? 'list' : areaView === 'list' ? 'area' : areaView
   // AREA n is the area's Adjust: it always sits on one of the area's tabs (its remembered one)
@@ -2021,9 +2026,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       const ls = recipe.local ?? []
       update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.2, r: 0.2, feather: 15, label: nextAreaName('Sky', ls), mask: { sens: 50, sky: { sens: 50 } } }] }))
       setSel({ kind: 'local', i: ls.length })
-      // phones: into MASK with Parts open (Sky is lit in it)
-      if (im) freshArea.current = ls.length
-      setAdding(im ? 'mseg' : null)
+      // into MASK with Parts open (Sky is lit in it)
+      freshArea.current = ls.length
+      setAdding('mseg')
       return
     }
     if (how === 'lum' || how === 'col') {
@@ -2038,25 +2043,20 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       setAdding('mrange')
       return
     }
-    if (how === 'radial' && im) {
-      // phones: a radial mask in the middle, MASK open on Radial (Cancel takes the area away again)
+    if (how === 'radial') {
+      // a radial mask in the middle, MASK open on Radial (Cancel takes the area away again)
       const ls = recipe.local ?? []
       update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.5, r: 0.2, feather: 30, label: nextAreaName('Radial', ls), mask: { sens: 50, rad: newRad(0.5, 0.5) } }] }))
       setSel({ kind: 'local', i: ls.length })
       freshArea.current = ls.length
       setAdding('mrad')
-    } else if (how === 'gradient' && im) {
-      // phones: a fade across the middle, MASK open on Gradient (drag its handles, or a new fade on empty photo)
+    } else if (how === 'gradient') {
+      // a fade across the middle, MASK open on Gradient (drag its handles, or a new fade on empty photo)
       const ls = recipe.local ?? []
       update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.5, r: 0.2, feather: 0, label: nextAreaName('Gradient', ls), mask: { grad: [0.5, 0.25, 0.5, 0.7] } }] }))
       setSel({ kind: 'local', i: ls.length })
       freshArea.current = ls.length
       setAdding('mgrad')
-    } else if (how === 'radial') {
-      const ls = recipe.local ?? [], mc = sampler ? centreColour(sampler.sample, sampler.w, sampler.h, 0.5, 0.5) : undefined
-      update((r) => ({ ...r, local: [...(r.local ?? []), { x: 0.5, y: 0.5, r: 0.2, feather: 60, label: nextAreaName('Radial', ls), ...(mc && { match: 50, mc }) }] }))
-      setSel({ kind: 'local', i: ls.length })
-      setAdding(null)
     } else if (how === 'brush') {
       // the Brush tile: Brush with Smart off
       setMaskModes((m) => ({ ...m, paint: { ...m.paint, on: false } }))
@@ -2715,6 +2715,21 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       onNew={() => (setImDrawer(null), setAreaView('new'))}
     />
   )
+  const areaActsEl = areaI === null || !areaL ? null : (
+    <AreaActsCard
+      name={areaName(areaL, areaI)}
+      outside={!!areaL.invert}
+      showOn={!!areaEye?.on}
+      shown={!!areaEye}
+      full={nAreas >= MAX_LOCAL}
+      onSide={(out) => out !== !!areaL.invert && pickerActs.onInvert(areaI)}
+      onShow={() => areaEye?.toggle()}
+      onHide={() => pickerActs.onToggle(areaI)}
+      onRename={(n) => pickerActs.onRename(areaI, n)}
+      onDuplicate={() => (pickerActs.onDuplicate(areaI), toast(`Duplicated as ${areaName(areaL, areaI)} copy`, 'info'))}
+      onDelete={() => (pickerActs.onDelete(areaI), setAreaView('list'))}
+    />
+  )
   const areaMixer = areaL ? (
     <>
       <p className="ap-lead">The colour mixer and grade for <b>{areaName(areaL, areaI!)}</b> only. They add to the photo's own.</p>
@@ -2733,15 +2748,25 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // mask is built, its tools and Cancel / undo / redo / Done take the top of the panel.
   const areasPanel = (
     <div className="ar">
+      <div className="ar-bar">
+        {areaL && !areaBuilding ? (
+          <button className="ap-back" onClick={() => setSel(null)} aria-label="Back to the areas">
+            <Icon name="prev" size={13} /> Areas
+          </button>
+        ) : <span />}
+        <button className="mf-chip ma-layers" onClick={() => setDeskLayers((v) => !v)} aria-expanded={deskLayers} aria-label="Layers: every area and its pieces">
+          Layers
+          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h10" /></svg>
+        </button>
+      </div>
+      {deskLayers && <div className="imd-panel ar-layers">{layersList}</div>}
       {areaBuilding && (
-        <section className="ar-mask">
-          <p className="ar-mask-h">
-            <b>{buildI !== null ? areaName(recipe.local![buildI], buildI) : 'New area'}</b> · building the mask
-          </p>
+        <section className="ar-mask" style={{ ['--c' as string]: STACK_HUE.mask }}>
+          <div className="mf-head"><span className="lab"><i />Mask</span></div>
           <MaskTop name={buildI !== null ? areaName(recipe.local![buildI], buildI) : 'New area'} colour={maskColour} onColour={cycleMaskColour} pieces={pcs} fresh={freshPiece} onChip={(p) => buildI !== null && editPiece(buildI, p)} />
           <MaskHint inline tool={hintTool} line={hintLine} flash={flash} busy={hintBusy} colour={maskColour} onColour={setMaskColour} />
-          <ToolRow tools={MASK_TOOLS} active={activeTool} disabled={toolOff} onPick={pickTool} />
-          {ctxChips.length > 0 && <div className="ar-modes">{ctxChips}</div>}
+          <ToolRow noLabel tools={MASK_TOOLS} active={activeTool} disabled={toolOff} onPick={pickTool} />
+          {(ctxChips.length > 0 || radOpts) && <div className="ar-modes">{ctxChips}{radOpts}</div>}
           {adding === 'mobj' && <ObjectCard />}
           {adding === 'mseg' && partsGrid}
           {adding === 'mrange' && <div className="ar-modes ar-range" role="group" aria-label="Range">{rangeTabs}{rangeRemove}</div>}
@@ -2755,14 +2780,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <button className="tb" onClick={maskCancel}>Cancel</button>
             <button className="tb" onClick={maskUndo} disabled={!maskPast.current.length} title="Undo the last mask step">Undo</button>
             <button className="tb" onClick={maskRedo} disabled={!maskFuture.current.length}>Redo</button>
-            <button className="tb primary" onClick={() => setAdding(null)}>Done</button>
+            <button className="tb primary" onClick={() => (setAdding(null), setAreaView(buildI !== null ? 'area' : 'list'))}>Done</button>
           </div>
         </section>
       )}
-      {!areaBuilding && (
+      {!areaBuilding && !areaL && (
         <AreaPicker
           {...pickerActs}
           newOnly={false}
+          newCard={<NewAreaCard full={nAreas >= MAX_LOCAL} subject={needSeg ? segState : 'ready'} onPick={newArea} />}
           onPick={(i) => {
             setAdding(null)
             setSel({ kind: 'local', i })
@@ -2773,14 +2799,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       {!areaBuilding && !sam.cached && areaL?.mask?.obj && <ObjectCard needed />}
       {areaL && !areaBuilding && (
         <>
-          <div className="ar-acts">
-            {imLocal.actions}
-            <button className="mt-act" onClick={() => pickerActs.onDuplicate(areaI!)} disabled={pickerActs.full}>Duplicate</button>
-          </div>
-          <Group title={`Look${areaL.look ? `: ${LOOKS.find((l) => l.id === areaL.look!.id)?.name ?? ''}` : ''}`} count={areaL.look ? 1 : 0}>
-            <AreaLooks area={areaL} index={areaI!} recipe={recipe} work={work} base={base} onLook={(look) => setArea(() => ({ look }))} />
-          </Group>
-          {([['light', 'Light'], ['colour', 'Colour'], ['detail', 'Detail'], ['effects', 'Shape']] as const).map(([g, title]) => (
+          <p className="ar-name">{areaName(areaL, areaI!)}</p>
+          <AreaSecondary hasLook={!!areaL.look} onMask={() => openMask(areaI!)} onLook={() => setDeskLook((v) => !v)} onMore={() => setDeskActs((v) => !v)} />
+          {deskActs && areaActsEl}
+          {deskLook && <AreaLooks area={areaL} index={areaI!} recipe={recipe} work={work} base={base} onLook={(look) => setArea(() => ({ look }))} />}
+          {([['light', 'Light'], ['colour', 'Colour'], ['detail', 'Detail']] as const).map(([g, title]) => (
             <Group key={g} title={title} count={imParams[g].filter((x) => x.value !== (x.reset ?? 0)).length} open={g === 'light'}>
               <div className="ed-sliders">
                 {imParams[g].map((x) => (
@@ -3241,21 +3264,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const lvArea: StackLevel | null = areaI === null || !areaL ? null : { ...lvAdjust, id: 'area', onBack: goArea }
   const lvActs: StackLevel | null = areaI === null || !areaL ? null : {
     id: 'areaacts', label: `${areaName(areaL, areaI)} · More`, color: AREA_HUE, onBack: () => setAreaView('acts'),
-    card: (
-      <AreaActsCard
-        name={areaName(areaL, areaI)}
-        outside={!!areaL.invert}
-        showOn={!!areaEye?.on}
-        shown={!!areaEye}
-        full={nAreas >= MAX_LOCAL}
-        onSide={(out) => out !== !!areaL.invert && pickerActs.onInvert(areaI)}
-        onShow={() => areaEye?.toggle()}
-        onHide={() => pickerActs.onToggle(areaI)}
-        onRename={(n) => pickerActs.onRename(areaI, n)}
-        onDuplicate={() => (pickerActs.onDuplicate(areaI), toast(`Duplicated as ${areaName(areaL, areaI)} copy`, 'info'))}
-        onDelete={() => (pickerActs.onDelete(areaI), setAreaView('list'))}
-      />
-    )
+    card: areaActsEl
   }
   // MIXER (Colour > Mixer): the 8 bands are the strip's values; the card holds the channel. GRADE: the range, with the wheel as a readout.
   const lvMixer: StackLevel = {

@@ -116,6 +116,8 @@ export function AreaPicker(o: {
   onDuplicate: (i: number) => void
   onDelete: (i: number) => void
   onNew: (how: NewArea) => void
+  /** The New area card (AreaLevels' NewAreaCard: one tap makes the area). */
+  newCard?: ReactNode
   /** Merges these areas (in the order picked) into one: the first keeps its adjustments, the masks are unioned. */
   onCombine: (picked: number[]) => void
   /** The subject segmenter: still loading, ready, or not available on this device / connection. */
@@ -123,15 +125,13 @@ export function AreaPicker(o: {
 }) {
   const [view, setView] = useState<'list' | 'new'>(o.newOnly ? 'new' : 'list')
   const [renaming, setRenaming] = useState<number | null>(null)
-  // the tile touched in the New area sheet: a second tap on it (or Start) makes the area
-  const [pick, setPick] = useState<NewArea>('select')
   // the row whose actions are open (⋯)
   const [menu, setMenu] = useState<number | null>(o.menuAt ?? null)
   // Combine: the areas ticked so far, in the order they were ticked (null: not combining)
   const [combining, setCombining] = useState<number[] | null>(null)
+  // a new area was made (however): back to the list
+  useEffect(() => setView('list'), [o.locals.length])
   if (view === 'new' || o.newOnly) {
-    const cur = NEW.find((n) => n.id === pick)!
-    const go = (n: NewArea): void => o.onNew(n)
     return (
       <div className="ap na">
         {!o.newOnly && (
@@ -139,22 +139,7 @@ export function AreaPicker(o: {
             <Icon name="prev" size={13} /> Areas
           </button>
         )}
-        <p className="na-say" role="status" key={pick}>
-          <b>{cur.title}</b> · {pick === 'subject' && o.subject === 'loading' ? 'getting the AI model ready for the people parts…' : cur.text}
-        </p>
-        <div className="na-grid" role="radiogroup" aria-label="How to mark the area">
-          {NEW.map((n, k) => (
-            <motion.button key={n.id} className={`ap-tile ${pick === n.id ? 'on' : ''}`} role="radio" aria-checked={pick === n.id} onClick={() => (pick === n.id ? go(n.id) : setPick(n.id))} initial={{ opacity: 0, transform: 'translateY(8px)' }} animate={{ opacity: 1, transform: 'translateY(0px)' }} transition={{ delay: k * 0.03, duration: 0.2 }}>
-              <span className="bub" style={{ background: `color-mix(in srgb, ${n.c} 17%, transparent)`, color: n.c }}>
-                <Svg d={n.d} size={22} />
-              </span>
-              {n.title}
-            </motion.button>
-          ))}
-        </div>
-        <button className="na-go" onClick={() => go(pick)}>
-          Start {cur.title.toLowerCase()}
-        </button>
+        {o.newCard}
       </div>
     )
   }

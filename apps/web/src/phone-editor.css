@@ -493,7 +493,7 @@
 .ar-mask-h b { color: var(--text); }
 .ar-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .ar-tools .mt-tool { justify-content: flex-start; }
-.ar-mask-b { display: flex; gap: 6px; }
+.ar-mask-b { display: flex; gap: 6px; position: sticky; bottom: 0; z-index: 2; padding: 6px 0 2px; background: var(--bg); }
 .ar-mask-b .tb { flex: 1; justify-content: center; }
 .ar-mask-b .tb.primary { flex: 1.4; }
 /* the readout's one-liner: what the chosen setting does */
@@ -508,6 +508,16 @@
 .ar { min-width: 0; width: 100%; box-sizing: border-box; }
 .ar > * { min-width: 0; }
 .ar .ap, .ar .ap-row, .ar .ap-new { box-sizing: border-box; max-width: 100%; }
+.ed-sheet-b > .ar { padding: 0 14px; }
+.ar-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ar-name { margin: 0; font-size: 14px; font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-mask { grid-template-columns: minmax(0, 1fr); border-color: color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 5%, transparent); }
+.ar-modes { flex-wrap: wrap; }
+.ar-mask > * { min-width: 0; }
+.ar-mask .mh.inline { white-space: normal; }
+.ar .ma-sec { padding-top: 0; }
+.ar .ma-sec .mf-link { min-width: 0; }
+.ar .mf-acts.wrap .mf-btn { min-width: 0; }
 .al, .al > *, .al-g { min-width: 0; }
 .al-g .hs { min-width: 0; max-width: 100%; }
 /* the strip swells around the chosen setting (scale composes with the pills' slide-in transform) */

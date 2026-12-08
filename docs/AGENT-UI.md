@@ -602,7 +602,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 ### Areas (local adjustments and masks)
 - **Opening it:**
   - Desktop: rail "Areas" (Alt+5).
-  - New phone editor: Edit › **Areas** pushes the AREAS level (see the stack table in §7): a chip per area, + New area, Layers ▤. A tap on a chip opens AREA n; a long press goes to its MASK; "+ New area" opens NEW AREA, whose tool tiles go straight into MASK. The desktop Areas panel below (`.ap-row`, `AreaPicker`) is unchanged.
+  - New phone editor: Edit › **Areas** pushes the AREAS level (see the stack table in §7): a chip per area, + New area, Layers ▤. A tap on a chip opens AREA n; a long press goes to its MASK; "+ New area" opens NEW AREA, whose tool tiles go straight into MASK. The desktop Areas panel (`.ar`) now follows the same flow and parts: top bar `.ar-bar` with `button[aria-label="Back to the areas"]` (only with an area selected) and `button.ma-layers` **Layers** (`[aria-label="Layers: every area and its pieces"]`, `aria-expanded`; opens the phone's `LayersList` inline under the bar as `.ar-layers`, a second tap closes it; it closes itself when the area or mask changes). With no area selected the panel is the list (`AreaPicker`: `.ap-row`s with thumbnails, New area, Combine areas…). Selecting an area (a row, the photo, or **Done** in its mask) shows that area at the top of the panel instead of the list: its name `p.ar-name`, `AreaSecondary` (`button[aria-label="Edit mask"]`, `[aria-label="Look for this area"]` toggles the `AreaLooks` thumbnails inline, `button.ma-more` ⋯ toggles `AreaActsCard` inline: Inside | Outside chips, Hide / Unhide, Show, Rename, Duplicate, Delete as on the phone), then the accordion groups **Light, Colour, Detail** (the old empty "Shape" group and the loose text-button row Edit mask / Edges / Outside / Hide / Delete / Duplicate are gone; "Edges" on a mask-less radial no longer has a button, "Edit mask" converts it).
   - The classic phone editor has no Areas.
 - **Area list:** `.ap-row`, each with:
   - `[aria-label="Edit <name>"]`.
@@ -617,15 +617,13 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     area still outside, its own taps and brushing). "Edit mask" on it adds taps, brushing (Erase cuts every part), a
     radial, a gradient or subject parts on top; the parts' own radials and gradients have no handles any more, unless a part is only one radial or gradient (a plain radial that was combined, or one made by adding another): that one is listed and edited as "Radial N" / "Gradient N" (see "More than one radial or gradient" below). A part
     joins by Add unless set otherwise (see "Combine modes" below).
-- **New area** (desktop panel only; on phones it is the NEW AREA level of the stack, one tap per tile, no preselect): `p.na-say` (one line: the touched tile's bold
-  name and what it does) above a 3 x 3 grid `.na-grid` of `button.ap-tile[role=radio]` (coloured icon bubble + short name):
-  Tap, Object, Parts, Sky, Smart brush, Brush, Radial, Gradient, Range. Tap is selected at first. A tap on another tile
-  selects it (the line changes); one more tap on the selected tile, or `button.na-go` ("Start <name>"), makes the area.
+- **New area** (phone: the NEW AREA level of the stack; desktop: `button.ap-new` in the list, then the same `NewAreaCard`, with a `button.ap-back` "Areas" above it): a 3 x 3 grid `.na-grid` of `button.ap-tile[aria-label=<name>]` (coloured icon bubble + short name; the tile's description is its hover `title`, there is no caption line and no Start button):
+  Tap, Object, Parts, Sky, Smart brush, Brush, Radial, Gradient, Range. **One click** makes the area and opens MASK on that tool (desktop too; Cancel removes a new area).
   - **Tap**, **Smart brush**, **Brush**: mask mode with that tool (Smart brush = Brush with Smart on).
-  - **Radial**: placed in the centre as a plain radial area; "Edit mask" (or one tap on the area) turns it into a mask with that radial, where more can be added. **Gradient**: drag across the photo (a tap gives a default gradient).
+  - **Radial**: a radial mask in the centre with MASK open on Radial (Match colour and Stop at edges on, as on the phone). **Gradient**: a fade across the middle with MASK open on Gradient.
   - **Parts**: makes an empty area ("Subject N") and opens the Parts tool (see below). Cancel removes the area.
   - **Object**: mask mode with the Object tool (see "Select object" below).
-  - **Sky**: a classical sky selection from the photo itself (no model).
+  - **Sky**: a classical sky selection from the photo itself (no model); opens MASK on Parts with Sky lit.
   - **Range**: makes the area ("Range N") with a luminance range and opens the Range controls, whose Luminance / Colour
     tabs pick the kind (Colour: tap the photo to pick the colour). Cancel removes the area.
   - **Select object**: the Object tool (its own button in the tool row, not a mode of Tap). The SlimSAM model (14 MB, Apache-2.0, from Hugging Face, SHA-checked) loads by
@@ -636,13 +634,14 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     coaches: "Tap the thing you want", "Got it. Tap a missed bit to add it", "Too much? Switch to − Take away and tap it". The mask
     shows in the chosen overlay colour when the model's answer is in: the model runs on the device (SlimSAM), so expect about 1 to 5 s on a phone (a fraction of a second on a fast desktop), not 0.2 s. Until then the tapped point pulses a ring and the hint pill's `.mh-think` reads "Finding its outline…". Kind name "Object".
     An object area opened where the model isn't downloaded fetches it the same way (a one-line status under the tools).
+- **Desktop mask card** (`section.ar-mask`, red like the phone's MASK card): header `.mf-head` "MASK" (red dot, `--c` = the MASK hue), the layers pill `.mtop`, the hint pill `.mh.inline` (with its own ⓘ), `ToolRow noLabel` (no "Add a piece with"), `.ar-modes` = + Add | − Take away, Colour / Edges for Brush and Smart, and for **Radial** the phone's options right after them (`button[aria-label="Match colour"]`, the swatch `[aria-label^="Match colour swatch"]`, `button[aria-label="Stop at edges"]`; the strip value **Match** shows as the `Match` slider under the tools while Match colour is on), the per-piece `MaskCombine`, the tool's sliders, then `.ar-mask-b` (sticky at the bottom of the panel): Cancel, Undo, Redo, **Done**. Done lands on that area selected with its adjustments at the top of the panel (to the list if the new area got no piece). The panel never scrolls sideways (`.ar` scrollWidth = clientWidth at 1280 and 1440 wide).
 - **Mask overlay colour** (phone and desktop): the small dot `.mtop-dot` (`[aria-label^="Mask colour"]`) inside the layers summary pill on the photo
   cycles on a tap, and for about 1 s the pill reads "<name> · Green" (no toast); the ⓘ legend sheet also lists the four as radio chips
   (`.mlegend-col .mf-chip`, first in the sheet). Colours: Red, Green, Blue, B&W (the mask as white on black, photo hidden). Remembered in localStorage `shotlab.edit.maskColour`
   (0 to 3). Drawn by the final pass (uShow.z, show mode 11); there is no CPU twin for the overlay.
 - **Mask mode** (one area's mask; every way of adding to it, and Erase to take out):
   - Opening it: a new "Select by tap" / "Smart brush" area starts in it; for any existing area (a radial, gradient or
-    subject too) use "Edit mask" (the area's ⋯ menu in the list, or `button.mt-act` "Edit mask" on its Shape row). A
+    subject too) use "Edit mask" (the area's ⋯ menu in the list, or `button[aria-label="Edit mask"]` under the area's name in the desktop panel). A
     plain radial becomes a mask holding that radial; Cancel, or undoing back past it, makes it a plain radial again.
   - **Layers summary** `.mtop` (phone: the top of the photo; a status readout, not a tool): one pill
     `button.mtop-name` `[aria-label="<name>: N layers, open the layers list"]` ("no layers yet" before the first piece), reading
@@ -651,7 +650,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     with eye / op / delete). When a piece is added the pill pulses (`.mtop-name.pulse`, about 2 s) and the hint line names it for 1.5 s.
     An Object piece is not counted (and has no toast) until the model's mask has arrived: meanwhile a white ring `.ob-pt.wait .ob-ring`
     pulses on the tapped point and the `.mh-think` pill reads "Finding its outline…".
-    Desktop (`.ar-mask .mtop`, no Layers sheet): the name pill (not a button) and the old sideways row
+    Desktop (`.ar-mask .mtop`; Layers is the **Layers** button in the panel's top bar): the name pill (not a button) and the old sideways row
     `.mtop-chips[role=list][aria-label="Pieces of this area"]` with one `button.mpc[role=listitem]` per piece (op badge `.op`, icon, short name,
     `[aria-label="<Piece>: adds|takes away|only where both"]`, `.mpc.new` for about 2 s); a tap opens that piece's tool. Order of pieces: Parts,
     Object, Gradient, Radial, Tap, Brush, Erase, Sky, Brightness, Colour, not the order made.
