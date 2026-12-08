@@ -1146,7 +1146,9 @@ These were tested in the new phone editor with Light/Exposure selected:
     not on the dev server.
   - Microsoft Clarity analytics loads in dev as well. That is harmless.
 
-## Selector changes for automation
+## Selector changes for automation
+
+- **PHOTO (⋯) card, 2026-12-08:** Pick / Reject and the stars moved to a **Rate ⌄** level (`[aria-label="Photo menu"] button` "Rate" → level `p-rate`, label RATE: `[role=radiogroup][aria-label="Pick or reject"]` + stars). The Photo menu row is now **Rate ⌄, View ⌄, Record ▤** (Record opens the Recordings sheet; "Stop rec" while recording). **VIEW** is grouped into `section.mf-grp` blocks with `h4` headings: **Histogram · clipping** (switch "Show histogram" + `[aria-label="Clipping warnings"]` chips), **Dial side** (`[aria-label="Slider side"]`), **Screen** (Full screen, Hide controls), **Help** (Gestures help, Classic editor); Record actions is no longer in VIEW.
 
 For scripts written against the old phone editor (the reel driver `.claude/reels/v7/driver.cjs` is untracked and was not edited; these are the
 selectors in it that no longer match, with what to use now). Section 7 has the full tables.

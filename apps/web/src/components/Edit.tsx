@@ -360,7 +360,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [imPos, setImPosState] = useState<SliderPos>(() => { const v = store.get(SLIDER_POS_KEY, 'right'); return v === 'center' || v === 'left' ? v : 'right' })
   const [imSliding, setImSliding] = useState(false)
   // The EXPORT and PHOTO stacks (top-bar Export hold / ▾, and ⋯): they replace the EDIT stack until you go back.
-  const [ovl, setOvl] = useState<null | 'x' | 'x-size' | 'x-finish' | 'x-wm' | 'x-batch' | 'x-more' | 'p' | 'p-view'>(null)
+  const [ovl, setOvl] = useState<null | 'x' | 'x-size' | 'x-finish' | 'x-wm' | 'x-batch' | 'x-more' | 'p' | 'p-view' | 'p-rate'>(null)
   const [xSel, setXSel] = useState('')
   const holdX = useRef<{ t?: ReturnType<typeof setTimeout>; fired: boolean }>({ fired: false })
   useEffect(() => setImAsk(false), [ovl])
@@ -3699,8 +3699,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     id: 'photo', label: 'Photo', color: STACK_HUE.photo, onBack: () => setOvl('p'),
     card: (
       <>
-        {onFlag && <MfChips label="Pick or reject" value={flagNow} onPick={(id) => onFlag(id === 'pick' ? (shot.flag === 1 ? 0 : 1) : shot.flag === -1 ? 0 : -1)} options={[{ id: 'pick', label: 'Pick', icon: 'pick' }, { id: 'reject', label: 'Reject', icon: 'reject' }]} />}
-        {onRate && <div className="mf-stars"><Stars value={shot.rating} onChange={onRate} /></div>}
         {imAsk ? (
           <div className="im-more-ask" role="group" aria-label="Reset all">
             <span>Reset every edit on this photo?</span>
@@ -3715,7 +3713,24 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <button className="mf-btn" disabled={!edited} onClick={() => (setOvl(null), goLook(), setLookNaming(''))}>{bi('bSave')}Save as my look</button>
           </div>
         )}
-        <StackTools tools={[{ key: 'view', label: 'View', icon: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z', color: STACK_HUE.photo, onClick: () => setOvl('p-view'), opens: true }]} label="Photo menu" />
+        <StackTools
+          tools={[
+            // Rate: pick / reject and stars (its dot = this photo is flagged or rated)
+            ...(onFlag || onRate ? [{ key: 'rate', label: 'Rate', icon: 'M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z', color: '#f2c55c', onClick: () => setOvl('p-rate'), opens: true, has: !!shot.flag || !!shot.rating }] : []),
+            { key: 'view', label: 'View', icon: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z', color: STACK_HUE.photo, onClick: () => setOvl('p-view'), opens: true },
+            { key: 'rec', label: recSince !== null ? 'Stop rec' : 'Record', icon: 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16ZM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z', color: '#ff5d73', onClick: openRecordings, sheet: true, on: recSince !== null }
+          ]}
+          label="Photo menu"
+        />
+      </>
+    )
+  }
+  const lvPRate: StackLevel = {
+    id: 'p-rate', label: 'Rate', color: '#f2c55c', onBack: () => setOvl('p-rate'),
+    card: (
+      <>
+        {onFlag && <MfChips label="Pick or reject" value={flagNow} onPick={(id) => onFlag(id === 'pick' ? (shot.flag === 1 ? 0 : 1) : shot.flag === -1 ? 0 : -1)} options={[{ id: 'pick', label: 'Pick', icon: 'pick' }, { id: 'reject', label: 'Reject', icon: 'reject' }]} />}
+        {onRate && <div className="mf-stars"><Stars value={shot.rating} onChange={onRate} /></div>}
       </>
     )
   }
@@ -3723,20 +3738,34 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     id: 'p-view', label: 'View', color: STACK_HUE.photo, onBack: () => setOvl('p-view'),
     card: (
       <>
-        {swc(imHist, 'Histogram', () => setImHist((v) => (store.set(IM_HIST_KEY, v ? '0' : '1'), !v)))}
-        <MfChips label="Clipping warnings" value={clipMode} onPick={setClipMode} options={[{ id: 'off', label: 'Off', icon: 'none' }, { id: 'warn', label: 'Warn', icon: 'clipWarn' }, { id: 'slide', label: 'Sliding', icon: 'clipSlide' }, { id: 'on', label: 'Always', icon: 'clipOn' }]} />
-        <MfChips label="Slider side" value={imPos} onPick={(n: SliderPos) => (setImPosState(n), store.set(SLIDER_POS_KEY, n))} options={[{ id: 'left', label: 'Left', icon: 'sideL' }, { id: 'center', label: 'Centre', icon: 'sideC' }, { id: 'right', label: 'Right', icon: 'sideR' }]} />
-        <div className="mf-acts wrap">
-          <button className="mf-btn" onClick={() => (setOvl(null), document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen?.().catch(() => undefined))}>{bi('xsize')}Full screen</button>
-          <button className="mf-btn" onClick={() => (setOvl(null), setImClean(true))}>{bi('bHide')}Hide controls</button>
-          <button className="mf-btn" onClick={() => (setOvl(null), goAdjust(), setImTip(true))}>{bi('bHelp')}Gestures help</button>
-          <button className="mf-btn" onClick={() => (setOvl(null), setPhoneUi('classic'))}>{bi('bClassic')}Classic editor</button>
-          <button className="mf-btn" disabled={!work} onClick={openRecordings}>{bi('bRec')}{recSince !== null ? 'Stop recording' : 'Record actions'} {SHEET}</button>
-        </div>
+        {/* grouped, each under a small heading (the card scrolls when it's taller than the panel) */}
+        <section className="mf-grp" aria-label="Histogram">
+          <h4>Histogram · clipping</h4>
+          {swc(imHist, 'Show histogram', () => setImHist((v) => (store.set(IM_HIST_KEY, v ? '0' : '1'), !v)))}
+          <MfChips label="Clipping warnings" value={clipMode} onPick={setClipMode} options={[{ id: 'off', label: 'Off', icon: 'none' }, { id: 'warn', label: 'Warn', icon: 'clipWarn' }, { id: 'slide', label: 'Sliding', icon: 'clipSlide' }, { id: 'on', label: 'Always', icon: 'clipOn' }]} />
+        </section>
+        <section className="mf-grp" aria-label="Dial side">
+          <h4>Dial side</h4>
+          <MfChips label="Slider side" value={imPos} onPick={(n: SliderPos) => (setImPosState(n), store.set(SLIDER_POS_KEY, n))} options={[{ id: 'left', label: 'Left', icon: 'sideL' }, { id: 'center', label: 'Centre', icon: 'sideC' }, { id: 'right', label: 'Right', icon: 'sideR' }]} />
+        </section>
+        <section className="mf-grp" aria-label="Screen">
+          <h4>Screen</h4>
+          <div className="mf-acts">
+            <button className="mf-btn" onClick={() => (setOvl(null), document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen?.().catch(() => undefined))}>{bi('xsize')}Full screen</button>
+            <button className="mf-btn" onClick={() => (setOvl(null), setImClean(true))}>{bi('bHide')}Hide controls</button>
+          </div>
+        </section>
+        <section className="mf-grp" aria-label="Help">
+          <h4>Help</h4>
+          <div className="mf-acts">
+            <button className="mf-btn" onClick={() => (setOvl(null), goAdjust(), setImTip(true))}>{bi('bHelp')}Gestures help</button>
+            <button className="mf-btn" onClick={() => (setOvl(null), setPhoneUi('classic'))}>{bi('bClassic')}Classic editor</button>
+          </div>
+        </section>
       </>
     )
   }
-  const ovLevels: StackLevel[] = ovl === null ? [] : [lvBack, ...(ovl.startsWith('x') ? [lvX, ...(ovl === 'x-size' ? [lvXSize] : ovl === 'x-finish' ? [lvXFinish] : ovl === 'x-wm' ? [lvXFinish, lvXWm] : ovl === 'x-batch' ? [lvXBatch] : ovl === 'x-more' ? [lvXMore] : [])] : [lvP, ...(ovl === 'p-view' ? [lvPView] : [])])]
+  const ovLevels: StackLevel[] = ovl === null ? [] : [lvBack, ...(ovl.startsWith('x') ? [lvX, ...(ovl === 'x-size' ? [lvXSize] : ovl === 'x-finish' ? [lvXFinish] : ovl === 'x-wm' ? [lvXFinish, lvXWm] : ovl === 'x-batch' ? [lvXBatch] : ovl === 'x-more' ? [lvXMore] : [])] : [lvP, ...(ovl === 'p-view' ? [lvPView] : ovl === 'p-rate' ? [lvPRate] : [])])]
   const areaLevels: StackLevel[] = [
     lvEdit, lvAreas,
     ...(aLv === 'new' ? [lvNewArea] : []),
