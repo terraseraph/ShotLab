@@ -101,7 +101,7 @@ const store = {
   }
 }
 
-type Tool = 'looks' | 'light' | 'colour' | 'detail' | 'areas' | 'local' | 'crop' | 'edits' | 'export' | 'ai'
+type Tool = 'looks' | 'adjust' | 'light' | 'colour' | 'detail' | 'areas' | 'local' | 'crop' | 'edits' | 'export' | 'ai'
 const TOOLS: { id: Tool; label: string; icon: string }[] = [
   { id: 'looks', label: 'Looks', icon: 'M4 6h11v11H4zM9 3h11v11' },
   { id: 'light', label: 'Light', icon: 'M12 4v2M12 18v2M4 12h2M18 12h2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z' },
@@ -117,7 +117,24 @@ const TOOLS: { id: Tool; label: string; icon: string }[] = [
 ]
 /** ShotLab (phones): the AI gets its own tab in place of Export (Export lives in the top bar). */
 const AI_TOOL = { id: 'ai' as Tool, label: 'Auto', icon: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3ZM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8L19 15Z' }
+/** The desktop rail: the phone's EDIT root (same names, order, icons and colours; Export is the top bar's button). */
+const railIcon = (id: ImGroupId): string => IM_GROUPS.find((g) => g.id === id)!.icon
+const RAIL: { id: Tool; label: string; icon: string; hue: string }[] = [
+  { id: 'looks', label: 'Looks', icon: railIcon('looks'), hue: TOOL_HUE.looks },
+  { id: 'adjust', label: 'Adjust', icon: railIcon('detail'), hue: TOOL_HUE.adjust },
+  { id: 'areas', label: 'Areas', icon: 'M5 3l14 8-6 2-2 6z', hue: TOOL_HUE.areas },
+  { id: 'local', label: 'Retouch', icon: railIcon('retouch'), hue: TOOL_HUE.retouch },
+  { id: 'crop', label: 'Crop', icon: railIcon('crop'), hue: TOOL_HUE.crop },
+  { id: 'ai', label: 'Auto', icon: railIcon('ai'), hue: TOOL_HUE.ai },
+  { id: 'edits', label: 'Edits', icon: 'M4 6h16M4 12h16M4 18h10', hue: TOOL_HUE.edits }
+]
+/** A tool's colour (the sheet's title and icon): its rail colour; Export has the phone's EXPORT blue. */
+const toolHue = (t: Tool): string => RAIL.find((r) => r.id === (t === 'light' || t === 'colour' || t === 'detail' ? 'adjust' : t))?.hue ?? STACK_HUE.export
 const PIN_KEY = 'shotdrop.edit.pinOutlines'
+const ADJ_NAMES: Record<SliderGroup, string> = { light: 'Light', colour: 'Colour', detail: 'Detail', effects: 'Effects', curve: 'Curve' }
+/** What the Adjust tab Detail keeps; the Effects tab has the rest of the old "Detail & effects" panel. */
+const FX_KEYS = ['glow', 'halation', 'fringe', 'vignette', 'midpoint', 'feather', 'grain', 'grainSize', 'grainRough']
+const TF_NOTE = 'Keeps one tonal range in full colour and sinks the rest toward dark grey. Highlights gives a lit-only, low-key look.'
 /** ShotLab: the phone editor: 'new' (the strip, curved slider and group bar) or 'classic' (the dock and sheets). */
 const PHONE_UI_KEY = 'shotlab.edit.phoneEditor'
 const SLIDER_POS_KEY = 'shotlab.edit.sliderPos'
@@ -139,7 +156,7 @@ const CLIP_KEYS = ['exposure', 'highlights', 'shadows', 'whites', 'blacks', 'con
 // AI Denoise is suggested (a glowing button) on high-ISO RAWs until it's pressed once for that photo.
 const DN_SEEN_KEY = 'shotlab.edit.denoiseSeen'
 const DN_ISO = 3200
-const TITLES: Record<Tool, string> = { looks: 'Looks', light: 'Light', colour: 'Colour', detail: 'Detail & effects', areas: 'Areas', local: 'Retouch', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'Auto' }
+const TITLES: Record<Tool, string> = { looks: 'Looks', adjust: 'Adjust', light: 'Light', colour: 'Colour', detail: 'Detail & effects', areas: 'Areas', local: 'Retouch', crop: 'Crop & rotate', edits: 'All edits', export: 'Export', ai: 'Auto' }
 
 const pm = (v: number): string => `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 const TEMP_TRACK = 'linear-gradient(90deg,#4a7fd4,#d8d8d8,#e3b23c)'
@@ -214,11 +231,15 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const [pinOutlines, setPinOutlines] = useState(() => store.get(PIN_KEY, '0') === '1')
   const [busy, setBusy] = useState<'ai' | 'auto' | 'export' | 'saveas' | 'share' | 'looks' | 'suggest' | null>(null)
   const [tool, setToolState] = useState<Tool | null>(() => {
-    const t = store.get(TOOL_KEY, 'light')
-    return (TOOLS.some((x) => x.id === t) || t === 'ai' ? t : null) as Tool | null
+    // desktop: the old Light / Colour / Detail tools are tabs of Adjust now
+    const t = store.get(TOOL_KEY, mobile ? 'light' : 'adjust')
+    const m = !mobile && (t === 'light' || t === 'colour' || t === 'detail') ? 'adjust' : t
+    return ((mobile ? TOOLS.some((x) => x.id === m) : RAIL.some((x) => x.id === m) || m === 'export') || (m === 'ai' && aiEnabled) ? m : null) as Tool | null
   })
+  /** Desktop sheet header: the ⓘ drawer (a tool's how-to) is open. */
+  const [sheetInfo, setSheetInfo] = useState(false)
   const [view, setViewState] = useState<'dial' | 'sliders'>(() => (store.get(VIEW_KEY, 'dial') === 'sliders' ? 'sliders' : 'dial'))
-  const [dialSel, setDialSel] = useState<Record<string, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen' })
+  const [dialSel, setDialSel] = useState<Record<string, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow' })
   const aiBar = useRef<AssistantHandle>(null)
   const [turns, setTurns] = useState<(Turn & { before: Recipe })[]>([])
   const [applied, setApplied] = useState<string | null>(null)
@@ -289,7 +310,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // The stacked menu: at the EDIT root (nothing chosen: no strip, no dial) or inside a level (Adjust tab = imGroup; Crop's
   // Perspective / Lens levels = cropSeg). The Adjust tab is remembered.
   const [imRoot, setImRoot] = useState(true)
-  const [adjTab, setAdjTab] = useState<SliderGroup>(() => { const v = store.get(ADJ_TAB_KEY, 'light'); return v === 'colour' || v === 'detail' || v === 'effects' || v === 'curve' ? v : 'light' })
+  const [adjTab, setAdjTab] = useState<SliderGroup>(() => { const v = store.get(ADJ_TAB_KEY, mobile ? 'light' : store.get(TOOL_KEY, 'light')); return v === 'colour' || v === 'detail' || v === 'effects' || v === 'curve' ? v : 'light' })
   const [imSel, setImSel] = useState<Record<SliderGroup, string>>({ light: 'exposure', colour: 'temp', detail: 'sharpen', effects: 'glow', curve: 'pShadows' })
   // Colour's Mixer and Grade levels (which one is open, its channel / range), the Curve tab's channel and whether its graph is being dragged, AI Denoise's note
   const [adjSub, setAdjSub] = useState<null | 'mixer' | 'grade'>(null)
@@ -388,6 +409,27 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   /** The top bar's Export menu (format, Save as, copy / paste settings, batch). */
   const [exportMenu, setExportMenu] = useState(false)
   const exportWrap = useRef<HTMLDivElement>(null)
+  /** Desktop top bar: the ⋯ menu (the phone's PHOTO card entries) and the Versions popover it opens. */
+  const [deskMore, setDeskMore] = useState<null | 'menu' | 'versions'>(null)
+  const moreWrap = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!deskMore) return
+    const off = (e: PointerEvent): void => {
+      if (!moreWrap.current?.contains(e.target as Node)) setDeskMore(null)
+    }
+    const esc = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation()
+        setDeskMore(null)
+      }
+    }
+    window.addEventListener('pointerdown', off)
+    window.addEventListener('keydown', esc, true)
+    return () => {
+      window.removeEventListener('pointerdown', off)
+      window.removeEventListener('keydown', esc, true)
+    }
+  }, [deskMore])
   /** Export preview: downscaled JPEG data URL for Clarity recordings. */
   const [exportPreview, setExportPreview] = useState<string | null>(null)
   /** Share preview: brief preview shown before native share sheet on mobile. */
@@ -456,6 +498,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     setToolState(t)
     setShow(null)
     setMore(false) // ShotLab
+    setSheetInfo(false)
     store.set(TOOL_KEY, t ?? '')
     if (t !== 'local') setAdding(null)
   }
@@ -1162,6 +1205,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // "N changed" per tool, and what a section's Reset clears.
   const changed: Record<Tool, number> = {
     looks: (applied && applied !== 'natural' ? 1 : 0) + (tone.id !== TONES[0].id ? 1 : 0),
+    adjust: 0,
     light: params.light.filter((x) => x.value !== (x.reset ?? 0)).length,
     colour: params.colour.filter((x) => x.value !== 0).length + Object.keys(recipe.hsl ?? {}).length + Object.keys(recipe.grade ?? {}).length,
     detail: (recipe.sharpen ? 1 : 0) + (recipe.texture ? 1 : 0) + (recipe.dehaze ? 1 : 0) + (recipe.clarity ? 1 : 0) + (recipe.glow ? 1 : 0) + (recipe.halation ? 1 : 0) + (recipe.fringe ? 1 : 0) + (recipe.flare ? 1 : 0) + (recipe.vignette?.amount ? 1 : 0) + (recipe.grain ? 1 : 0) + (recipe.focus ? 1 : 0) + (dn.luma !== dnBase.luma ? 1 : 0) + (dn.color !== dnBase.color ? 1 : 0),
@@ -1172,8 +1216,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     export: 0,
     ai: 0
   }
+  changed.adjust = changed.light + changed.colour + changed.detail + CURVE_CH.filter((c) => recipe[c.id]).length
   changed.edits = changed.looks + changed.light + changed.colour + changed.detail + changed.local + changed.crop
   const resetTool = (t: Tool): void => {
+    if (t === 'adjust') return resetTab(adjTab)
     if (t === 'looks') {
       applyTone(TONES[0], true)
       if (applied) applyLook(applied, lookRec)
@@ -1657,8 +1703,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   // ---- keyboard: \ hold to compare, Y split, Alt+1..6 tools, Ctrl+Z / Ctrl+Shift+Z, Ctrl+Shift+C / V, A assistant, Esc
   const zoomRef = useRef({ toggle: (): void => undefined, step: (_f: number): void => undefined })
   zoomRef.current = { toggle: () => (zoom.s > 1 ? setZoom({ s: 1, x: 0, y: 0 }) : zoomTo(2)), step: (f: number) => zoomTo(zoom.s * f) }
-  const keyRef = useRef({ undo, redo, copySettings, pasteSettings, setTool, tool, picking, pointing })
-  keyRef.current = { undo, redo, copySettings, pasteSettings, setTool, tool, picking, pointing }
+  /** The rail's tools, in order: Alt+1…7 index them (phones' classic dock keeps TOOLS). */
+  const railTools = mobile ? TOOLS : RAIL.filter((t) => !(isVideo && (t.id === 'local' || t.id === 'ai')) && !(t.id === 'ai' && !aiEnabled))
+  const keyRef = useRef({ undo, redo, copySettings, pasteSettings, setTool, tool, picking, pointing, railTools })
+  keyRef.current = { undo, redo, copySettings, pasteSettings, setTool, tool, picking, pointing, railTools }
   useEffect(() => {
     const typing = (e: KeyboardEvent): boolean => !!(e.target as HTMLElement | null)?.closest?.('input, textarea, select')
     const down = (e: KeyboardEvent): void => {
@@ -1676,7 +1724,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       if (mod && e.shiftKey && e.key.toLowerCase() === 'c') return (k.copySettings(), stop())
       if (mod && e.shiftKey && e.key.toLowerCase() === 'v') return (k.pasteSettings(), stop())
       if (e.altKey && /^Digit[1-7]$/.test(e.code)) {
-        const t = TOOLS[Number(e.code.slice(5)) - 1].id
+        const t = k.railTools[Number(e.code.slice(5)) - 1]?.id
+        if (!t) return
         k.setTool(k.tool === t ? null : t)
         return stop()
       }
@@ -2238,8 +2287,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
 
   const dock = (
     <nav className="ed-dock" aria-label="Edit tools">
-      {(mobile ? [...TOOLS.filter((t) => t.id !== 'export' && t.id !== 'areas').map((t) => (t.id === 'local' ? { ...t, label: 'Local' } : t)), ...(aiEnabled ? [AI_TOOL] : [])] : TOOLS).filter((t) => !(isVideo && t.id === 'local')).map((t, i) => (
-        <button key={t.id} className={`ed-tool ${tool === t.id ? 'on' : ''}`} onClick={() => setTool(tool === t.id ? null : t.id)} aria-pressed={tool === t.id} title={`${t.label}${mobile ? '' : ` (Alt+${i + 1})`}`}>
+      {(mobile ? [...TOOLS.filter((t) => t.id !== 'export' && t.id !== 'areas').map((t) => (t.id === 'local' ? { ...t, label: 'Local' } : t)), ...(aiEnabled ? [AI_TOOL] : [])] : railTools).filter((t) => !(isVideo && t.id === 'local')).map((t, i) => (
+        <button key={t.id} className={`ed-tool ${tool === t.id ? 'on' : ''}`} style={mobile ? undefined : ({ ['--c' as string]: (t as (typeof RAIL)[number]).hue } as React.CSSProperties)} onClick={() => setTool(tool === t.id ? null : t.id)} aria-pressed={tool === t.id} title={`${t.label}${mobile ? '' : ` (Alt+${i + 1})`}`}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <path d={t.icon} />
           </svg>
@@ -2324,7 +2373,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
           <Slider label="Desaturate the rest" value={recipe.focus.desat} min={0} max={100} reset={80} onChange={(v) => setFocus({ desat: v })} />
         </div>
       )}
-      <p className="tf-note">Keeps one tonal range in full colour and sinks the rest toward dark grey. Highlights gives a lit-only, low-key look.</p>
+      {mobile && <p className="tf-note">{TF_NOTE}</p>}
     </section>
   )
   const mixerGrade = (
@@ -2817,7 +2866,29 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       )}
     </div>
   )
-  const sheetBody = (t: Tool): React.ReactNode => {
+  const adjChanged = (g: SliderGroup): boolean => imParams[g].some((p) => p.value !== (p.reset ?? 0))
+  const resetAll = (ps: DialParam[]) => (): void => ps.forEach((p) => p.value !== (p.reset ?? 0) && p.onChange(p.reset ?? 0))
+  // Reset this (an Adjust tab): everything the tab holds, including the settings behind the values (grain, tonal focus,
+  // noise and its AI, masking, flare). Done on the recipe, not value by value, so a sub-value can't bring its parent back.
+  const TAB_KEYS: Record<SliderGroup, (keyof Recipe)[]> = {
+    light: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'],
+    colour: ['temp', 'tint', 'vibrance', 'saturation', 'hsl', 'grade'],
+    detail: ['sharpen', 'sharpenMask', 'texture', 'dehaze', 'clarity', 'denoise'],
+    effects: ['glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY', 'flareSize', 'vignette', 'grain', 'focus'],
+    curve: ['curve', 'curveR', 'curveG', 'curveB', 'curvePara']
+  }
+  const resetTab = (g: SliderGroup): void => {
+    update((r) => {
+      const n = { ...r }
+      for (const k of TAB_KEYS[g]) delete n[k]
+      return n
+    })
+    if (g === 'colour') resetLook({})
+    for (const k of Object.keys(offVals.current)) if (imWhole[g].some((p) => p.key === k)) delete offVals.current[k]
+    bumpOff((n) => n + 1)
+  }
+  const tabChanged = (g: SliderGroup): boolean => TAB_KEYS[g].some((k) => recipe[k] !== undefined) || adjChanged(g)
+  const sheetBody = (t: Tool | SliderGroup): React.ReactNode => {
     if (quick && (t === 'light' || t === 'colour' || t === 'detail'))
       return (
         <MobileAdjust
@@ -2847,9 +2918,44 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     if (quick && t === 'local')
       return <MobileLocal brush={brush} setBrush={setBrush} sampler={sampler} recipe={recipe} update={update} sel={sel} setSel={setSel} adding={adding} setAdding={setAdding} param={localParam} setParam={setLocalParam} more={moreBtn} />
     if (t === 'ai') return assistant(true)
+    if (t === 'adjust')
+      return (
+        <>
+          <div className="mf-tabs ed-adj-tabs" role="tablist" aria-label="Adjust" style={{ ['--c' as string]: TOOL_HUE.adjust }}>
+            {(SLIDER_GROUPS as SliderGroup[]).map((g) => (
+              <button key={g} role="tab" aria-selected={g === adjTab} className={g === adjTab ? 'on' : ''} onClick={() => (setShow(null), setAdjTab(g), store.set(ADJ_TAB_KEY, g))}>
+                {g === adjTab && <motion.span layoutId="mf-tab-hl" className="hl" transition={{ type: 'spring', visualDuration: 0.3, bounce: 0.18 }} />}
+                <ParamIcon k={TAB_ICON[g]} size={16} color={g === adjTab ? 'currentColor' : undefined} />
+                <span className="t">{ADJ_NAMES[g]}</span>
+                {tabChanged(g) && <i className="dot" />}
+              </button>
+            ))}
+          </div>
+          {sheetBody(adjTab)}
+        </>
+      )
+    if (t === 'curve')
+      return (
+        <div className="ed-curve">
+          <MfChips label="Curve channel" value={curveCh} options={CURVE_CH} onPick={setCurveCh} />
+          <CurveGraph
+            key={curveCh}
+            value={recipe[curveCh]}
+            color={CURVE_CH.find((c) => c.id === curveCh)!.color}
+            onDrag={setCurveDrag}
+            onChange={(pts) => update((r) => { const n = { ...r }; if (pts) n[curveCh] = pts; else delete n[curveCh]; return n })}
+          />
+          <div className="ed-sliders">
+            {imWhole.curve.map((x) => (
+              <Slider key={x.key} label={x.label} value={x.value} min={x.min} max={x.max} step={x.step} reset={x.reset} fmt={x.fmt} track={x.track} onChange={x.onChange} eye={x.eye} />
+            ))}
+          </div>
+        </div>
+      )
     if (t === 'crop') return work ? <CropPanel w={work.width} h={work.height} recipe={recipe} update={update} compact={mobile} /> : null
-    if (t === 'light' || t === 'colour' || t === 'detail') {
-      const list = params[t]
+    if (t === 'light' || t === 'colour' || t === 'detail' || t === 'effects') {
+      // phones keep the old three panels ("Detail & effects" in one); the desktop's Adjust tabs split the effects off
+      const list = mobile ? params[t as 'light'] : t === 'light' || t === 'colour' ? params[t] : params.detail.filter((p) => (t === 'effects') === FX_KEYS.includes(p.key))
       return (
         <>
           {/* ShotLab */}
@@ -2874,7 +2980,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               ))}
             </div>
           )}
-          {t === 'detail' && tonalFocus}
+          {t === (mobile ? 'detail' : 'effects') && tonalFocus}
           {t === 'colour' && mixerGrade}
         </>
       )
@@ -2945,7 +3051,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
       return (
         <div className="ed-export">
           <VideoXCard c={clip} />
-          <p className="ep-foot-note">One edit for the whole clip: colour, tone, look, areas and crop. Retouch, AI Denoise and HDR are photo-only.</p>
+          {mobile && <p className="ep-foot-note">One edit for the whole clip: colour, tone, look, areas and crop. Retouch, AI Denoise and HDR are photo-only.</p>}
           <button className="tb" onClick={() => void saveCube()} title="For Premiere, DaVinci Resolve, CapCut, Final Cut or a monitor">Save look as .cube LUT</button>
           <div className="ed-export-row two">
             <button className="tb" onClick={copySettings} title="Ctrl+Shift+C">Copy settings</button>
@@ -2969,10 +3075,12 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             {busy === 'export' ? <><span className="spin dark" /> Exporting…</> : 'Export'}
           </button>
         </div>
-        <p className="ep-foot-note">
-          {/* ShotLab copy: export renders here and saves through the open source. */}
-          Export develops the full-size photo on this device into an <b>Edited</b> folder beside the original, or downloads it when the photos were opened as files.{savedEdit ? ' A copy is already there; exporting replaces it.' : ''}
-        </p>
+        {mobile && (
+          <p className="ep-foot-note">
+            {/* ShotLab copy: export renders here and saves through the open source. */}
+            Export develops the full-size photo on this device into an <b>Edited</b> folder beside the original, or downloads it when the photos were opened as files.{savedEdit ? ' A copy is already there; exporting replaces it.' : ''}
+          </p>
+        )}
         {/* ShotLab */}
         <RenderTiles />
         <div className="ed-export-row two">
@@ -2996,11 +3104,22 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     )
   }
 
+  // Desktop sheet header: the tool's how-to lives behind its ⓘ (no static captions on the panels)
+  const sheetInfoText: string | null =
+    tool === 'adjust' && adjTab === 'effects' ? TF_NOTE
+    : tool === 'local' ? 'Spot fix: click a mark or blemish and ShotLab finds a matching patch nearby. Drag the dashed outline to choose where the patch comes from, and the blue dot to stretch it into an oval. Dodge and Burn: paint on the photo to lighten or darken; each stroke can be removed from the list.'
+    : tool === 'crop' ? 'Drag the frame or its corners on the photo; hold Shift to keep the aspect. Local edits stay put when you crop.'
+    : tool === 'export' ? (isVideo ? 'One edit for the whole clip: colour, tone, look, areas and crop. Retouch, AI Denoise and HDR are photo-only.' : `Export develops the full-size photo on this device into an Edited folder beside the original, or downloads it when the photos were opened as files.${savedEdit ? ' A copy is already there; exporting replaces it.' : ''}`)
+    : null
+  const adjCount = (g: SliderGroup): number => imWhole[g].filter((p) => p.value !== (p.reset ?? 0)).length + (g === 'curve' ? CURVE_CH.filter((c) => recipe[c.id]).length : 0) + (g === 'effects' && fr ? 1 : 0)
+  const hdrN = tool === 'adjust' ? adjCount(adjTab) : tool ? changed[tool] : 0
+  const hdrIcon = tool ? (RAIL.find((r) => r.id === tool) ?? TOOLS.find((r) => r.id === tool))?.icon : undefined
   const sheet = (
     <AnimatePresence initial={false} mode="wait">
       {tool && (
         <motion.aside
           key={tool}
+          style={mobile ? undefined : ({ ['--c' as string]: toolHue(tool) } as React.CSSProperties)}
           className={`ed-sheet t-${tool} ${quick ? 'quick' : ''} ${mobile && (tool === 'ai' || tool === 'crop') ? 'bare' : ''}`}
           initial={mobile ? { y: 24, opacity: 0 } : { x: 16, opacity: 0 }}
           animate={mobile ? { y: 0, opacity: 1 } : { x: 0, opacity: 1 }}
@@ -3013,24 +3132,35 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                 ‹ Quick
               </button>
             )}
-            <span className="ed-sheet-t">{TITLES[tool]}</span>
-            {changed[tool] > 0 && <span className="ed-count">{changed[tool]} changed</span>}
+            {!mobile && hdrIcon && (
+              <svg className="ed-sheet-i" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={hdrIcon} /></svg>
+            )}
+            <span className="ed-sheet-t">{mobile ? TITLES[tool] : (RAIL.find((r) => r.id === tool)?.label ?? TITLES[tool])}</span>
+            {hdrN > 0 && <span className="ed-count">{hdrN} changed</span>}
             <span className="ed-sheet-sp" />
-            {(tool === 'light' || tool === 'colour' || tool === 'detail') && (
+            {(tool === 'light' || tool === 'colour' || tool === 'detail' || (tool === 'adjust' && adjTab !== 'curve')) && (
               <div className="seg ed-view" role="radiogroup" aria-label="Control style">
                 <button role="radio" aria-checked={view === 'dial'} className={view === 'dial' ? 'on' : ''} onClick={() => setView('dial')} title="Dial">Dial</button>
                 <button role="radio" aria-checked={view === 'sliders'} className={view === 'sliders' ? 'on' : ''} onClick={() => setView('sliders')} title="All sliders">Sliders</button>
               </div>
             )}
-            {changed[tool] > 0 && tool !== 'export' && tool !== 'edits' && (
+            {!mobile && sheetInfoText && (
+              <button className={`inf ${sheetInfo ? 'on' : ''}`} onClick={() => setSheetInfo((v) => !v)} aria-expanded={sheetInfo} aria-label="What this means" title="What this means">i</button>
+            )}
+            {hdrN > 0 && tool !== 'export' && tool !== 'edits' && (mobile ? (
               <button className="ed-mini" onClick={() => resetTool(tool)} title={`Reset ${TITLES[tool].toLowerCase()}`}>
                 Reset
               </button>
-            )}
+            ) : (
+              <button className="ed-mini rst" onClick={() => resetTool(tool)} aria-label="Reset this" title="Reset this">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 12a8 8 0 1 0 2.6-5.9M4 4v5h5" /></svg>
+              </button>
+            ))}
             <button className="ed-mini" onClick={() => setTool(null)} aria-label="Close" title="Close (Esc)">
               <Icon name="close" size={13} />
             </button>
           </header>
+          {!mobile && sheetInfo && sheetInfoText && <p className="ed-info" role="note">{sheetInfoText}</p>}
           <div className="ed-sheet-b">{sheetBody(tool)}</div>
         </motion.aside>
       )}
@@ -3090,28 +3220,6 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const goRetouch = (): void => (setShow(null), setImRoot(false), setImGroup('retouch'))
   const goLook = (): void => (setShow(null), setImRoot(false), setImGroup('looks'), setLookSel('strength'), setLookNaming(null))
   const goCrop = (): void => (setShow(null), setImRoot(false), setImGroup('crop'), setCropSeg('crop'))
-  const adjChanged = (g: SliderGroup): boolean => imParams[g].some((p) => p.value !== (p.reset ?? 0))
-  const resetAll = (ps: DialParam[]) => (): void => ps.forEach((p) => p.value !== (p.reset ?? 0) && p.onChange(p.reset ?? 0))
-  // Reset this (an Adjust tab): everything the tab holds, including the settings behind the values (grain, tonal focus,
-  // noise and its AI, masking, flare). Done on the recipe, not value by value, so a sub-value can't bring its parent back.
-  const TAB_KEYS: Record<SliderGroup, (keyof Recipe)[]> = {
-    light: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'],
-    colour: ['temp', 'tint', 'vibrance', 'saturation', 'hsl', 'grade'],
-    detail: ['sharpen', 'sharpenMask', 'texture', 'dehaze', 'clarity', 'denoise'],
-    effects: ['glow', 'halation', 'fringe', 'flare', 'flareX', 'flareY', 'flareSize', 'vignette', 'grain', 'focus'],
-    curve: ['curve', 'curveR', 'curveG', 'curveB', 'curvePara']
-  }
-  const resetTab = (g: SliderGroup): void => {
-    update((r) => {
-      const n = { ...r }
-      for (const k of TAB_KEYS[g]) delete n[k]
-      return n
-    })
-    if (g === 'colour') resetLook({})
-    for (const k of Object.keys(offVals.current)) if (imWhole[g].some((p) => p.key === k)) delete offVals.current[k]
-    bumpOff((n) => n + 1)
-  }
-  const tabChanged = (g: SliderGroup): boolean => TAB_KEYS[g].some((k) => recipe[k] !== undefined) || adjChanged(g)
   // Reset this (CROP): rotate, flip, straighten, crop and aspect; Perspective and Lens have their own.
   const rg = recipe.geometry
   const cropChanged = !!(rg && (rg.rot || rg.flipH || rg.flipV || rg.angle || rg.crop || rg.aspect))
@@ -3652,7 +3760,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               </button>
             )}
             <b>{shot.name}</b>
-            {versions.length > 0 && (
+            {versions.length > (mobile ? 0 : 1) && (
               <Versions
                 versions={versions}
                 busy={versionBusy}
@@ -3665,7 +3773,17 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             <span className="badge chipx">{work ? (work.raw ? 'RAW' : isVideo ? 'VIDEO' : 'JPEG') : '…'}</span>
             {by && <span className={`ep-by ${meta?.by}`}>{by}</span>}
             {savedEdit && <span className="ep-saved" title={`${savedEdit.name} is in this session's Edited folder`}><Icon name="check" size={12} /> Exported</span>}
-            {onFlag && (
+            {onFlag && !mobile && (
+              <>
+                <button className={`ed-pick ic ${shot.flag === 1 ? 'on' : ''}`} onClick={() => onFlag(shot.flag === 1 ? 0 : 1)} aria-label="Pick" title={shot.flag === 1 ? 'Picked. Click to unpick (U)' : 'Pick this photo (P)'} aria-pressed={shot.flag === 1}>
+                  <ParamIcon k="pick" size={15} color="currentColor" />
+                </button>
+                <button className={`ed-pick ic rej ${shot.flag === -1 ? 'on' : ''}`} onClick={() => onFlag(shot.flag === -1 ? 0 : -1)} aria-label="Reject" title={shot.flag === -1 ? 'Rejected. Click to unreject (U)' : 'Reject this photo (X)'} aria-pressed={shot.flag === -1}>
+                  <ParamIcon k="reject" size={15} color="currentColor" />
+                </button>
+              </>
+            )}
+            {onFlag && mobile && (
               <button className={`ed-pick ${shot.flag === 1 ? 'on' : ''} ${shot.flag === -1 ? 'rej' : ''}`} onClick={() => onFlag(shot.flag === 1 ? 0 : 1)} title={shot.flag === 1 ? 'Picked. Click to unpick (U)' : shot.flag === -1 ? 'Rejected. Click to pick instead (P)' : 'Pick this photo (P)'} aria-pressed={shot.flag === 1}>
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
                 {shot.flag === 1 ? 'Picked' : shot.flag === -1 ? 'Rejected' : 'Pick'}
@@ -3736,11 +3854,11 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
               <div className="ed-export-split">
                 {isVideo ? (
                   <button className="ed-export-go" disabled={!work || !!clip.job || !clip.canExport} onClick={goExport} {...holdGo} title={clip.why || 'Render the trimmed clip with this edit (MP4). Press and hold for the export settings.'}>
-                    {clip.job ? <><span className="spin dark" /> {Math.round((clip.job.done / Math.max(1, clip.job.total)) * 100)}%</> : <>Export <em>MP4</em></>}
+                    {clip.job ? <><span className="spin dark" /> {Math.round((clip.job.done / Math.max(1, clip.job.total)) * 100)}%</> : mobile ? <>Export <em>MP4</em></> : 'Export'}
                   </button>
                 ) : (
                   <button className="ed-export-go" disabled={!work || !!busy} onClick={goExport} {...holdGo} title={`Export ${format.toUpperCase()} into the Edited folder beside the photo (or a download). ${im ? 'Press and hold for the export settings.' : ''}`}>
-                    {busy === 'export' ? <><span className="spin dark" /> Exporting…</> : videoJob ? <><span className="spin dark" /> {videoJob.done}/{videoJob.total}</> : <>Export <em>{format.toUpperCase()}</em></>}
+                    {busy === 'export' ? <><span className="spin dark" /> Exporting…</> : videoJob ? <><span className="spin dark" /> {videoJob.done}/{videoJob.total}</> : mobile ? <>Export <em>{format.toUpperCase()}</em></> : 'Export'}
                   </button>
                 )}
                 <button className={`ed-export-more ${exportMenu ? 'on' : ''}`} onClick={() => (im ? openX() : setExportMenu((v) => !v))} aria-expanded={im ? !!ovl?.startsWith('x') : exportMenu} aria-label={im ? 'Share and export options' : 'Export options'} title="Share, format, Save as, copy / paste settings, batch">
@@ -3784,7 +3902,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                     <button role="menuitem" onClick={() => (setExportMenu(false), copySettings())}>Copy settings <span className="key">Ctrl+Shift+C</span></button>
                     <button role="menuitem" onClick={() => (setExportMenu(false), pasteSettings())}>Paste settings <span className="key">Ctrl+Shift+V</span></button>
                     <div className="ed-menu-sep" />
-                    <button role="menuitem" onClick={() => (setExportMenu(false), setTool('export'))}>Batch apply / export… <span className="ed-menu-note">more photos</span></button>
+                    <button role="menuitem" onClick={() => (setExportMenu(false), setTool('export'))}>Export options… <span className="ed-menu-note">size, format, more photos</span></button>
                     <div className="ed-menu-sep" />
                     <button role="menuitem" disabled={!work} onClick={openRecordings}>
                       {recSince !== null ? 'Stop recording' : 'Record actions…'} <span className="ed-menu-note">{recSince !== null ? 'save this take' : 'record and play back for videos'}</span>
@@ -3809,10 +3927,52 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
                 New editor
               </button>
             )}
-            <div className="ed-save-wrap">
-              <button className={`ed-mini ${presetName !== null ? 'on' : ''}`} onClick={() => setPresetName((n) => (n === null ? '' : null))} disabled={!edited} title="Save this edit as a preset (Looks › My looks)">
-                <Icon name="plus" size={12} /> <span className="ed-lbl">Save preset</span>
-              </button>
+            <div className="ed-save-wrap" ref={moreWrap}>
+              {mobile ? (
+                <button className={`ed-mini ${presetName !== null ? 'on' : ''}`} onClick={() => setPresetName((n) => (n === null ? '' : null))} disabled={!edited} title="Save this edit as a preset (Looks › My looks)">
+                  <Icon name="plus" size={12} /> <span className="ed-lbl">Save preset</span>
+                </button>
+              ) : (
+                <>
+                  <button className={`ed-mini ed-more ${deskMore ? 'on' : ''}`} onClick={() => setDeskMore((m) => (m ? null : 'menu'))} aria-expanded={!!deskMore} aria-haspopup="menu" aria-label="More" title="More: versions, compare, reset all, save as my look, full screen">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg>
+                  </button>
+                  <AnimatePresence>
+                    {deskMore === 'menu' && (
+                      <motion.div className="ed-export-menu ed-more-menu" role="menu" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}>
+                        <button role="menuitem" disabled={!work} onClick={() => (setDeskMore(null), setZoom({ s: 1, x: 0, y: 0 }), setSplitOn(true))}>
+                          <span className="ed-mi">{bi('bCompare')}Compare</span> <span className="key">Y</span>
+                        </button>
+                        <button role="menuitem" onClick={() => setDeskMore('versions')}>
+                          <span className="ed-mi">{bi('bVersions')}Versions {SHEET}</span>
+                        </button>
+                        <button role="menuitem" disabled={!edited} onClick={() => (setDeskMore(null), setPresetName(''))} title="Save this edit as a preset (Looks › My looks)">
+                          <span className="ed-mi">{bi('bSave')}Save as my look</span>
+                        </button>
+                        <button role="menuitem" className="danger" disabled={!edited} onClick={() => (setDeskMore(null), update(() => ({})))} title="Remove every edit from this photo">
+                          <span className="ed-mi">{bi('bReset')}Reset all</span>
+                        </button>
+                        <div className="ed-menu-sep" />
+                        <button role="menuitem" onClick={() => (setDeskMore(null), document.fullscreenElement ? void document.exitFullscreen() : void document.documentElement.requestFullscreen?.().catch(() => undefined))}>
+                          <span className="ed-mi">{bi('xsize')}Full screen</span>
+                        </button>
+                      </motion.div>
+                    )}
+                    {deskMore === 'versions' && (
+                      <motion.div className="ed-export-menu ed-more-vs" aria-label="Versions" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.12 }}>
+                        <Versions
+                          versions={versions}
+                          busy={versionBusy}
+                          onSwitch={(vid) => void versionAction(() => api.switchVersion(shot.id, vid))}
+                          onAdd={(name, from) => (setDeskMore(null), void versionAction(() => api.addVersion(shot.id, name, from), `New version "${name}"`))}
+                          onRename={(vid, name) => void versionAction(() => api.renameVersion(shot.id, vid, name))}
+                          onDelete={(vid) => void versionAction(() => api.deleteVersion(shot.id, vid))}
+                        />
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </>
+              )}
               <AnimatePresence>
                 {presetName !== null && (
                   <motion.form
@@ -3844,9 +4004,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
             </div>
             {/* ShotLab: Quick fix lives in the AI bar in ShotDrop; it needs no AI, so it gets its own button here. */}
             {!aiEnabled && <button className="ed-mini" onClick={() => void runAuto()} disabled={!work || !!busy} title="Quick fix: exposure, contrast and white balance from the photo's histogram">Auto</button>}
-            <button className="ed-mini ed-resetall" onClick={() => update(() => ({}))} disabled={!edited} title="Remove every edit from this photo">Reset all</button>
-            {/* ShotLab: full screen (phones mostly: hides the browser bars) */}
-            {!im && <FullscreenButton className="ed-mini" />}
+            {mobile && <button className="ed-mini ed-resetall" onClick={() => update(() => ({}))} disabled={!edited} title="Remove every edit from this photo">Reset all</button>}
+            {/* ShotLab: full screen (phones mostly: hides the browser bars); on desktop it is in the ⋯ menu */}
+            {mobile && !im && <FullscreenButton className="ed-mini" />}
             {mobile && onClose && !im && <button className="tb primary" onClick={onClose}>Done</button>}
             {/* ShotLab (new phone editor): ⋯ opens the PHOTO stack */}
             {im && (
@@ -4210,7 +4370,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
         </div>
         {isVideo && clip.info && <Timeline c={clip} />}
         {/* ShotLab: the AI bar arrives in phase 4 (bring-your-own key, calls from the browser). */}
-        {!mobile && assistant(false)}
+        {!mobile && tool !== 'ai' && assistant(false)}
       </div>
       {im ? imBottom : sheet}
       {mobile && !im && dock}

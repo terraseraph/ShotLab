@@ -311,9 +311,13 @@ export function CropPanel({ w, h, recipe, update, compact = false }: Common & { 
           </button>
         </div>
       </div>
-      <p className="cr-note">
-        {px} px. Drag the frame or its corners on the photo; hold <span className="key">Shift</span> to keep the aspect. Local edits stay put when you crop.
-      </p>
+      {compact ? (
+        <p className="cr-note">
+          {px} px. Drag the frame or its corners on the photo; hold <span className="key">Shift</span> to keep the aspect. Local edits stay put when you crop.
+        </p>
+      ) : (
+        <p className="cr-note">{px} px</p>
+      )}
     </div>
   )
 }

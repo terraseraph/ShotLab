@@ -274,29 +274,30 @@ The layout is a three-column grid: tool rail | photo | tool sheet (340 px), with
 
 - **Tool rail, left** `nav.ed-dock[aria-label="Edit tools"]`:
   - Buttons: `button.ed-tool` with `aria-pressed` and `title="<Tool> (Alt+N)"`.
-  - Order: **Looks, Light, Colour, Detail, Areas, Retouch, Crop, Edits, Export**. Videos have no Retouch.
+  - Same tools, names, order, icons and colours as the phone's EDIT root: **Looks, Adjust, Areas, Retouch, Crop, Auto, Edits** (each icon tinted by its colour, the lit button's background tinted from it, a small dot = "has edits"). Export is not on the rail: it is the top bar's button (its ▾ menu › "Export options…" opens the Export sheet). Videos have no Retouch and no Auto; Auto also needs the AI feature on.
   - Click the active tool again to close its sheet.
-  - Keys: Alt+1…7 **toggle** Looks…Crop. The tooltips also say Alt+8/Alt+9 for Edits/Export, but those keys do
-    nothing.
-  - The editor opens with the last-used tool (default **Light**), so Alt+2 straight away *closes* Light. Read the
-    button's `aria-pressed` before toggling.
+  - Keys: Alt+1…7 **toggle** the rail's tools in the order shown (Alt+1 Looks, Alt+2 Adjust, Alt+3 Areas, Alt+4 Retouch, Alt+5 Crop, Alt+6 Auto, Alt+7 Edits; with fewer buttons, fewer keys).
+  - The editor opens with the last-used tool (default **Adjust**), so Alt+2 straight away *closes* Adjust. Read the
+    button's `aria-pressed` before toggling. A saved tool of Light / Colour / Detail (`shotdrop.edit.tool`) opens Adjust on that tab.
 - **Tool sheet, right** `aside.ed-sheet.t-<tool>`:
-  - Title `.ed-sheet-t` and an "N changed" count.
-  - For Light/Colour/Detail only, a Dial/Sliders switch `[aria-label="Control style"]`.
-  - "Reset" (`title="Reset <tool>"`).
+  - Header `.ed-sheet-h`: the tool's icon (`.ed-sheet-i`) and title `.ed-sheet-t` in the tool's colour, and an "N changed" count.
+  - Adjust only: a Dial/Sliders switch `[aria-label="Control style"]` (not on the Curve tab).
+  - ⓘ `button.inf[aria-label="What this means"]` (`aria-expanded`) where the tool has how-to text (Adjust › Effects, Retouch, Crop, Export): opens `p.ed-info` under the header. The panels themselves carry no static how-to captions.
+  - Reset icon `button.rst[aria-label="Reset this"]` (shown once something changed; on Adjust it resets the current tab only).
   - Close: `[aria-label="Close"]` or Esc.
+  - **Adjust** is one sheet with a tab strip `[role=tablist][aria-label="Adjust"] [role=tab]`: **Light, Colour, Detail, Effects, Curve** (`aria-selected`; a dot = has edits; the last tab is remembered in `shotlab.edit.adjustTab`). Light / Colour / Detail show what the old desktop panels showed; Effects = Glow, Halation, Fringe, Vignette (+ Midpoint, Vignette feather), Grain (+ Size, Roughness) and Tonal focus (`[role=radiogroup][aria-label="Tonal range to keep"]`); Curve = the phone's channel chips (RGB / R / G / B) and curve graph, plus the four parametric sliders. Detail keeps Sharpen (+ Masking), Texture, Clarity, Dehaze, Noise, Colour noise and the AI Denoise controls.
+  - **Auto** (`.ed-sheet.t-ai`): the AI bar hosted in the sheet (same content as the phone's Auto drawer: ask box, Auto edit, Quick fix, suggestions). While it is open the bottom AI bar under the photo is hidden (one `input[aria-label="Ask AI"]` at a time; key A focuses whichever is shown).
 - **Top bar, left `.ed-title`:**
   - File name.
   - Version chips.
   - RAW/JPEG/VIDEO badge.
   - "by" badge (AI / Auto / Matched / Edited).
-  - Pick button `.ed-pick`.
+  - Versions chips `.vs-chip` only while the photo has more than one version (with a single version there is no "Edit" chip; use ⋯ › Versions).
+  - Pick `button.ed-pick.ic[aria-label="Pick"]` and Reject `button.ed-pick.ic.rej[aria-label="Reject"]` (the phone's check and cross icons, `aria-pressed`).
 - **Top bar, right `.ed-top-actions`:**
-  - `[aria-label="Undo"]`, `[aria-label="Redo"]`.
-  - **Export**: `.ed-export-go` ("Export JPEG"), plus `.ed-export-more[aria-label="Export options"]` for the menu.
-  - "Save preset".
-  - "Reset all".
-  - Full screen.
+  - `[aria-label="Undo"]`, `[aria-label="Redo"]` (icons).
+  - **Export**: `.ed-export-go` ("Export"; the format is in its tooltip and in the menu), plus `.ed-export-more[aria-label="Export options"]` (▾) for the menu; the menu's "Export options…" opens the Export sheet.
+  - **⋯** `.ed-more[aria-label="More"]` opens `.ed-more-menu[role=menu]`, the phone's PHOTO entries with their icons: **Compare** (split view, key Y), **Versions ▤** (opens `.ed-more-vs` with the version chips and `.vs-add` "+ New version"), **Save as my look** (opens `form.ed-save-pop`, see §12), **Reset all** (no confirmation; undoable) and **Full screen**.
 - **On the photo, bottom `.ed-canvas-actions`:**
   - Zoom group `[aria-label="Zoom"]`: "Zoom out", the value (click it for Fit ↔ 200%), "Zoom in".
   - "Histogram".
@@ -491,7 +492,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 | | Flare | Amount 0…100; while above 0: Size 0…100 (reset 50) and, on a phone, a source dot to drag on the photo |
 
 - **Where these sit:**
-  - Desktop: Effects sit under Detail.
+  - Desktop: Adjust is one sheet; Detail and Effects are separate tabs of its strip (as on the phone).
   - New phone editor: Detail and Effects are separate Adjust tabs. Tonal focus there is a 4-choice setting (chips on the
     Effects card), with "Focus darken" and "Focus grey" on the strip while it is on. The vignette's feather is named "Vignette feather" everywhere.
 - **Eye buttons** `[aria-label="Show what this affects"]` overlay the affected region.
@@ -563,7 +564,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 
 ### Retouch (spot fix, dodge, burn)
 - **Opening it:**
-  - Desktop: rail "Retouch" (Alt+6).
+  - Desktop: rail "Retouch" (Alt+4). The tool hints are behind the sheet header's ⓘ, and the empty list shows no caption.
   - New phone editor: Edit › Retouch (a level of the stack). This is the whole photo only (Areas is its own level).
   - Classic phone editor: dock "Local".
 - **Tools:**
@@ -601,7 +602,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
 
 ### Areas (local adjustments and masks)
 - **Opening it:**
-  - Desktop: rail "Areas" (Alt+5).
+  - Desktop: rail "Areas" (Alt+3).
   - New phone editor: Edit › **Areas** pushes the AREAS level (see the stack table in §7): a chip per area, + New area, Layers ▤. A tap on a chip opens AREA n; a long press goes to its MASK; "+ New area" opens NEW AREA, whose tool tiles go straight into MASK. The desktop Areas panel (`.ar`) now follows the same flow and parts: top bar `.ar-bar` with `button[aria-label="Back to the areas"]` (only with an area selected) and `button.ma-layers` **Layers** (`[aria-label="Layers: every area and its pieces"]`, `aria-expanded`; opens the phone's `LayersList` inline under the bar as `.ar-layers`, a second tap closes it; it closes itself when the area or mask changes). With no area selected the panel is the list (`AreaPicker`: `.ap-row`s with thumbnails, New area, Combine areas…). Selecting an area (a row, the photo, or **Done** in its mask) shows that area at the top of the panel instead of the list: its name `p.ar-name`, `AreaSecondary` (`button[aria-label="Edit mask"]`, `[aria-label="Look for this area"]` toggles the `AreaLooks` thumbnails inline, `button.ma-more` ⋯ toggles `AreaActsCard` inline: Inside | Outside chips, Hide / Unhide, Show, Rename, Duplicate, Delete as on the phone), then the accordion groups **Light, Colour, Detail** (the old empty "Shape" group and the loose text-button row Edit mask / Edges / Outside / Hide / Delete / Duplicate are gone; "Edges" on a mask-less radial no longer has a button, "Edit mask" converts it).
   - The classic phone editor has no Areas.
 - **Area list:** `.ap-row`, each with:
@@ -849,11 +850,11 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
   - One AI or Auto result counts as one step.
   - Switching version clears the history.
 - **Versions** (desktop title area; phone ⋯ › Versions ▤):
-  - Chips `.vs-chip`: click to switch, double-click to rename (`[aria-label="Version name"]`).
+  - Chips `.vs-chip` (desktop: in the title only with 2+ versions; with one, ⋯ › Versions): click to switch, double-click to rename (`[aria-label="Version name"]`).
   - Delete: `[aria-label="Delete <name>"]`, then confirm `[aria-label="Yes, delete <name>"]`.
   - New: `[aria-label="New version"]`, choose "Copy of this edit" or "Start blank", then "Add".
 - **Presets:**
-  - Top bar "Save preset" (desktop) opens `form.ed-save-pop`: `[aria-label="What the preset keeps"]` is
+  - Top bar ⋯ › "Save as my look" (desktop; "Save preset" on the classic phone editor) opens `form.ed-save-pop`: `[aria-label="What the preset keeps"]` is
     Everything / Look only; there is an "Include local edits" checkbox and a name `[aria-label="Preset name"]`.
   - Saved presets appear in Looks › My looks.
 - **Copy/paste settings:**
@@ -871,7 +872,7 @@ The default range is −100…100, step 1, reset 0, unless the table says otherw
     - "Batch apply / export…".
     - "Record actions…".
     - On phones, the classic/new editor switch.
-  - Export sheet (desktop rail "Export", and the classic phone editor's "Export" drawer; the new phone editor uses the EXPORT stack in §7):
+  - Export sheet (desktop: the top bar's ▾ menu › "Export options…" (no rail button), and the classic phone editor's "Export" drawer; the new phone editor uses the EXPORT stack in §7):
     - Preview `img[alt="Export preview"]`.
     - `[aria-label="Export format"]` JPEG / TIFF, and `[aria-label="TIFF bit depth"]` 8/16-bit.
     - `[aria-label="Colour space"]`: JPEG offers sRGB (default) / Display P3 / Adobe RGB / Grayscale; PNG the first three; TIFF
@@ -997,7 +998,7 @@ Keys are ignored while typing in an input, textarea or select.
 | Space (hold) + drag | pan |
 | Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y | undo, redo |
 | Ctrl+Shift+C / Ctrl+Shift+V | copy / paste settings |
-| Alt+1…7 | Looks, Light, Colour, Detail, Areas, Retouch, Crop |
+| Alt+1…7 | The rail's tools in order: Looks, Adjust, Areas, Retouch, Crop, Auto, Edits (§6) |
 | M | dodge & burn marks (Retouch only) |
 | A | focus the AI box |
 | W | white balance picker |
@@ -1138,7 +1139,6 @@ These were tested in the new phone editor with Light/Exposure selected:
   - Wait for `.sl-editor .ed` after opening a photo. RAW files show the embedded preview first, and the full decode
     follows a moment later.
   - Edits save 350 ms after the last change. Wait before reloading or checking the `_edits` sidecar.
-  - Alt+8 and Alt+9 do nothing, although the tooltips mention them.
   - The install and update prompts appear only in production builds, so they can cover controls on the live site but
     not on the dev server.
   - Microsoft Clarity analytics loads in dev as well. That is harmless.
@@ -1163,3 +1163,7 @@ selectors in it that no longer match, with what to use now). Section 7 has the f
 | `button.mt-tool`, `button.mt-mode` in the Retouch / mask rows | Retouch tools are still `button.mt-tool` in the RETOUCH level; the mask tools are the `.mtools` row in MASK (Hand first), with `button[aria-label^="Hand"]`; the Add / Take away switch is `.mseg` |
 | `button:not(.im-back)` "Done" | MASK `.imb-maskbar` **Done** (returns to AREA n); Cancel discards the mask |
 | AI Denoise switch `aria-label="AI Denoise"` | `aria-label="Denoise"` with Off / Fast / Best chips |
+| Desktop rail `button.ed-tool` "Light", "Colour", "Detail", "Export" (Alt+2, 3, 4, 9) | the rail is Looks, Adjust, Areas, Retouch, Crop, Auto, Edits (Alt+1…7). Light / Colour / Detail / Effects / Curve are `[role=tablist][aria-label="Adjust"] [role=tab]` inside the Adjust sheet; a saved `shotdrop.edit.tool` of light / colour / detail opens Adjust. Export: the top bar's `.ed-export-more` menu › "Export options…" |
+| Desktop sheet header `button` "Reset" (`title="Reset <tool>"`) | `button.rst[aria-label="Reset this"]` (icon; on Adjust it resets the current tab). How-to text: `button.inf[aria-label="What this means"]` |
+| Desktop top bar `.ed-pick` "Pick" text button, "Save preset", "Reset all", full screen, `.vs-chip` "Edit" / "+ New version" | `.ed-pick.ic[aria-label="Pick"]` / `[aria-label="Reject"]`; `.ed-more[aria-label="More"]` › `.ed-more-menu` items Compare, Versions, Save as my look, Reset all, Full screen (Versions opens `.ed-more-vs` with `.vs-add`); `.vs-chip`s show in the title only with 2+ versions. `.ed-export-go` reads "Export" (no format suffix) |
+| Desktop Auto: the bottom AI bar only | rail "Auto" (Alt+6) hosts the AI bar in the sheet and hides the bottom bar while open |

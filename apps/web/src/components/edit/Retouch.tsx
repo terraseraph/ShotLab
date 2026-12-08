@@ -156,10 +156,10 @@ export function RetouchPanel(p: PanelProps) {
         </button>
       </div>
       {p.adding === 'radial' && <p className="rt-hint">Click the photo to place a local adjustment.</p>}
-      {p.adding === 'spot' && <p className="rt-hint">Click a mark or blemish. ShotDrop finds a matching patch nearby.</p>}
+      {p.adding === 'spot' && !p.noLocal && <p className="rt-hint">Click a mark or blemish. ShotDrop finds a matching patch nearby.</p>}
       {brushing && (
         <div className="rt-props">
-          <p className="rt-hint">Paint on the photo to {p.adding === 'dodge' ? 'lighten' : 'darken'}. Each stroke can be removed below.</p>
+          {!p.noLocal && <p className="rt-hint">Paint on the photo to {p.adding === 'dodge' ? 'lighten' : 'darken'}. Each stroke can be removed below.</p>}
           <Slider label="Brush size" value={p.brush.size} min={0.5} max={15} step={0.5} reset={3} fmt={(v) => `${v}%`} onChange={(v) => p.setBrush({ ...p.brush, size: v })} />
           <Slider label="Strength" value={p.brush.strength} min={5} max={100} reset={30} onChange={(v) => p.setBrush({ ...p.brush, strength: v })} />
           <Slider label="Softness" value={p.brush.soft} min={0} max={100} reset={60} onChange={(v) => p.setBrush({ ...p.brush, soft: v })} />
@@ -176,7 +176,7 @@ export function RetouchPanel(p: PanelProps) {
         {!p.noLocal && locals.map((l, i) => item('local', i, l.label || `Local ${i + 1}`, 'radial', 'local'))}
         {spots.map((s, i) => item('spot', i, `${s.mode === 'fill' ? 'Fill' : 'Heal'} ${i + 1}`, 'spot', 'spots'))}
         {strokes.map((s, i) => item('stroke', i, `${s.amount > 0 ? 'Dodge' : 'Burn'} ${i + 1}`, s.amount > 0 ? 'dodge' : 'burn', 'strokes'))}
-        {(p.noLocal || !locals.length) && !spots.length && !strokes.length && <p className="lk-empty">{p.noLocal ? 'No retouching yet. Add a spot fix or dodge & burn. Areas (Areas tool) change parts of the photo.' : 'No local edits yet. Add a radial, spot fix or dodge & burn, or ask AI.'}</p>}
+        {!p.noLocal && !locals.length && !spots.length && !strokes.length && <p className="lk-empty">No local edits yet. Add a radial, spot fix or dodge & burn, or ask AI.</p>}
         {strokes.length > 1 && (
           <button className="tb rt-clear" onClick={() => { p.update((r) => ({ ...r, strokes: [] })); p.setSel(null) }}>
             Clear all dodge & burn
@@ -251,7 +251,7 @@ export function RetouchPanel(p: PanelProps) {
               <button className="tb rt-find" disabled={!p.sampler} onClick={() => p.sampler && setSpot(p.sel!.i, planSpot(sp, p.sampler.w, p.sampler.h, p.sampler.sample))}>
                 <Icon name="refresh" size={13} /> Find a better source
               </button>
-              <p className="rt-hint">Or drag the dashed outline to choose where the patch comes from. Drag the blue dot on the spot to stretch it into an oval.</p>
+              {!p.noLocal && <p className="rt-hint">Or drag the dashed outline to choose where the patch comes from. Drag the blue dot on the spot to stretch it into an oval.</p>}
             </>
           )}
         </div>

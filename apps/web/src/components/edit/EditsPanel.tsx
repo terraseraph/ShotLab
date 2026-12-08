@@ -210,7 +210,7 @@ export function EditsPanel(p: Props) {
   ;(r.strokes ?? []).forEach((s, i) => local.push(item('stroke', 'strokes', i, `${s.amount > 0 ? 'Dodge' : 'Burn'} ${i + 1}`, s.amount > 0 ? 'dodge' : 'burn', s.off)))
   if (local.length) groups.push({ title: 'Local', rows: local })
 
-  if (!groups.length) return <p className="lk-empty ae-empty">No edits yet. Everything you change shows up here, to adjust or remove.</p>
+  if (!groups.length) return <p className="lk-empty ae-empty">Nothing changed yet. Edits you make show up here.</p>
   return (
     <div className="ae">
       <div className="ae-preset">
