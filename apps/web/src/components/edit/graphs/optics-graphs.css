@@ -1,0 +1,16 @@
+/* Optics helper graphs: same language as .mf-hist / .mf-curve (dark plate, thin lines, 12px corners). */
+.mf-opt { display: block; width: 110px; height: 64px; flex: none; border-radius: 12px; background: rgba(255, 255, 255, 0.04); overflow: hidden; }
+.mf-opt svg { display: block; width: 100%; height: 100%; }
+.mf-opt .gr { stroke: rgba(255, 255, 255, 0.12); stroke-width: 1; }
+.mf-opt .dg { stroke: rgba(255, 255, 255, 0.18); stroke-width: 1; stroke-dasharray: 3 4; }
+.mf-opt .mk { stroke: rgba(255, 255, 255, 0.2); stroke-width: 1; stroke-dasharray: 1 3; }
+.mf-opt .ramp { fill: var(--oc, #fff); opacity: 0.1; }
+.mf-opt .ln { fill: none; stroke: var(--oc, #fff); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+.mf-opt .fl { fill: var(--oc, #fff); fill-opacity: 0.14; stroke: none; }
+.mf-opt .plate { fill: rgba(255, 255, 255, 0.1); }
+.mf-opt .frame { fill: none; stroke: rgba(255, 255, 255, 0.22); stroke-width: 1; stroke-dasharray: 3 3; }
+.mf-opt .c { mix-blend-mode: screen; }
+.mf-opt .c.r { fill: #ff2a2a; }
+.mf-opt .c.g { fill: #2aff2a; }
+.mf-opt .c.b { fill: #2a2aff; }
+.mf-opt .ln.t { stroke-width: 1; stroke-opacity: 0.85; }
