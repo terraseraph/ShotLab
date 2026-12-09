@@ -2031,7 +2031,10 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     if (rec.shotId !== shotId) return toast(`Recorded on ${rec.shotName}: open that photo to play it`)
     if (!work) return
     setRecOpen(false)
-    setPlaying({ rec, opts, before: { ...sceneRef.current, exportMenu: false } })
+    // the ⋯ card it was started from closes (a take that never recorded the menus would otherwise play under it),
+    // and closing the player doesn't bring it back
+    setOvl(null)
+    setPlaying({ rec, opts, before: { ...sceneRef.current, exportMenu: false, ovl: null } })
   }
   const closePlayer = (): void => {
     if (playing) applyScene(playing.before)
