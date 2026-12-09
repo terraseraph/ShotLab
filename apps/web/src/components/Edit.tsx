@@ -1956,6 +1956,8 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
   const scene: Scene = {
     recipe, zoom, tool, more, view, dialSel, before, splitOn, split, show, sel, adding, localParam, picking,
     applied, strength, appliedFull, imGroup, imRoot, cropSeg, imSel, imDrawer, imSliding, imDim, imClean, imHist, exportMenu, areaMode,
+    // the stacked menus (phone) and the desktop panel's own levels, so playback opens and closes them as recorded
+    adjTab, adjSub, mixCh, gradeW, curveCh, lookSel, lookPend, lookNaming, imAsk, cropSel, ovl, xSel, areaView, takeAway, maskModes, maskSens, maskItem, repick, rangeTab, maskInfo, sheetInfo, imTip, deskLayers, deskLook, deskActs,
     hud: touch.hud
   }
   const sceneRef = useRef(scene)
@@ -1968,7 +1970,9 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     splitOn: setSplitOn, split: setSplit, show: setShow, sel: setSel, adding: setAdding, localParam: setLocalParam, picking: setPicking,
     applied: setApplied, strength: setStrength, appliedFull: setAppliedFull, imGroup: setImGroup, imRoot: setImRoot, cropSeg: setCropSeg, imSel: setImSel, imDrawer: setImDrawer,
     imSliding: setImSliding, imDim: setImDim, imClean: setImClean, imHist: setImHist, exportMenu: setExportMenu,
-    areaMode: setAreaMode, hud: touch.force
+    areaMode: setAreaMode,
+    adjTab: setAdjTab, adjSub: setAdjSub, mixCh: setMixCh, gradeW: setGradeW, curveCh: setCurveCh, lookSel: setLookSel, lookPend: setLookPend, lookNaming: setLookNaming, imAsk: setImAsk, cropSel: setCropSel, ovl: setOvl, xSel: setXSel, areaView: setAreaView, takeAway: setTakeAway, maskModes: setMaskModes, maskSens: setMaskSens, maskItem: setMaskItem, repick: setRepick, rangeTab: setRangeTab, maskInfo: setMaskInfo, sheetInfo: setSheetInfo, imTip: setImTip, deskLayers: setDeskLayers, deskLook: setDeskLook, deskActs: setDeskActs,
+    hud: touch.force
   }
   /** Sets editor state from a recording (the recipe too, but never saved: playback doesn't touch the photo's edit). */
   const applyScene = (p: Scene): void => {
@@ -1979,6 +1983,7 @@ export function Edit({ shot, toast, onEdited, mobile = false, onClose, sessionSh
     const root = edRoot.current
     if (!root || !shot || !work) return
     setRecOpen(false)
+    setOvl(null) // the ⋯ card it was started from closes, so the take starts on the photo
     if (from) {
       if (from.shotId !== shot.id) return toast(`Recorded on ${from.shotName}: open that photo to carry it on`)
       applyScene({ ...endScene(from), exportMenu: false })
